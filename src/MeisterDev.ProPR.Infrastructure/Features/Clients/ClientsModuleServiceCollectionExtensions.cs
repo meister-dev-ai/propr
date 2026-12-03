@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using MeisterDev.Ai.Providers.Catalog;
+using MeisterDev.ProPR.Application.Features.Clients.Contracts;
 using MeisterDev.ProPR.Application.Features.Clients.Services;
 using MeisterDev.ProPR.Application.Features.Clients.Support;
 using MeisterDev.ProPR.Application.Interfaces;
@@ -118,6 +119,7 @@ public static class ClientsModuleServiceCollectionExtensions
                     sp.GetServices<IScmIdentityPolicy>());
             });
             services.AddScoped<IClientAdminService, ClientAdminService>();
+            services.AddScoped<IClientConfigurationCopyService, ClientConfigurationCopyService>();
             services.AddScoped<IClientScmConnectionRepository, ClientScmConnectionRepository>();
             services.AddScoped<IClientScmScopeRepository, ClientScmScopeRepository>();
             services.AddScoped<IClientReviewerIdentityRepository, ClientReviewerIdentityRepository>();

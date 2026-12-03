@@ -14,6 +14,7 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Clients.Models;
 using MeisterDev.ProPR.Application.Features.Licensing.Models;
 using MeisterDev.ProPR.Application.Features.Licensing.Ports;
+using MeisterDev.ProPR.Application.Exceptions;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -453,7 +454,7 @@ public sealed partial class ClientProviderConnectionsController(
     /// <param name="validator">Validator for the request body.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <response code="200">Provider connection updated.</response>
-    /// <response code="400">Validation failure.</response>
+    /// <response code="400">Validation failure, including activation without a credential.</response>
     /// <response code="401">Missing or invalid credentials.</response>
     /// <response code="403">Caller lacks required client access.</response>
     /// <response code="404">Client or provider connection not found.</response>
@@ -541,6 +542,10 @@ public sealed partial class ClientProviderConnectionsController(
                 ct);
 
             return updated is null ? this.NotFound() : this.Ok(await this.EnrichConnectionAsync(clientId, updated, ct));
+        }
+        catch (ScmConnectionCredentialRequiredException ex)
+        {
+            return this.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
         }
         catch (InvalidOperationException ex)
         {

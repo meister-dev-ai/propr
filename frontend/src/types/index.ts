@@ -5869,6 +5869,255 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/clients/{clientId}/configuration-copy/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the other clients whose configuration the caller can copy. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Destination client identifier. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Eligible source clients. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ClientConfigurationSource"][];
+                        "application/json": components["schemas"]["ClientConfigurationSource"][];
+                        "text/json": components["schemas"]["ClientConfigurationSource"][];
+                    };
+                };
+                /** @description Missing or invalid credentials. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller lacks the required administration rights. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The destination is unavailable. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/configuration-copy/sources/{sourceClientId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the source client's SCM and AI connections without credentials. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Destination client identifier. */
+                    clientId: string;
+                    /** @description Source client identifier. */
+                    sourceClientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The source's selectable connections. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ClientConfigurationSourceConnections"];
+                        "application/json": components["schemas"]["ClientConfigurationSourceConnections"];
+                        "text/json": components["schemas"]["ClientConfigurationSourceConnections"];
+                    };
+                };
+                /** @description Missing or invalid credentials. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller lacks the required administration rights. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The source or destination is unavailable. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/configuration-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Applies the selected categories and adds the selected connections without credentials. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Destination client identifier. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description Source client, categories, and selected source connection identifiers. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ClientConfigurationCopyRequest"];
+                    "text/json": components["schemas"]["ClientConfigurationCopyRequest"];
+                    "application/*+json": components["schemas"]["ClientConfigurationCopyRequest"];
+                };
+            };
+            responses: {
+                /** @description The selected configuration was copied. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The selection is invalid. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Missing or invalid credentials. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller lacks administration rights. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The source, destination, or ProCursor service is unavailable. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The selection conflicts with the destination or requires an unavailable capability. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clients/{clientId}/logical-models": {
         parameters: {
             query?: never;
@@ -6650,7 +6899,7 @@ export interface paths {
                         "text/json": components["schemas"]["ClientScmConnectionDto"];
                     };
                 };
-                /** @description Validation failure. */
+                /** @description Validation failure, including activation without a credential. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -24829,6 +25078,34 @@ export interface components {
             monthlyHardCapUsd?: number | null;
             /** @description One entry per month in the window, oldest first (months with no spend are present with zero). */
             months?: components["schemas"]["BudgetMonthSpendDto"][] | null;
+        };
+        ClientConfigurationConnection: {
+            /** Format: uuid */
+            id?: string;
+            displayName?: string | null;
+            provider?: string | null;
+        };
+        ClientConfigurationCopyRequest: {
+            /** Format: uuid */
+            sourceClientId: string;
+            clientSettings?: boolean;
+            scmConnections?: boolean;
+            aiConnections?: boolean;
+            budgetSettings?: boolean;
+            proCursorSettings?: boolean;
+            codeInsightsSettings?: boolean;
+            scmConnectionIds?: string[] | null;
+            aiConnectionIds?: string[] | null;
+        };
+        ClientConfigurationSource: {
+            /** Format: uuid */
+            id?: string;
+            displayName?: string | null;
+            tenantDisplayName?: string | null;
+        };
+        ClientConfigurationSourceConnections: {
+            scmConnections?: components["schemas"]["ClientConfigurationConnection"][] | null;
+            aiConnections?: components["schemas"]["ClientConfigurationConnection"][] | null;
         };
         /** @description The answer while a client deletion waits for the work of the client to end. */
         ClientDeletionWaitResponse: {

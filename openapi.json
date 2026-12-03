@@ -7824,6 +7824,374 @@
         }
       }
     },
+    "/clients/{clientId}/configuration-copy/sources": {
+      "get": {
+        "tags": [
+          "ClientConfigurationCopy"
+        ],
+        "summary": "Lists the other clients whose configuration the caller can copy.",
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "description": "Destination client identifier.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Eligible source clients.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClientConfigurationSource"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClientConfigurationSource"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClientConfigurationSource"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the required administration rights.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The destination is unavailable.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/clients/{clientId}/configuration-copy/sources/{sourceClientId}": {
+      "get": {
+        "tags": [
+          "ClientConfigurationCopy"
+        ],
+        "summary": "Lists the source client's SCM and AI connections without credentials.",
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "description": "Destination client identifier.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sourceClientId",
+            "in": "path",
+            "description": "Source client identifier.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The source's selectable connections.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientConfigurationSourceConnections"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientConfigurationSourceConnections"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientConfigurationSourceConnections"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the required administration rights.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The source or destination is unavailable.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/clients/{clientId}/configuration-copy": {
+      "post": {
+        "tags": [
+          "ClientConfigurationCopy"
+        ],
+        "summary": "Applies the selected categories and adds the selected connections without credentials.",
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "description": "Destination client identifier.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Source client, categories, and selected source connection identifiers.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientConfigurationCopyRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientConfigurationCopyRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientConfigurationCopyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The selected configuration was copied."
+          },
+          "400": {
+            "description": "The selection is invalid.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks administration rights.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The source, destination, or ProCursor service is unavailable.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The selection conflicts with the destination or requires an unavailable capability.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/clients/{clientId}/logical-models": {
       "get": {
         "tags": [
@@ -8888,7 +9256,7 @@
             }
           },
           "400": {
-            "description": "Validation failure.",
+            "description": "Validation failure, including activation without a credential.",
             "content": {
               "text/plain": {
                 "schema": {
@@ -36177,6 +36545,109 @@
         "additionalProperties": false,
         "description": "Response DTO for `GET /admin/clients/{clientId}/budget/history`: the client's estimated USD spend per\ncalendar month over a trailing window, plus the currently configured monthly caps for comparison. Because\ncaps are not snapshotted historically, the caps describe the current configuration, not the caps that were\nin effect in each past month."
       },
+      "ClientConfigurationConnection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "provider": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClientConfigurationCopyRequest": {
+        "required": [
+          "sourceClientId"
+        ],
+        "type": "object",
+        "properties": {
+          "sourceClientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientSettings": {
+            "type": "boolean"
+          },
+          "scmConnections": {
+            "type": "boolean"
+          },
+          "aiConnections": {
+            "type": "boolean"
+          },
+          "budgetSettings": {
+            "type": "boolean"
+          },
+          "proCursorSettings": {
+            "type": "boolean"
+          },
+          "codeInsightsSettings": {
+            "type": "boolean"
+          },
+          "scmConnectionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "nullable": true
+          },
+          "aiConnectionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClientConfigurationSource": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "tenantDisplayName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClientConfigurationSourceConnections": {
+        "type": "object",
+        "properties": {
+          "scmConnections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientConfigurationConnection"
+            },
+            "nullable": true
+          },
+          "aiConnections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientConfigurationConnection"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "ClientDeletionWaitResponse": {
         "type": "object",
         "properties": {
@@ -51187,6 +51658,9 @@
     },
     {
       "name": "ClientCodeInsightTaxonomy"
+    },
+    {
+      "name": "ClientConfigurationCopy"
     },
     {
       "name": "ClientLogicalModels"

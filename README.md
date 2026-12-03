@@ -60,6 +60,12 @@ Guided crawl, webhook, mention and ProCursor configuration starts with a saved c
 The connection supplies its accessible scopes, native hierarchy and source capabilities. ProCursor
 knowledge-source creation is available for connections with a registered knowledge-source capability.
 
+Tenant and platform administrators can open **Copy config from** on a destination client and select a
+source client they also administer. The dialog offers client settings, SCM connections, AI connection
+settings, budget settings, ProCursor settings, and Code Insights settings. Select individual SCM and AI
+connections, then confirm the copy. Copied connections start inactive. Configure credentials on the
+destination before activating them.
+
 Active review admission leaves resolution-memory generation pending for the durable discussion worker.
 Completed memory processing survives interrupted refreshes; final close evidence still requires the
 discussion consumers to complete. See [discussion synchronization](docs/operate/discussion-synchronization.md).

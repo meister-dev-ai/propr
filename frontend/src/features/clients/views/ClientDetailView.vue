@@ -34,6 +34,10 @@
                             @click="activeTab = 'config'">
                             <i class="fi fi-rr-settings"></i> System
                         </button>
+                        <button v-if="canCopyConfiguration" type="button" class="sidebar-nav-link"
+                            @click="copyConfigOpen = true">
+                            <i class="fi fi-rr-copy" aria-hidden="true"></i> Copy config from
+                        </button>
                         <button v-if="isCrawlConfigsAvailable" class="sidebar-nav-link"
                             :class="{ active: activeTab === 'crawl-configs' }" @click="activeTab = 'crawl-configs'">
                             <i class="fi fi-rr-spider"></i> Crawl Configs
@@ -130,6 +134,19 @@
                     The client could not be refreshed, so what you see may be out of date.
                 </p>
 
+                <p v-if="copyConfigComplete" role="status">Configuration copied.</p>
+                <CopyClientConfigurationDialog
+                    v-if="canCopyConfiguration"
+                    v-model:is-open="copyConfigOpen"
+                    :client-id="client.id"
+                    :client-name="client.displayName"
+                    :tenant-name="client.tenantDisplayName"
+                    :budget-available="isBudgetingAvailable"
+                    :pro-cursor-available="isProCursorAvailable"
+                    :code-insights-available="isCodeInsightsAvailable"
+                    @copied="refreshCopiedConfiguration"
+                />
+
                 <!-- Tab: Configuration -->
                 <div v-if="canManageClient" v-show="activeTab === 'config'">
                     <ClientSystemTab />
@@ -154,12 +171,12 @@
                             <p class="muted">{{ providerUpgradeMessage }}</p>
                         </div>
                     </div>
-                    <ClientProviderConnectionsTab :clientId="client.id"
+                    <ClientProviderConnectionsTab :key="configurationVersions.scm" :clientId="client.id"
                         @update:isDetailOpen="isProviderDetailOpen = $event" />
                 </div>
 
                 <div v-if="canManageClient && isProCursorAvailable" v-show="activeTab === 'procursor'">
-                    <ClientProCursorTab :clientId="client.id" />
+                    <ClientProCursorTab :key="configurationVersions.proCursor" :clientId="client.id" />
                 </div>
 
                 <!-- Tab: Usage -->
@@ -191,7 +208,7 @@
 
                 <!-- Tab: AI Connections -->
                 <div v-if="canManageClient" v-show="activeTab === 'ai'">
-                    <ClientAiConnectionsTab :client-id="client.id" :active="activeTab === 'ai'"
+                    <ClientAiConnectionsTab :key="configurationVersions.ai" :client-id="client.id" :active="activeTab === 'ai'"
                         @update:isDetailOpen="isAiDetailOpen = $event" @exit="activeTab = 'config'" />
                 </div>
 
@@ -205,7 +222,7 @@
                      entry stays hidden until Code Insights is licensed. -->
                 <div v-if="canManageClient" v-show="activeTab === 'code-insights'" class="code-insights-tab">
                     <ClientCodeInsightsCollectionSection />
-                    <ClientCodeInsightsTaxonomySection :client-id="client.id" />
+                    <ClientCodeInsightsTaxonomySection :key="configurationVersions.codeInsights" :client-id="client.id" />
                 </div>
 
                 <!-- Tab: Code Quality. The reading surface for what collection produced, pinned to this client.
@@ -222,9 +239,10 @@
 </template>
 
 <script lang="ts" setup>
-import { provide, ref } from "vue";
+import { computed, provide, reactive, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { AppNavDrawer, PageWithSidebar } from "@/components";
+import CopyClientConfigurationDialog from "@/features/clients/components/CopyClientConfigurationDialog.vue";
 import ClientSystemTab from "@/features/clients/components/ClientSystemTab.vue";
 import ClientBudgetTab from "@/features/clients/components/ClientBudgetTab.vue";
 import ClientCodeQualityTab from "@/features/clients/components/ClientCodeQualityTab.vue";
@@ -244,11 +262,13 @@ import ReviewHistorySection from "@/features/reviews/components/ReviewHistorySec
 import TextViewerModal from "@/components/text/TextViewerModal.vue";
 import PlatformAdminElevationPanel from "@/features/elevations/components/PlatformAdminElevationPanel.vue";
 import { tenantNeedsElevation } from "@/composables/usePlatformAdminElevations";
+import { RoleLevel } from "@/composables/roles";
+import type { ClientConfigurationCopyRequest } from "@/services/clientConfigurationCopyService";
 import { useSession } from "@/composables/useSession";
 import { ClientDetailVmKey, useClientDetailViewModel } from "@/features/clients/view-models/useClientDetailViewModel";
 
 const vm = useClientDetailViewModel();
-const { isAdmin } = useSession();
+const { isAdmin, hasTenantRole } = useSession();
 // Shared with sub-tab components (e.g. ClientSystemTab) via inject.
 provide(ClientDetailVmKey, vm);
 const {
@@ -268,6 +288,22 @@ const {
     isUsageTabAvailable,
     isProCursorAvailable,
 } = vm;
+
+const canCopyConfiguration = computed(() => canManageClient.value && (
+    isAdmin?.value || (!!client.value?.tenantId && hasTenantRole(client.value.tenantId, RoleLevel.Administrator))
+));
+const copyConfigOpen = ref(false);
+const copyConfigComplete = ref(false);
+const configurationVersions = reactive({ scm: 0, ai: 0, proCursor: 0, codeInsights: 0 });
+
+function refreshCopiedConfiguration(selection: ClientConfigurationCopyRequest): void {
+    copyConfigComplete.value = true;
+    if (selection.scmConnections) configurationVersions.scm++;
+    if (selection.aiConnections) configurationVersions.ai++;
+    if (selection.proCursorSettings) configurationVersions.proCursor++;
+    if (selection.codeInsightsSettings) configurationVersions.codeInsights++;
+    if (selection.clientSettings || selection.budgetSettings || selection.codeInsightsSettings) void vm.loadClient(selection);
+}
 
 // Text Viewer Modal
 const isTextViewerOpen = ref(false);

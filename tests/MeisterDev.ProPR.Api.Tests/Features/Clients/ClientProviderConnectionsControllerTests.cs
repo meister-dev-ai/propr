@@ -503,6 +503,29 @@ public sealed class ClientProviderConnectionsControllerTests(ClientProviderConne
     }
 
     [Fact]
+    public async Task PatchProviderConnection_ActivationWithoutCredentialNamesTheRequiredAction()
+    {
+        await factory.ResetProviderStateAsync();
+        var created = await factory.CreateConnectionAsync();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
+        var draft = await db.ClientScmConnections.SingleAsync(row => row.Id == created.Id);
+        draft.EncryptedSecretMaterial = "";
+        draft.IsActive = false;
+        await db.SaveChangesAsync();
+
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateClientAdministratorToken());
+        using var response = await client.PatchAsJsonAsync($"/clients/{factory.ClientId}/provider-connections/{created.Id}", new { isActive = true });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("Add a credential before activating this connection.", problem.RootElement.GetProperty("detail").GetString());
+        db.ChangeTracker.Clear();
+        Assert.False((await db.ClientScmConnections.SingleAsync(row => row.Id == draft.Id)).IsActive);
+    }
+
+    [Fact]
     public async Task PatchProviderConnection_AzureDevOpsAppInstallation_Returns400()
     {
         await factory.ResetProviderStateAsync();

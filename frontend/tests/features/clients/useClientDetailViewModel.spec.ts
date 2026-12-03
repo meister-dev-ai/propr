@@ -101,6 +101,28 @@ describe('useClientDetailViewModel (FR-007, FR-008, FR-012)', () => {
     expect(vm.activeTab.value).toBe('config')
   })
 
+  it('refreshes copied settings without discarding unrelated edits', async () => {
+    const vm = useClientDetailViewModel({
+      autoLoad: false,
+      clientDetailService: {
+        getClient: vi.fn()
+          .mockResolvedValueOnce({ data: { ...sampleClient, codeInsightsCollectionEnabled: false } })
+          .mockResolvedValueOnce({ data: { ...sampleClient, codeInsightsCollectionEnabled: true } }),
+      },
+    })
+    await vm.loadClient()
+    vm.editedMonthlyBudgetSoftCapUsd.value = '250'
+    vm.editedDisplayName.value = 'Unsaved name'
+    vm.editedOutputLanguage.value = 'de'
+
+    await vm.loadClient({ codeInsightsSettings: true })
+
+    expect(vm.editedCodeInsightsCollectionEnabled.value).toBe(true)
+    expect(vm.editedMonthlyBudgetSoftCapUsd.value).toBe('250')
+    expect(vm.editedDisplayName.value).toBe('Unsaved name')
+    expect(vm.editedOutputLanguage.value).toBe('de')
+  })
+
   it('keeps data loading under the explicit loadClient seam when autoLoad is disabled', () => {
     useClientDetailViewModel({ autoLoad: false })
 

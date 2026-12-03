@@ -11,6 +11,7 @@ using System.Text.Json;
 using MeisterDev.Ai.Providers.Declaration;
 using MeisterDev.Ai.Providers.Enums;
 using MeisterDev.Ai.Providers.Transport;
+using MeisterDev.ProPR.Application.Features.Clients.Contracts;
 using MeisterDev.ProPR.Application.Features.Licensing.Models;
 using MeisterDev.ProPR.Application.Features.Licensing.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
@@ -47,6 +48,428 @@ public sealed class ClientsControllerTests(ClientsControllerTests.ClientsApiFact
     : IClassFixture<ClientsControllerTests.ClientsApiFactory>
 {
     private const string ValidAdminKey = "admin-key-min-16-chars-ok";
+
+    [Fact]
+    public async Task CopyConfiguration_CopiesSelectedConnectionsWithoutCredentialsOrChangingClientIdentity()
+    {
+        var source = await this.AddClientAsync("Configuration source");
+        var target = await this.AddClientAsync("Configuration destination");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
+        var sourceRow = await db.Clients.SingleAsync(row => row.Id == source.Id);
+        sourceRow.CustomSystemMessage = "Review for operational reliability.";
+        sourceRow.MonthlyBudgetHardCapUsd = 30;
+        var scm = new ClientScmConnectionRecord
+        {
+            Id = Guid.NewGuid(), ClientId = source.Id, DisplayName = "Engineering SCM",
+            HostBaseUrl = "https://git.example.test", EncryptedSecretMaterial = "protected-scm-key", IsActive = true,
+            StoreThreads = true,
+        };
+        var ai = new AiConnectionProfileRecord
+        {
+            Id = Guid.NewGuid(), ClientId = source.Id, DisplayName = "Engineering AI", ProviderKind = "openAi",
+            BaseUrl = "https://api.openai.com/v1", AuthMode = "apiKey", DiscoveryMode = "manual",
+            ProtectedSecret = "protected-ai-key", IsActive = true,
+            DefaultHeaders = new() { ["x-custom-token"] = "custom-key" },
+            DefaultQueryParams = new() { ["token"] = "query-key" },
+        };
+        var model = new AiConfiguredModelRecord
+        {
+            Id = Guid.NewGuid(), ConnectionProfileId = ai.Id, DisplayName = "Review model", RemoteModelId = "review-model",
+            OperationKinds = ["Chat"], SupportedProtocolModes = ["chatCompletions"], InputCostPer1MUsd = 3,
+        };
+        db.ClientScmConnections.Add(scm);
+        db.AiConnectionProfiles.Add(ai);
+        db.AiConfiguredModels.Add(model);
+        db.ClientReviewPasses.Add(
+            new ClientReviewPassRecord
+            {
+                Id = Guid.NewGuid(), ClientId = source.Id, Ordinal = 1, ConfiguredModelId = model.Id, Lens = "Reliability",
+            });
+        var logicalModel = new LogicalModelOverrideRecord
+        {
+            Id = Guid.NewGuid(), ClientId = source.Id, Name = "deep-review", ConnectionId = ai.Id,
+            ConfiguredModelId = model.Id, Capability = AiOperationKind.Chat, ProtocolMode = "Auto",
+        };
+        db.LogicalModelOverrides.Add(logicalModel);
+        db.ClientPurposeLogicalModels.Add(
+            new ClientPurposeLogicalModelRecord
+            {
+                Id = Guid.NewGuid(), ClientId = source.Id, LogicalModelName = logicalModel.Name, Purpose = AiPurpose.ReviewDefault,
+            });
+        db.ClientReviewPasses.Add(
+            new ClientReviewPassRecord
+            {
+                Id = Guid.NewGuid(), ClientId = source.Id, Ordinal = 2, LogicalModelName = logicalModel.Name,
+            });
+        db.AiConnectionProfiles.Add(
+            new AiConnectionProfileRecord
+            {
+                Id = Guid.NewGuid(), ClientId = source.Id, DisplayName = "Unselected AI", BaseUrl = ai.BaseUrl,
+            });
+        await db.SaveChangesAsync();
+
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateAdminToken());
+        using var response = await client.PostAsJsonAsync(
+            $"/clients/{target.Id}/configuration-copy", new
+            {
+                sourceClientId = source.Id,
+                clientSettings = true,
+                scmConnections = true,
+                scmConnectionIds = new[] { scm.Id },
+                aiConnections = true,
+                aiConnectionIds = new[] { ai.Id },
+            });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        db.ChangeTracker.Clear();
+        var updated = await db.Clients.SingleAsync(row => row.Id == target.Id);
+        Assert.Equal(target.DisplayName, updated.DisplayName);
+        Assert.Equal(target.IsActive, updated.IsActive);
+        Assert.Equal(sourceRow.CustomSystemMessage, updated.CustomSystemMessage);
+        Assert.Null(updated.MonthlyBudgetHardCapUsd);
+        var copiedScm = await db.ClientScmConnections.SingleAsync(row => row.ClientId == target.Id);
+        Assert.Equal(scm.DisplayName, copiedScm.DisplayName);
+        Assert.True(copiedScm.StoreThreads);
+        Assert.False(copiedScm.IsActive);
+        Assert.Empty(copiedScm.EncryptedSecretMaterial);
+        var copiedAi = await db.AiConnectionProfiles.Include(row => row.ConfiguredModels).SingleAsync(row => row.ClientId == target.Id);
+        Assert.Equal(ai.BaseUrl, copiedAi.BaseUrl);
+        Assert.False(copiedAi.IsActive);
+        Assert.Null(copiedAi.ProtectedSecret);
+        Assert.Empty(copiedAi.DefaultHeaders);
+        Assert.Empty(copiedAi.DefaultQueryParams);
+        var copiedModel = Assert.Single(copiedAi.ConfiguredModels);
+        Assert.Equal(model.RemoteModelId, copiedModel.RemoteModelId);
+        Assert.Equal(model.InputCostPer1MUsd, copiedModel.InputCostPer1MUsd);
+        Assert.NotEqual(model.Id, copiedModel.Id);
+        var passes = await db.ClientReviewPasses.Where(row => row.ClientId == target.Id).OrderBy(row => row.Ordinal).ToListAsync();
+        Assert.Equal(2, passes.Count);
+        Assert.Equal(copiedModel.Id, passes[0].ConfiguredModelId);
+        Assert.Equal(logicalModel.Name, passes[1].LogicalModelName);
+        var copiedLogicalModel = await db.LogicalModelOverrides.SingleAsync(row => row.ClientId == target.Id);
+        Assert.Equal(copiedAi.Id, copiedLogicalModel.ConnectionId);
+        Assert.Equal(copiedModel.Id, copiedLogicalModel.ConfiguredModelId);
+        Assert.Equal(
+            logicalModel.Name,
+            (await db.ClientPurposeLogicalModels.SingleAsync(row => row.ClientId == target.Id)).LogicalModelName);
+        Assert.True(
+            await db.TenantAuditEntries.AnyAsync(entry => entry.TenantId == target.TenantId &&
+                                                          entry.EventType == "client.configuration.copied" && entry.Detail!.Contains(target.Id.ToString())));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CopyConfiguration_PreservesEffectiveDestinationAiRouting(bool clientOverride)
+    {
+        var source = await this.AddClientAsync("Source with named model");
+        var target = await this.AddClientAsync("Destination with existing model");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
+        var sourceProfile = AddCopyProfile(db, source.Id, "Source AI");
+        var destinationProfile = AddCopyProfile(db, target.Id, "Destination AI");
+        var now = DateTimeOffset.UtcNow;
+        db.LogicalModelOverrides.Add(
+            new LogicalModelOverrideRecord
+            {
+                Id = Guid.NewGuid(), ClientId = source.Id, Name = "review", ConnectionId = sourceProfile.Id,
+                ConfiguredModelId = sourceProfile.ConfiguredModels.Single().Id, Capability = AiOperationKind.Chat,
+                ProtocolMode = "Auto", CreatedAt = now, UpdatedAt = now,
+            });
+        db.LogicalModelOverrides.Add(
+            new LogicalModelOverrideRecord
+            {
+                Id = Guid.NewGuid(), ClientId = source.Id, Name = "triage", ConnectionId = sourceProfile.Id,
+                ConfiguredModelId = sourceProfile.ConfiguredModels.Single().Id, Capability = AiOperationKind.Chat,
+                ProtocolMode = "Auto", CreatedAt = now, UpdatedAt = now,
+            });
+        var destinationModelId = destinationProfile.ConfiguredModels.Single().Id;
+        if (clientOverride)
+        {
+            db.LogicalModelOverrides.Add(
+                new LogicalModelOverrideRecord
+                {
+                    Id = Guid.NewGuid(), ClientId = target.Id, Name = "review", ConnectionId = destinationProfile.Id,
+                    ConfiguredModelId = destinationModelId, Capability = AiOperationKind.Chat, ProtocolMode = "Auto",
+                    CreatedAt = now, UpdatedAt = now,
+                });
+        }
+        else
+        {
+            db.LogicalModels.Add(
+                new LogicalModelRecord
+                {
+                    Id = Guid.NewGuid(), TenantId = target.TenantId, Name = "review", ConnectionId = destinationProfile.Id,
+                    ConfiguredModelId = destinationModelId, Capability = AiOperationKind.Chat, ProtocolMode = "Auto",
+                    CreatedAt = now, UpdatedAt = now,
+                });
+        }
+
+        db.ClientPurposeLogicalModels.AddRange(
+            new ClientPurposeLogicalModelRecord
+            {
+                Id = Guid.NewGuid(), ClientId = target.Id, LogicalModelName = "review", Purpose = AiPurpose.ReviewDefault,
+            },
+            new ClientPurposeLogicalModelRecord
+            {
+                Id = Guid.NewGuid(), ClientId = source.Id, LogicalModelName = "triage", Purpose = AiPurpose.ReviewTriage,
+            });
+        await db.SaveChangesAsync();
+
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateAdminToken());
+        using var response = await client.PostAsJsonAsync(
+            $"/clients/{target.Id}/configuration-copy", new
+            {
+                sourceClientId = source.Id, aiConnections = true, aiConnectionIds = new[] { sourceProfile.Id },
+            });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        db.ChangeTracker.Clear();
+        var reviewOverride = await db.LogicalModelOverrides.SingleOrDefaultAsync(row => row.ClientId == target.Id && row.Name == "review");
+        Assert.Equal(clientOverride ? destinationProfile.Id : (Guid?)null, reviewOverride?.ConnectionId);
+        Assert.True(await db.LogicalModelOverrides.AnyAsync(row => row.ClientId == target.Id && row.Name == "triage"));
+        var route = await db.ClientPurposeLogicalModels.SingleAsync(row => row.ClientId == target.Id);
+        Assert.Equal("review", route.LogicalModelName);
+        Assert.Equal(AiPurpose.ReviewDefault, route.Purpose);
+        Assert.Equal(2, await db.AiConnectionProfiles.CountAsync(row => row.ClientId == target.Id));
+    }
+
+    [Fact]
+    public async Task CopyConfiguration_ReviewPassMatchesAnEarlierCopyAfterEndpointCredentialsAreRemoved()
+    {
+        var source = await this.AddClientAsync("Source with endpoint query");
+        var target = await this.AddClientAsync("Destination for endpoint query");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
+        var profile = AddCopyProfile(db, source.Id, "AI with endpoint query");
+        profile.BaseUrl += "?token=private#fragment";
+        db.ClientReviewPasses.Add(
+            new ClientReviewPassRecord
+            {
+                Id = Guid.NewGuid(), Ordinal = 1, ClientId = source.Id, ConfiguredModelId = profile.ConfiguredModels.Single().Id,
+            });
+        await db.SaveChangesAsync();
+
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateAdminToken());
+        var route = $"/clients/{target.Id}/configuration-copy";
+        using var connection = await client.PostAsJsonAsync(
+            route, new
+            {
+                sourceClientId = source.Id, aiConnections = true, aiConnectionIds = new[] { profile.Id },
+            });
+        Assert.Equal(HttpStatusCode.NoContent, connection.StatusCode);
+        using var settings = await client.PostAsJsonAsync(route, new { sourceClientId = source.Id, clientSettings = true });
+        Assert.Equal(HttpStatusCode.NoContent, settings.StatusCode);
+
+        var copied = await db.AiConnectionProfiles.Include(row => row.ConfiguredModels).SingleAsync(row => row.ClientId == target.Id);
+        Assert.Equal("https://api.openai.com/v1", copied.BaseUrl);
+        Assert.Equal(copied.ConfiguredModels.Single().Id, (await db.ClientReviewPasses.SingleAsync(row => row.ClientId == target.Id)).ConfiguredModelId);
+    }
+
+    private static AiConnectionProfileRecord AddCopyProfile(MeisterProPRDbContext db, Guid clientId, string name)
+    {
+        var id = Guid.NewGuid();
+        var connection = new AiConnectionProfileRecord
+        {
+            Id = id, ClientId = clientId, DisplayName = name, ProviderKind = "openAi",
+            BaseUrl = "https://api.openai.com/v1", AuthMode = "apiKey", DiscoveryMode = "manual",
+            IsActive = true, ProtectedSecret = "protected-ai-key",
+            ConfiguredModels =
+            [
+                new AiConfiguredModelRecord
+                {
+                    Id = Guid.NewGuid(), ConnectionProfileId = id, DisplayName = "Review model", RemoteModelId = "review-model",
+                    OperationKinds = ["Chat"], SupportedProtocolModes = ["chatCompletions"],
+                },
+            ],
+        };
+        db.AiConnectionProfiles.Add(connection);
+        return connection;
+    }
+
+    [Fact]
+    public async Task CopyConfiguration_InvalidSelectionDoesNotWriteClientSettings()
+    {
+        var source = await this.AddClientAsync("Invalid selection source");
+        var target = await this.AddClientAsync("Invalid selection destination");
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateAdminToken());
+        using var update = await client.PatchAsJsonAsync($"/clients/{source.Id}", new { customSystemMessage = "Source settings" });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        using var response = await client.PostAsJsonAsync(
+            $"/clients/{target.Id}/configuration-copy", new
+            {
+                sourceClientId = source.Id,
+                clientSettings = true,
+                scmConnections = true,
+                scmConnectionIds = new[] { Guid.NewGuid() },
+            });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
+        Assert.Null((await db.Clients.SingleAsync(row => row.Id == target.Id)).CustomSystemMessage);
+    }
+
+    [Fact]
+    public async Task CopyConfiguration_MissingSourceIdReturnsValidationError()
+    {
+        var target = await this.AddClientAsync("Destination with missing source");
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateAdminToken());
+
+        using var response = await client.PostAsJsonAsync($"/clients/{target.Id}/configuration-copy", new { clientSettings = true });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("sourceClientId", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CopyConfiguration_MapsProCursorScopesAndCopiesOnlyBudgetAndCodeInsightsConfiguration()
+    {
+        var source = await this.AddClientAsync("Knowledge source client");
+        var target = await this.AddClientAsync("Knowledge destination client");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
+        var sourceRow = await db.Clients.SingleAsync(row => row.Id == source.Id);
+        sourceRow.MonthlyBudgetHardCapUsd = 50;
+        sourceRow.IncrementBudgetSoftCapUsd = 2;
+        sourceRow.CodeInsightsCollectionEnabled = true;
+        sourceRow.CustomSystemMessage = "Do not copy this setting.";
+
+        var connectionId = Guid.NewGuid();
+        var scopeId = Guid.NewGuid();
+        db.ClientScmConnections.Add(
+            new ClientScmConnectionRecord
+            {
+                Id = connectionId, ClientId = source.Id, DisplayName = "SCM with knowledge source",
+                HostBaseUrl = "https://dev.azure.com", EncryptedSecretMaterial = "protected-scm-key",
+                Scopes =
+                [
+                    new ClientScmScopeRecord
+                    {
+                        Id = scopeId, ClientId = source.Id, ConnectionId = connectionId,
+                        ScopePath = "https://dev.azure.com/engineering", ExternalScopeId = "engineering", ScopeType = "organization",
+                    },
+                ],
+            });
+        var knowledge = new ProCursorKnowledgeSource(
+            Guid.NewGuid(), source.Id, "Reference repo", ProCursorSourceKind.Repository, "https://dev.azure.com/engineering",
+            "engineering", "reference", "main", "/docs", true, "Full", scopeId);
+        var branch = knowledge.AddTrackedBranch(Guid.NewGuid(), "main", ProCursorRefreshTriggerMode.BranchUpdate, true);
+        branch.RecordIndexedCommit("abcd1234");
+        branch.SetEnabled(false);
+        db.ProCursorKnowledgeSources.Add(knowledge);
+        var tag = new CodeInsightCustomTag
+        {
+            Id = Guid.NewGuid(), ClientId = source.Id, Slug = "dependency-review",
+            DisplayName = "Dependency review", Definition = "Check direct dependencies.",
+        };
+        db.CodeInsightCustomTags.Add(tag);
+        await db.SaveChangesAsync();
+
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateAdminToken());
+        using var response = await client.PostAsJsonAsync(
+            $"/clients/{target.Id}/configuration-copy", new
+            {
+                sourceClientId = source.Id,
+                budgetSettings = true,
+                proCursorSettings = true,
+                codeInsightsSettings = true,
+                scmConnections = true,
+                scmConnectionIds = new[] { connectionId },
+            });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        db.ChangeTracker.Clear();
+        var updated = await db.Clients.SingleAsync(row => row.Id == target.Id);
+        Assert.Equal(50, updated.MonthlyBudgetHardCapUsd);
+        Assert.Equal(2, updated.IncrementBudgetSoftCapUsd);
+        Assert.True(updated.CodeInsightsCollectionEnabled);
+        Assert.Null(updated.CustomSystemMessage);
+        var copiedScope = await db.ClientScmScopes.SingleAsync(row => row.ClientId == target.Id);
+        Assert.NotEqual(scopeId, copiedScope.Id);
+        var copiedKnowledge = await db.ProCursorKnowledgeSources.Include(row => row.TrackedBranches)
+            .SingleAsync(row => row.ClientId == target.Id);
+        Assert.Equal(copiedScope.Id, copiedKnowledge.OrganizationScopeId);
+        Assert.Equal("/docs", copiedKnowledge.RootPath);
+        var copiedBranch = Assert.Single(copiedKnowledge.TrackedBranches);
+        Assert.Equal(ProCursorRefreshTriggerMode.BranchUpdate, copiedBranch.RefreshTriggerMode);
+        Assert.True(copiedBranch.MiniIndexEnabled);
+        Assert.False(copiedBranch.IsEnabled);
+        Assert.Null(copiedBranch.LastIndexedCommitSha);
+        var copiedTag = await db.CodeInsightCustomTags.SingleAsync(row => row.ClientId == target.Id);
+        Assert.NotEqual(tag.Id, copiedTag.Id);
+        Assert.Equal(tag.Definition, copiedTag.Definition);
+        await scope.ServiceProvider.GetRequiredService<IProCursorConfigurationNotifier>().Received(1)
+            .SourceChangedAsync(copiedKnowledge.Id, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CopyConfiguration_TenantAdministratorCanUseOnlyClientsTheyAdminister()
+    {
+        var allowedSource = await this.AddClientAsync("Tenant configuration source");
+        var target = await this.AddClientAsync("Tenant configuration destination");
+        var otherTenantClient = await this.SeedBudgetTestClientAsync("external-config-source");
+        using var scope = factory.Services.CreateScope();
+        var user = new AppUser { Id = Guid.NewGuid() };
+        user.TenantMemberships.Add(
+            new TenantMembership
+            {
+                TenantId = target.TenantId, UserId = user.Id, Role = TenantRole.TenantAdministrator,
+            });
+        scope.ServiceProvider.GetRequiredService<IUserRepository>().GetByIdWithAssignmentsAsync(user.Id, Arg.Any<CancellationToken>())
+            .Returns(user);
+
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateUserToken(user.Id));
+        var route = $"/clients/{target.Id}/configuration-copy";
+        using var sources = JsonDocument.Parse(await client.GetStringAsync($"{route}/sources"));
+        var ids = sources.RootElement.EnumerateArray().Select(row => row.GetProperty("id").GetGuid()).ToArray();
+        Assert.Contains(allowedSource.Id, ids);
+        Assert.DoesNotContain(target.Id, ids);
+        Assert.DoesNotContain(otherTenantClient, ids);
+
+        using var deniedOptions = await client.GetAsync($"{route}/sources/{otherTenantClient}");
+        Assert.Equal(HttpStatusCode.NotFound, deniedOptions.StatusCode);
+        using var deniedCopy = await client.PostAsJsonAsync(route, new { sourceClientId = otherTenantClient, clientSettings = true });
+        Assert.Equal(HttpStatusCode.NotFound, deniedCopy.StatusCode);
+        using var deniedDestination = await client.PostAsJsonAsync(
+            $"/clients/{otherTenantClient}/configuration-copy", new { sourceClientId = allowedSource.Id, clientSettings = true });
+        Assert.Equal(HttpStatusCode.Forbidden, deniedDestination.StatusCode);
+        using var allowedCopy = await client.PostAsJsonAsync(route, new { sourceClientId = allowedSource.Id, clientSettings = true });
+        Assert.Equal(HttpStatusCode.NoContent, allowedCopy.StatusCode);
+    }
+
+    [Fact]
+    public async Task CopyConfiguration_RequiresTenantOrPlatformAdministration()
+    {
+        var source = await this.AddClientAsync("Source for client administrator");
+        var target = await this.AddClientAsync("Destination for client administrator");
+        using var scope = factory.Services.CreateScope();
+        var user = new AppUser { Id = Guid.NewGuid() };
+        user.TenantMemberships.Add(new TenantMembership { TenantId = target.TenantId, UserId = user.Id });
+        user.ClientAssignments.Add(new UserClientRole { ClientId = source.Id, UserId = user.Id, Role = ClientRole.ClientAdministrator });
+        user.ClientAssignments.Add(new UserClientRole { ClientId = target.Id, UserId = user.Id, Role = ClientRole.ClientAdministrator });
+        scope.ServiceProvider.GetRequiredService<IUserRepository>().GetByIdWithAssignmentsAsync(user.Id, Arg.Any<CancellationToken>())
+            .Returns(user);
+
+        using var client = factory.CreateClient();
+        var route = $"/clients/{target.Id}/configuration-copy";
+        var selection = new { sourceClientId = source.Id, clientSettings = true };
+        using var anonymous = await client.PostAsJsonAsync(route, selection);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateUserToken(user.Id));
+        using var clientAdmin = await client.PostAsJsonAsync(route, selection);
+        Assert.Equal(HttpStatusCode.Forbidden, clientAdmin.StatusCode);
+    }
 
     [Theory]
     [InlineData("plain")]
@@ -1814,7 +2237,7 @@ public sealed class ClientsControllerTests(ClientsControllerTests.ClientsApiFact
         }
 
         /// <summary>A token for an authenticated user with no client assignment, for the authorization checks.</summary>
-        public string GenerateUserToken()
+        public string GenerateUserToken(Guid? userId = null)
         {
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestJwtSecret));
             var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
@@ -1822,7 +2245,7 @@ public sealed class ClientsControllerTests(ClientsControllerTests.ClientsApiFact
             {
                 Subject = new ClaimsIdentity(
                 [
-                    new Claim("sub", Guid.NewGuid().ToString()),
+                    new Claim("sub", (userId ?? Guid.NewGuid()).ToString()),
                     new Claim("global_role", "User"),
                 ]),
                 Expires = DateTime.UtcNow.AddHours(1),
@@ -1868,6 +2291,11 @@ public sealed class ClientsControllerTests(ClientsControllerTests.ClientsApiFact
                         // ignores transactions and otherwise throws TransactionIgnoredWarning.
                         .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
                 services.AddScoped<IClientAdminService, ClientAdminService>();
+                services.AddScoped<IClientConfigurationCopyService, ClientConfigurationCopyService>();
+                var proCursorGateway = Substitute.For<IProCursorGateway>();
+                proCursorGateway.IsConfigured.Returns(true);
+                services.AddSingleton(proCursorGateway);
+                services.AddSingleton(Substitute.For<IProCursorConfigurationNotifier>());
 
                 // The licensing module is not composed here, so the stock-quota gate is substituted. It decides
                 // from RefusedClientQuota, so a test can put a client ceiling in place for the duration.

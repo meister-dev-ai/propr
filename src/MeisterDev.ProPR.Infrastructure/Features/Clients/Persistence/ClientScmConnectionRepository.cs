@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using MeisterDev.ProPR.Application.DTOs;
+using MeisterDev.ProPR.Application.Exceptions;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -295,6 +296,11 @@ public sealed class ClientScmConnectionRepository(
         if (record is null)
         {
             return null;
+        }
+
+        if (isActive && string.IsNullOrWhiteSpace(record.EncryptedSecretMaterial) && string.IsNullOrWhiteSpace(secret))
+        {
+            throw new ScmConnectionCredentialRequiredException();
         }
 
         var previousHostBaseUrl = record.HostBaseUrl;

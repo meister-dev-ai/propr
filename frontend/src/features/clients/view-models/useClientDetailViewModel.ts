@@ -47,6 +47,11 @@ export type FindingRiskSeverity = components['schemas']['FindingRiskSeverity']
 export type FindingBadgeStyle = components['schemas']['FindingBadgeStyle']
 export type { FindingPostDestination, FindingTypeDestinations } from './findingTypeDestinations'
 
+type CopiedClientSettings = Pick<
+  components['schemas']['ClientConfigurationCopyRequest'],
+  'clientSettings' | 'budgetSettings' | 'codeInsightsSettings'
+>
+
 export interface ClientDetailDto {
   id: string
   displayName: string
@@ -164,7 +169,7 @@ export interface ClientDetailViewModel {
   codeInsightsUpgradeMessage: ComputedRef<string>
   isUsageTabAvailable: ComputedRef<boolean>
   isProCursorAvailable: ComputedRef<boolean>
-  loadClient: () => Promise<void>
+  loadClient: (copied?: CopiedClientSettings) => Promise<void>
   saveDisplayName: () => Promise<void>
   toggleStatus: () => Promise<void>
   saveAdvancedSettings: () => Promise<void>
@@ -562,7 +567,7 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
   )
   const activeTab = ref<DetailTab>(defaultDetailTab.value)
 
-  function applyClient(nextClient: ClientDetailDto | null | undefined): void {
+  function applyClient(nextClient: ClientDetailDto | null | undefined, copied?: CopiedClientSettings): void {
     // A failed save (e.g. a 400) resolves with `data === undefined` under openapi-fetch. Never assign a
     // falsy client: doing so corrupts `client.value` and the next render dereferences `client.value.…`,
     // blanking the whole page. Callers that see no data surface an error and skip this apply.
@@ -571,35 +576,43 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
     }
 
     client.value = nextClient
-    editedDisplayName.value = nextClient.displayName
-    editedDefaultReviewPipelineProfileId.value = nextClient.defaultReviewPipelineProfileId ?? 'file-by-file-balanced'
-    editedScmCommentPostingEnabled.value = Boolean(nextClient.scmCommentPostingEnabled)
-    editedEnableMultiPassUnion.value = Boolean(nextClient.enableMultiPassUnion)
-    editedReviewEveryIncrementEnabled.value = Boolean(nextClient.reviewEveryIncrementEnabled)
-    editedCommentResolutionBehavior.value = nextClient.commentResolutionBehavior ?? 'silent'
-    editedIncludeLinkedItemsInContext.value = Boolean(nextClient.includeLinkedItemsInContext)
-    editedOutputLanguage.value = nextClient.outputLanguage || DEFAULT_OUTPUT_LANGUAGE
-    editedReviewPasses.value = normalizeReviewPasses(nextClient.reviewPasses)
-    editedBaselineReasoningLevel.value = nextClient.baselineReasoningLevel ?? null
-    editedFindingBadgeStyle.value = nextClient.findingBadgeStyle ?? 'shieldsIo'
-    editedMinimumSeverityToPost.value = nextClient.minimumSeverityToPost ?? 'info'
-    editedAutoResolveSeverities.value = [...(nextClient.autoResolveSeverities ?? [])]
-    editedWithholdOutOfScopeFindings.value = Boolean(nextClient.withholdOutOfScopeFindings)
-    editedMinimumRiskSeverityToPost.value = nextClient.minimumRiskSeverityToPost ?? 'low'
-    editedFindingTypeDestinations.value = rowDestinations(nextClient.findingTypeDestinations)
-    editedMaximumFindingsToPost.value = capToInput(nextClient.maximumFindingsToPost)
-    editedCodeInsightsCollectionEnabled.value = Boolean(nextClient.codeInsightsCollectionEnabled)
-    editedMonthlyBudgetSoftCapUsd.value = capToInput(nextClient.budgetConfig?.monthlySoftCapUsd)
-    editedMonthlyBudgetHardCapUsd.value = capToInput(nextClient.budgetConfig?.monthlyHardCapUsd)
-    editedPullRequestBudgetSoftCapUsd.value = capToInput(nextClient.budgetConfig?.pullRequestSoftCapUsd)
-    editedPullRequestBudgetHardCapUsd.value = capToInput(nextClient.budgetConfig?.pullRequestHardCapUsd)
-    editedIncrementBudgetSoftCapUsd.value = capToInput(nextClient.budgetConfig?.incrementSoftCapUsd)
-    editedIncrementBudgetHardCapUsd.value = capToInput(nextClient.budgetConfig?.incrementHardCapUsd)
-    editedAdmissionMaxChangedFiles.value = capToInput(nextClient.admissionPolicy?.maxChangedFiles)
-    editedAdmissionMaxChangedLines.value = capToInput(nextClient.admissionPolicy?.maxChangedLines)
-    editedAdmissionMaxDiffBytes.value = capToInput(nextClient.admissionPolicy?.maxDiffBytes)
-    editedAdmissionMaxReviewsPerPullRequestPerHour.value = capToInput(nextClient.admissionPolicy?.maxReviewsPerPullRequestPerHour)
-    editedAdmissionMaxRepositoryMegabytes.value = capToInput(nextClient.admissionPolicy?.maxRepositoryMegabytes)
+    if (!copied) {
+      editedDisplayName.value = nextClient.displayName
+    }
+    if (!copied || copied.clientSettings) {
+      editedDefaultReviewPipelineProfileId.value = nextClient.defaultReviewPipelineProfileId ?? 'file-by-file-balanced'
+      editedScmCommentPostingEnabled.value = Boolean(nextClient.scmCommentPostingEnabled)
+      editedEnableMultiPassUnion.value = Boolean(nextClient.enableMultiPassUnion)
+      editedReviewEveryIncrementEnabled.value = Boolean(nextClient.reviewEveryIncrementEnabled)
+      editedCommentResolutionBehavior.value = nextClient.commentResolutionBehavior ?? 'silent'
+      editedIncludeLinkedItemsInContext.value = Boolean(nextClient.includeLinkedItemsInContext)
+      editedOutputLanguage.value = nextClient.outputLanguage || DEFAULT_OUTPUT_LANGUAGE
+      editedReviewPasses.value = normalizeReviewPasses(nextClient.reviewPasses)
+      editedBaselineReasoningLevel.value = nextClient.baselineReasoningLevel ?? null
+      editedFindingBadgeStyle.value = nextClient.findingBadgeStyle ?? 'shieldsIo'
+      editedMinimumSeverityToPost.value = nextClient.minimumSeverityToPost ?? 'info'
+      editedAutoResolveSeverities.value = [...(nextClient.autoResolveSeverities ?? [])]
+      editedWithholdOutOfScopeFindings.value = Boolean(nextClient.withholdOutOfScopeFindings)
+      editedMinimumRiskSeverityToPost.value = nextClient.minimumRiskSeverityToPost ?? 'low'
+      editedFindingTypeDestinations.value = rowDestinations(nextClient.findingTypeDestinations)
+      editedMaximumFindingsToPost.value = capToInput(nextClient.maximumFindingsToPost)
+      editedAdmissionMaxChangedFiles.value = capToInput(nextClient.admissionPolicy?.maxChangedFiles)
+      editedAdmissionMaxChangedLines.value = capToInput(nextClient.admissionPolicy?.maxChangedLines)
+      editedAdmissionMaxDiffBytes.value = capToInput(nextClient.admissionPolicy?.maxDiffBytes)
+      editedAdmissionMaxReviewsPerPullRequestPerHour.value = capToInput(nextClient.admissionPolicy?.maxReviewsPerPullRequestPerHour)
+      editedAdmissionMaxRepositoryMegabytes.value = capToInput(nextClient.admissionPolicy?.maxRepositoryMegabytes)
+    }
+    if (!copied || copied.budgetSettings) {
+      editedMonthlyBudgetSoftCapUsd.value = capToInput(nextClient.budgetConfig?.monthlySoftCapUsd)
+      editedMonthlyBudgetHardCapUsd.value = capToInput(nextClient.budgetConfig?.monthlyHardCapUsd)
+      editedPullRequestBudgetSoftCapUsd.value = capToInput(nextClient.budgetConfig?.pullRequestSoftCapUsd)
+      editedPullRequestBudgetHardCapUsd.value = capToInput(nextClient.budgetConfig?.pullRequestHardCapUsd)
+      editedIncrementBudgetSoftCapUsd.value = capToInput(nextClient.budgetConfig?.incrementSoftCapUsd)
+      editedIncrementBudgetHardCapUsd.value = capToInput(nextClient.budgetConfig?.incrementHardCapUsd)
+    }
+    if (!copied || copied.codeInsightsSettings) {
+      editedCodeInsightsCollectionEnabled.value = Boolean(nextClient.codeInsightsCollectionEnabled)
+    }
   }
 
   function applyClientReviewProfile(nextProfile: ClientReviewProfileDto): void {
@@ -655,7 +668,7 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
 
   syncActiveTabFromRoute()
 
-  async function loadClient(): Promise<void> {
+  async function loadClient(copied?: CopiedClientSettings): Promise<void> {
     loading.value = true
     notFound.value = false
     loadError.value = false
@@ -673,7 +686,10 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
         loadError.value = true
         return
       }
-      applyClient(data as ClientDetailDto)
+      applyClient(data as ClientDetailDto, copied)
+      if (copied && !copied.clientSettings) {
+        return
+      }
 
       const [catalogResult, profileResult] = await Promise.allSettled([
         getReviewProfilesFn(),

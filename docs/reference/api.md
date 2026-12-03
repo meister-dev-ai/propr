@@ -340,6 +340,27 @@ Creating a client requires tenant administration; creating one in the System ten
 administration. `GET /api/admin/tenants` lists available tenants. The seeded System tenant ID is
 `11111111-1111-1111-1111-111111111111`.
 
+The client configuration copy endpoints are below `/api/clients/{clientId}/configuration-copy`,
+where `clientId` identifies the destination. Platform administrators can copy between eligible clients.
+Tenant administrators can copy between clients in tenants they administer. Tenant administration
+grants effective client-administrator access to the clients in that tenant.
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /sources` | Lists the other clients the caller can copy from. |
+| `GET /sources/{sourceClientId}` | Lists selectable SCM and AI connection identifiers and labels. |
+| `POST /` | Copies the selected categories from `sourceClientId` in one operation. |
+
+The POST requires `sourceClientId` and accepts `clientSettings`, `scmConnections`, `aiConnections`, `budgetSettings`,
+`proCursorSettings`, and `codeInsightsSettings` as booleans. A selected connection category requires
+at least one identifier in `scmConnectionIds` or `aiConnectionIds`. A successful copy returns
+`204 No Content`. Client settings replace the destination review pass list, including removing passes
+absent from the source. Existing logical model names and AI purpose routes take precedence over
+copied routing. Connection and ProCursor source collisions return `409 Conflict`, as do incompatible
+custom Code Insights tags, review passes without a matching AI model, and ProCursor sources without
+a matching SCM scope. Copied connections start inactive with no credentials. Configure any custom
+AI HTTP headers or query parameters on the destination.
+
 ## SCM provider connections
 
 All paths below start with `/api/clients/{clientId}/provider-connections`.

@@ -78,6 +78,21 @@ provisioned accounts from durable provisioning records and exempts stored platfo
 tokens use their creation time and the current policy without rewriting stored expiry dates. The token policy
 endpoint exposes the current user's limit to the account settings page.
 
+## Client configuration copy
+
+The Clients API checks administration access to the source and destination independently. The Clients
+persistence service applies the selection in one PostgreSQL transaction. It creates new client-owned SCM
+and AI connection IDs and remaps selected scopes, configured models, logical model references, and
+ProCursor source settings. Existing logical model names and purpose routes take precedence over copied
+routing. ProCursor settings are stored in the ProPR control plane. The copy invalidates the remote
+configuration cache after commit. New source and branch IDs have no associated index data. A custom
+Code Insights tag with a matching slug must have the same label, definition, and retirement status.
+The copy records an event in the destination tenant audit trail.
+
+Connection credentials, custom AI HTTP defaults, and connection verification state are excluded. Copied
+connections start inactive and use the destination's normal credential and activation flows. The destination
+tenant's AI provider policy applies to the copied profiles.
+
 ## SCM configuration
 
 The API owns request bounds, egress checks, caller authorization and licensing guards.
