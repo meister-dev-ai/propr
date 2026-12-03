@@ -632,10 +632,11 @@ onBeforeUnmount(clearContainer)
 /*
  * The app's global `td { padding: 1rem; border-bottom: … }` (base.css) bleeds
  * into every diff cell, inflating each code row to ~50px and crushing the diff to
- * a handful of visible lines. Neutralise it so diff2html's own compact layout wins.
+ * a handful of visible lines. Neutralise it so diff2html's own compact layout wins. The reset covers the
+ * diff's own rows, so that a table inside an inline comment keeps its cell padding.
  */
-.diff-viewer :deep(.d2h-diff-table td),
-.diff-viewer :deep(.d2h-diff-table th) {
+.diff-viewer :deep(.d2h-diff-tbody > tr > td),
+.diff-viewer :deep(.d2h-diff-tbody > tr > th) {
     padding: 0;
     border-bottom: none;
 }

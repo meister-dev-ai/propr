@@ -85,8 +85,8 @@
                         </div>
                         <RetainedFindingBadges :finding="findingForComment(thread, comment, findings)" />
                         <div
-                            class="retained-comment-body markdown-content"
-                            v-html="renderMarkdown(comment.body)"
+                            class="retained-comment-body markdown-content posted-comment-content"
+                            v-html="renderPostedComment(comment.body)"
                         ></div>
                     </li>
                 </ol>
@@ -96,7 +96,7 @@
 </template>
 
 <script setup lang="ts">
-import { renderMarkdown } from '@/features/job-protocol/utils/formatters'
+import { renderPostedComment } from '@/features/reviews/postedCommentMarkdown'
 import { buildProtocolHref, type RetainedThread } from '@/features/reviews/composables/useRetainedPrData'
 import type { CodeInsightFinding } from '@/services/codeInsightsAnalyticsService'
 import RetainedFindingBadges from './RetainedFindingBadges.vue'

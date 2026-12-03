@@ -374,3 +374,50 @@
   gap: 0.75rem;
   margin-top: 2rem;
 }
+
+/* ── Posted comment content ──────────────────────────────────────────────── */
+/* HTML that comments on a pull request carry, such as the <details> block with the
+   assessment table that ProPR posts. The global table rules are sized for data tables. */
+.posted-comment-content details {
+  margin: 0.5rem 0;
+}
+
+.posted-comment-content summary {
+  cursor: pointer;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.posted-comment-content summary:hover {
+  color: var(--color-text);
+}
+
+.posted-comment-content table {
+  width: auto;
+  max-width: 100%;
+  margin: 0.4rem 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+}
+
+.posted-comment-content th,
+.posted-comment-content td {
+  padding: 0.3rem 0.6rem;
+  vertical-align: top;
+}
+
+.posted-comment-content th {
+  font-size: 0.7rem;
+}
+
+.posted-comment-content tr:last-child td {
+  border-bottom: none;
+}
+
+/* The global `tr:hover td` rule also reaches these cells when the comment sits inside a hovered diff row. */
+.posted-comment-content table :is(td, th),
+.posted-comment-content tr:hover td {
+  background: transparent;
+}

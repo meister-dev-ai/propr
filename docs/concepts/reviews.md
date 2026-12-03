@@ -27,6 +27,8 @@ a file returns to the diff.
 
 Retained user and ProPR comments appear next to their new-side lines in both Unified and Split layouts.
 Comments whose lines are absent from the diff appear under **Unanchored comments** in the diff pane.
+Comments keep the formatting they have on the pull request, and the assessment details that ProPR posts
+with a finding appear as a collapsible table.
 ProPR comments retain links to their originating review traces. When Code Insights collected metadata,
 the original finding comment displays classification, risk assessment, classified kinds, outcome and a recorded rejection reason.
 **Duplicate** means the recorded rejection reason is Redundant. Replies retain their own authorship and
