@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, h, nextTick, shallowRef } from 'vue'
 import RetainedBrowserTab from '@/features/reviews/components/RetainedBrowserTab.vue'
 import {
   useRetainedPrData,
@@ -35,8 +36,8 @@ function okResponse<T>(data: T) {
 
 const diffViewerStub = {
   name: 'JobProtocolDiffViewer',
-  props: ['fileResultId', 'diff', 'loading', 'diffError', 'onRetry'],
-  template: '<div data-testid="diff-viewer-stub">{{ diff?.unifiedDiff }}</div>',
+  props: ['fileResultId', 'diff', 'loading', 'diffError', 'onRetry', 'layout'],
+  template: '<div data-testid="diff-viewer-stub" :data-loading="loading">{{ diff?.unifiedDiff }}</div>',
 }
 
 async function mountWithLoadedData() {
@@ -46,6 +47,62 @@ async function mountWithLoadedData() {
     props: { retained, clientId: identity.clientId },
     global: { stubs: { JobProtocolDiffViewer: diffViewerStub } },
   })
+}
+
+/** Serves the given files, no threads, and a diff whose text names the requested file and revision. */
+function arrangeFiles(files: { filePath: string; revisionKey?: string }[]) {
+  getMock.mockImplementation((path: string, options: { params: { query: { filePath?: string; revisionKey?: string } } }) => {
+    if (path.endsWith('/threads')) return Promise.resolve(okResponse([]))
+    if (path.endsWith('/files')) return Promise.resolve(okResponse(files))
+    const { filePath, revisionKey } = options.params.query
+    return Promise.resolve(okResponse({ filePath, unifiedDiff: `diff of ${filePath}${revisionKey ? ' at ' + revisionKey : ''}` }))
+  })
+}
+
+function diffRequests(): string[] {
+  return getMock.mock.calls
+    .filter(([path]) => typeof path === 'string' && path.endsWith('/file-diff'))
+    .map(([, options]) => (options as { params: { query: { filePath: string } } }).params.query.filePath)
+}
+
+/**
+ * Replaces IntersectionObserver. Like the browser, the stand-in reports the current state when it starts to observe
+ * an element and ignores a second observe call for an element it already observes. {@link report} moves the end of
+ * the diff pane into or out of reach.
+ */
+function stubIntersectionObserver() {
+  let near = false
+  const callbacks = new Set<IntersectionObserverCallback>()
+  const notify = (callback: IntersectionObserverCallback) =>
+    callback([{ isIntersecting: near } as IntersectionObserverEntry], {} as IntersectionObserver)
+  vi.stubGlobal('IntersectionObserver', class {
+    private readonly callback: IntersectionObserverCallback
+    private readonly observed = new Set<Element>()
+    constructor(callback: IntersectionObserverCallback) {
+      this.callback = callback
+      callbacks.add(callback)
+    }
+    observe(element: Element) {
+      if (this.observed.has(element)) return
+      this.observed.add(element)
+      queueMicrotask(() => { if (this.observed.has(element)) notify(this.callback) })
+    }
+    unobserve(element: Element) { this.observed.delete(element) }
+    disconnect() {
+      this.observed.clear()
+      callbacks.delete(this.callback)
+    }
+  })
+  return {
+    report(isIntersecting: boolean) {
+      near = isIntersecting
+      callbacks.forEach(notify)
+    },
+  }
+}
+
+function shownDiffs(wrapper: ReturnType<typeof mount>): string[] {
+  return wrapper.findAll('[data-testid="diff-viewer-stub"]').map(stub => stub.text())
 }
 
 describe('RetainedBrowserTab', () => {
@@ -62,76 +119,337 @@ describe('RetainedBrowserTab', () => {
     expect(wrapper.find('[data-testid="retained-error"]').exists()).toBe(false)
   })
 
-  it('lists the retained files and loads the diff for the selected file', async () => {
-    getMock.mockImplementation((path: string) => {
+  it('shows the diffs of all matching files in tree order without a selection', async () => {
+    getMock.mockImplementation((path: string, options: { params: { query: { filePath?: string } } }) => {
       if (path.endsWith('/threads')) {
         return Promise.resolve(
           okResponse([{ threadId: 't1', filePath: 'src/foo.ts', line: 5, status: 'Active', comments: [{ body: 'note', isAiAuthored: true }] }]),
         )
       }
       if (path.endsWith('/files')) {
-        return Promise.resolve(okResponse([{ filePath: 'src/foo.ts', changeType: 'Modified', isBinary: false, revisionKey: 'rev-1' }]))
+        return Promise.resolve(okResponse([
+          { filePath: 'src/foo.ts', changeType: 'Modified', isBinary: false, revisionKey: 'rev-1' },
+          { filePath: 'README.md', changeType: 'Modified', isBinary: false, revisionKey: 'rev-1' },
+          { filePath: 'docs/guide.md', changeType: 'Added', isBinary: false, revisionKey: 'rev-1' },
+        ]))
       }
-      // file-diff
-      return Promise.resolve(okResponse({ filePath: 'src/foo.ts', unifiedDiff: '@@ -1 +1 @@ changed', changeType: 'Modified', isBinary: false }))
+      return Promise.resolve(okResponse({ filePath: options.params.query.filePath, unifiedDiff: `@@ ${options.params.query.filePath} @@`, isBinary: false }))
     })
 
     const wrapper = await mountWithLoadedData()
-
-    // No file selected yet → prompt to select.
-    expect(wrapper.find('[data-testid="retained-no-selection"]').exists()).toBe(true)
-
-    await wrapper.findAll('[data-testid="retained-file-item"]')[0].trigger('click')
     await flushPromises()
 
-    // The file-diff endpoint was requested for the chosen file.
-    expect(
-      getMock.mock.calls.some(
-        ([path, opts]) =>
-          typeof path === 'string'
-          && path.endsWith('/file-diff')
-          && (opts as { params: { query: { filePath: string } } }).params.query.filePath === 'src/foo.ts',
-      ),
-    ).toBe(true)
-
-    // The adapted diff is surfaced through the diff viewer.
-    const stub = wrapper.find('[data-testid="diff-viewer-stub"]')
-    expect(stub.exists()).toBe(true)
-    expect(stub.text()).toContain('@@ -1 +1 @@ changed')
+    // Folders come before files at each level, as in the file tree.
+    expect(wrapper.findAll('[data-testid="browser-diff-section"]').map(section => section.attributes('data-diff-file-path')))
+      .toEqual(['docs/guide.md', 'src/foo.ts', 'README.md'])
+    expect(shownDiffs(wrapper)).toEqual(['@@ docs/guide.md @@', '@@ src/foo.ts @@', '@@ README.md @@'])
+    expect(diffRequests().sort()).toEqual(['README.md', 'docs/guide.md', 'src/foo.ts'])
+    expect(wrapper.get('[data-testid="browser-scope-count"]').text()).toBe('3 files')
+    expect(wrapper.find('[data-testid="browser-show-all"]').exists()).toBe(false)
   })
 
-  it('ignores a previous diff response when a later file is selected', async () => {
-    let resolveFirst!: (value: ReturnType<typeof okResponse>) => void
-    getMock.mockImplementation((path: string, options: { params: { query: { filePath?: string } } }) => {
-      if (path.endsWith('/threads')) return Promise.resolve(okResponse([]))
-      if (path.endsWith('/files')) return Promise.resolve(okResponse([{ filePath: 'first.ts' }, { filePath: 'second.ts' }]))
-      if (options.params.query.filePath === 'first.ts') return new Promise(resolve => { resolveFirst = resolve })
-      return Promise.resolve(okResponse({ filePath: 'second.ts', unifiedDiff: 'second diff' }))
-    })
+  it('shows only the selected file and returns to all files from the scope bar', async () => {
+    arrangeFiles([{ filePath: 'src/Auth.ts' }, { filePath: 'src/Cache.ts' }])
     const wrapper = await mountWithLoadedData()
-    await wrapper.get('[data-file-path="first.ts"]').trigger('click')
-    await wrapper.get('[data-file-path="second.ts"]').trigger('click')
     await flushPromises()
-    resolveFirst(okResponse({ filePath: 'first.ts', unifiedDiff: 'first diff' }))
-    await flushPromises()
-    expect(wrapper.get('[data-testid="diff-viewer-stub"]').text()).toBe('second diff')
+
+    await wrapper.get('[data-file-path="src/Cache.ts"]').trigger('click')
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/Cache.ts'])
+    expect(wrapper.get('[data-testid="browser-scope-path"]').text()).toBe('src/Cache.ts')
+    expect(wrapper.get('[data-testid="retained-file-item"][data-file-path="src/Cache.ts"]').attributes('aria-pressed')).toBe('true')
+
+    await wrapper.get('[data-testid="browser-show-all"]').trigger('click')
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/Auth.ts', 'diff of src/Cache.ts'])
+    // Each diff is requested once, however often the scope changes.
+    expect(diffRequests()).toHaveLength(2)
   })
 
-  it('preserves the selected diff while the file still matches the filters', async () => {
-    getMock.mockImplementation((path: string) => {
-      if (path.endsWith('/threads')) return Promise.resolve(okResponse([]))
-      if (path.endsWith('/files')) return Promise.resolve(okResponse([{ filePath: 'src/Auth.ts' }, { filePath: 'src/Cache.ts' }]))
-      return Promise.resolve(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'auth diff' }))
-    })
+  it('shows the diffs of all files in a selected folder, including its subfolders', async () => {
+    arrangeFiles([{ filePath: 'src/auth/Token.ts' }, { filePath: 'src/Main.ts' }, { filePath: 'docs/guide.md' }, { filePath: 'srcx/Other.ts' }])
+    const wrapper = await mountWithLoadedData()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="retained-file-folder"][data-folder-path="src"]').trigger('click')
+
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/auth/Token.ts', 'diff of src/Main.ts'])
+    expect(wrapper.get('[data-testid="browser-scope-path"]').text()).toBe('src')
+    expect(wrapper.get('[data-testid="browser-scope-count"]').text()).toBe('2 files')
+  })
+
+  it('counts a file in a folder when its path repeats a separator', async () => {
+    arrangeFiles([{ filePath: 'src//auth/a.ts' }, { filePath: 'src/other.ts' }])
+    const wrapper = await mountWithLoadedData()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="retained-file-folder"][data-folder-path="src/auth"]').trigger('click')
+    await flushPromises()
+
+    expect(shownDiffs(wrapper)).toEqual(['diff of src//auth/a.ts'])
+    wrapper.unmount()
+  })
+
+  it('selects a file from the header of its diff', async () => {
+    arrangeFiles([{ filePath: 'a.ts' }, { filePath: 'b.ts' }])
+    const wrapper = await mountWithLoadedData()
+    await flushPromises()
+
+    await wrapper.findAll('[data-testid="diff-file-path"]')[1]!.trigger('click')
+
+    expect(shownDiffs(wrapper)).toEqual(['diff of b.ts'])
+  })
+
+  it('keeps the selected file while it matches the filters', async () => {
+    arrangeFiles([{ filePath: 'src/Auth.ts' }, { filePath: 'src/Cache.ts' }])
     const wrapper = await mountWithLoadedData()
     await wrapper.get('[data-file-path="src/Auth.ts"]').trigger('click')
     await flushPromises()
     await wrapper.get('input[aria-label="Search files"]').setValue('AUTH')
     expect(wrapper.findAll('[data-testid="retained-file-item"]')).toHaveLength(1)
-    expect(wrapper.get('[data-testid="diff-viewer-stub"]').text()).toBe('auth diff')
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/Auth.ts'])
     await wrapper.get('[data-testid="browser-clear-filters"]').trigger('click')
     expect(wrapper.findAll('[data-testid="retained-file-item"]')).toHaveLength(2)
-    expect(wrapper.get('[data-testid="diff-viewer-stub"]').text()).toBe('auth diff')
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/Auth.ts'])
+  })
+
+  it('returns to all matching files when the filters exclude the selected file', async () => {
+    arrangeFiles([{ filePath: 'src/Auth.ts' }, { filePath: 'src/Cache.ts' }])
+    const wrapper = await mountWithLoadedData()
+    await wrapper.get('[data-file-path="src/Auth.ts"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('input[aria-label="Search files"]').setValue('CACHE')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="browser-show-all"]').exists()).toBe(false)
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/Cache.ts'])
+    expect(wrapper.findAll('.retained-file-item--active')).toHaveLength(0)
+    await wrapper.get('[data-testid="browser-clear-filters"]').trigger('click')
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/Auth.ts', 'diff of src/Cache.ts'])
+  })
+
+  it.each([false, true])('shows the newer revision when it replaces a retained file (earlier response pending: %s)', async pending => {
+    let resolveEarlier!: (value: ReturnType<typeof okResponse>) => void
+    getMock.mockImplementation((path: string, options: { params: { query: { revisionKey?: string } } }) => {
+      if (path.endsWith('/threads')) return Promise.resolve(okResponse([]))
+      if (path.endsWith('/files')) return Promise.resolve(okResponse([{ filePath: 'src/Auth.ts', revisionKey: 'rev-1' }]))
+      if (options.params.query.revisionKey === 'rev-2') return Promise.resolve(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'current diff' }))
+      return new Promise(resolve => { resolveEarlier = resolve })
+    })
+    const wrapper = await mountWithLoadedData()
+    await flushPromises()
+    if (!pending) {
+      resolveEarlier(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'earlier diff' }))
+      await flushPromises()
+      expect(shownDiffs(wrapper)).toEqual(['earlier diff'])
+    }
+
+    wrapper.props('retained').files.value = [{ filePath: 'src/Auth.ts', revisionKey: 'rev-2' }]
+    await flushPromises()
+    if (pending) {
+      resolveEarlier(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'earlier diff' }))
+      await flushPromises()
+    }
+
+    expect(shownDiffs(wrapper)).toEqual(['current diff'])
+    wrapper.unmount()
+  })
+
+  it('ignores a diff response that arrives after the retained data was replaced', async () => {
+    let resolveFirst!: (value: ReturnType<typeof okResponse>) => void
+    getMock.mockImplementation((path: string) => {
+      if (path.endsWith('/threads')) return Promise.resolve(okResponse([]))
+      if (path.endsWith('/files')) return Promise.resolve(okResponse([{ filePath: 'src/Auth.ts' }]))
+      return new Promise(resolve => { resolveFirst = resolve })
+    })
+    // The PR review view keeps the retained data in a shallow ref and replaces it when the pull request changes.
+    const first = useRetainedPrData(identity)
+    await first.load()
+    const current = shallowRef(first)
+    const Host = defineComponent({
+      setup: () => () => h(RetainedBrowserTab, { retained: current.value, clientId: identity.clientId }),
+    })
+    const wrapper = mount(Host, { global: { stubs: { JobProtocolDiffViewer: diffViewerStub } } })
+    await flushPromises()
+    const pendingFirst = resolveFirst
+
+    arrangeFiles([{ filePath: 'src/Auth.ts' }])
+    const replacement = useRetainedPrData({ ...identity, pullRequestId: 43 })
+    await replacement.load()
+    current.value = replacement
+    await flushPromises()
+    pendingFirst(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'diff of the earlier pull request' }))
+    await flushPromises()
+
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/Auth.ts'])
+    wrapper.unmount()
+  })
+
+  it('adds file diffs in batches when the reader reaches the end of the diff pane', async () => {
+    const observer = stubIntersectionObserver()
+    try {
+      arrangeFiles(Array.from({ length: 25 }, (_, index) => ({ filePath: `src/file-${String(index).padStart(2, '0')}.ts` })))
+      const wrapper = await mountWithLoadedData()
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="browser-diff-section"]')).toHaveLength(10)
+      expect(diffRequests()).toHaveLength(10)
+      expect(wrapper.get('[data-testid="browser-diff-more"]').text()).toContain('Showing 10 of 25 files.')
+
+      observer.report(true)
+      await nextTick()
+      // The ten added diffs push the end of the pane out of reach.
+      observer.report(false)
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="browser-diff-section"]')).toHaveLength(20)
+
+      await wrapper.get('[data-testid="browser-show-more"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="browser-diff-section"]')).toHaveLength(25)
+      expect(wrapper.find('[data-testid="browser-diff-more"]').exists()).toBe(false)
+      expect(diffRequests()).toHaveLength(25)
+      wrapper.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('waits for the rendered diffs to load before it adds the next batch', async () => {
+    const observer = stubIntersectionObserver()
+    const resolvers: (() => void)[] = []
+    getMock.mockImplementation((path: string, options: { params: { query: { filePath?: string } } }) => {
+      if (path.endsWith('/threads')) return Promise.resolve(okResponse([]))
+      if (path.endsWith('/files')) return Promise.resolve(okResponse(Array.from({ length: 15 }, (_, index) => ({ filePath: `f${String(index).padStart(2, '0')}.ts` }))))
+      return new Promise(resolve => { resolvers.push(() => resolve(okResponse({ filePath: options.params.query.filePath, unifiedDiff: 'diff' }))) })
+    })
+    try {
+      const wrapper = await mountWithLoadedData()
+      await flushPromises()
+      observer.report(true)
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="browser-diff-section"]')).toHaveLength(10)
+
+      resolvers.forEach(resolve => resolve())
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="browser-diff-section"]')).toHaveLength(15)
+      wrapper.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps adding batches of loaded diffs while the end of the diff pane stays in reach', async () => {
+    const observer = stubIntersectionObserver()
+    try {
+      arrangeFiles(Array.from({ length: 30 }, (_, index) => ({ filePath: `src/file-${String(index).padStart(2, '0')}.ts` })))
+      const wrapper = await mountWithLoadedData()
+      observer.report(true)
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="browser-diff-section"]')).toHaveLength(30)
+
+      // Returning to all files starts again with one batch, and its diffs are already loaded.
+      await wrapper.findAll('[data-testid="diff-file-path"]')[0].trigger('click')
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="browser-diff-section"]')).toHaveLength(1)
+      await wrapper.get('[data-testid="browser-show-all"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.findAll('[data-testid="browser-diff-section"]')).toHaveLength(30)
+      expect(diffRequests()).toHaveLength(30)
+      wrapper.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('hides and shows the file tree and keeps the choice', async () => {
+    arrangeFiles([{ filePath: 'a.ts' }])
+    const wrapper = await mountWithLoadedData()
+    const toggle = wrapper.get('[data-testid="browser-tree-toggle"]')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+
+    await toggle.trigger('click')
+
+    expect(wrapper.get('#browser-file-pane').attributes('style')).toContain('display: none')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(toggle.attributes('aria-label')).toBe('Show file tree')
+    expect(localStorage.getItem('propr.prReviewBrowser.fileTreeCollapsed')).toBe('true')
+    wrapper.unmount()
+
+    const reopened = await mountWithLoadedData()
+    expect(reopened.get('#browser-file-pane').attributes('style')).toContain('display: none')
+    await reopened.get('[data-testid="browser-tree-toggle"]').trigger('click')
+    expect(reopened.get('#browser-file-pane').attributes('style') ?? '').not.toContain('display: none')
+    reopened.unmount()
+  })
+
+  it('resizes the file tree from the keyboard within its limits and keeps the width', async () => {
+    arrangeFiles([{ filePath: 'a.ts' }])
+    const wrapper = await mountWithLoadedData()
+    const splitter = wrapper.get('[data-testid="browser-splitter"]')
+    expect(splitter.attributes('aria-valuenow')).toBe('320')
+
+    await splitter.trigger('keydown', { key: 'ArrowRight' })
+    expect(splitter.attributes('aria-valuenow')).toBe('336')
+    await splitter.trigger('keydown', { key: 'ArrowLeft', shiftKey: true })
+    expect(splitter.attributes('aria-valuenow')).toBe('272')
+    await splitter.trigger('keydown', { key: 'Home' })
+    expect(splitter.attributes('aria-valuenow')).toBe('180')
+    expect(localStorage.getItem('propr.prReviewBrowser.fileTreeWidth')).toBe('180')
+    wrapper.unmount()
+
+    const reopened = await mountWithLoadedData()
+    expect(reopened.get('[data-testid="browser-splitter"]').attributes('aria-valuenow')).toBe('180')
+    expect(reopened.get('.retained-archive-grid').attributes('style')).toContain('--browser-tree-width: 180px')
+    reopened.unmount()
+  })
+
+  it('resizes the file tree from its width on the screen when the stored width is wider', async () => {
+    localStorage.setItem('propr.prReviewBrowser.fileTreeWidth', '2000')
+    arrangeFiles([{ filePath: 'a.ts' }])
+    const wrapper = await mountWithLoadedData()
+    // The grid shows the tree at no more than 60 % of its width of 1000 pixels.
+    Object.defineProperty(wrapper.get('.retained-archive-grid').element, 'clientWidth', { configurable: true, value: 1000 })
+    const splitter = wrapper.get('[data-testid="browser-splitter"]')
+
+    await splitter.trigger('keydown', { key: 'ArrowLeft' })
+    expect(splitter.attributes('aria-valuenow')).toBe('584')
+
+    localStorage.setItem('propr.prReviewBrowser.fileTreeWidth', '2000')
+    wrapper.unmount()
+    const dragged = await mountWithLoadedData()
+    Object.defineProperty(dragged.get('.retained-archive-grid').element, 'clientWidth', { configurable: true, value: 1000 })
+    const draggedSplitter = dragged.get('[data-testid="browser-splitter"]')
+    // jsdom has no PointerEvent, so the drag is made of mouse events that carry a pointer id.
+    const pointer = (type: string, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX })
+      Object.defineProperty(event, 'pointerId', { value: 1 })
+      draggedSplitter.element.dispatchEvent(event)
+    }
+    pointer('pointerdown', 600)
+    pointer('pointermove', 550)
+    pointer('pointerup', 550)
+    await nextTick()
+    expect(draggedSplitter.attributes('aria-valuenow')).toBe('550')
+    expect(localStorage.getItem('propr.prReviewBrowser.fileTreeWidth')).toBe('550')
+    dragged.unmount()
+  })
+
+  it('applies one diff layout to every file and keeps the choice', async () => {
+    arrangeFiles([{ filePath: 'a.ts' }, { filePath: 'b.ts' }])
+    const wrapper = await mountWithLoadedData()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="diff-mode-side-by-side"]').trigger('click')
+
+    expect(wrapper.findAllComponents(diffViewerStub).map(viewer => viewer.props('layout'))).toEqual(['side-by-side', 'side-by-side'])
+    expect(localStorage.getItem('propr.prReviewBrowser.diffLayout')).toBe('side-by-side')
+    wrapper.unmount()
+
+    const reopened = await mountWithLoadedData()
+    await flushPromises()
+    expect(reopened.findAllComponents(diffViewerStub).map(viewer => viewer.props('layout'))).toEqual(['side-by-side', 'side-by-side'])
+    expect(reopened.get('[data-testid="diff-mode-side-by-side"]').attributes('aria-pressed')).toBe('true')
+    expect(reopened.get('[data-testid="diff-mode-line-by-line"]').attributes('aria-pressed')).toBe('false')
+    reopened.unmount()
   })
 
   it('identifies a refresh and retained metadata after a refresh failure', async () => {
@@ -156,60 +474,4 @@ describe('RetainedBrowserTab', () => {
     wrapper.unmount()
   })
 
-  it.each([false, true])('clears a filtered-out selection, including an outstanding diff request (pending: %s)', async pending => {
-    let resolveDiff!: (value: ReturnType<typeof okResponse>) => void
-    getMock.mockImplementation((path: string) => {
-      if (path.endsWith('/threads')) return Promise.resolve(okResponse([]))
-      if (path.endsWith('/files')) return Promise.resolve(okResponse([{ filePath: 'src/Auth.ts' }, { filePath: 'src/Cache.ts' }]))
-      return new Promise(resolve => { resolveDiff = resolve })
-    })
-    const wrapper = await mountWithLoadedData()
-    await wrapper.get('[data-file-path="src/Auth.ts"]').trigger('click')
-    if (!pending) {
-      resolveDiff(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'auth diff' }))
-      await flushPromises()
-    }
-    await wrapper.get('input[aria-label="Search files"]').setValue('CACHE')
-    expect(wrapper.findAll('[data-testid="retained-file-item"]')).toHaveLength(1)
-    expect(wrapper.find('[data-testid="retained-no-selection"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="diff-viewer-stub"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="browser-clear-filters"]').trigger('click')
-    if (pending) {
-      resolveDiff(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'obsolete diff' }))
-      await flushPromises()
-    }
-    expect(wrapper.find('[data-testid="retained-no-selection"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="diff-viewer-stub"]').exists()).toBe(false)
-    expect(wrapper.findAll('.retained-file-item--active')).toHaveLength(0)
-    wrapper.unmount()
-  })
-
-  it.each([false, true])('clears a selected revision when a newer retained revision replaces it (pending: %s)', async pending => {
-    let resolveDiff!: (value: ReturnType<typeof okResponse>) => void
-    getMock.mockImplementation((path: string, options: { params: { query: { revisionKey?: string } } }) => {
-      if (path.endsWith('/threads')) return Promise.resolve(okResponse([]))
-      if (path.endsWith('/files')) return Promise.resolve(okResponse([{ filePath: 'src/Auth.ts', revisionKey: 'rev-1' }]))
-      if (options.params.query.revisionKey === 'rev-2') return Promise.resolve(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'current diff' }))
-      return new Promise(resolve => { resolveDiff = resolve })
-    })
-    const wrapper = await mountWithLoadedData()
-    await wrapper.get('[data-file-path="src/Auth.ts"]').trigger('click')
-    if (!pending) {
-      resolveDiff(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'earlier diff' }))
-      await flushPromises()
-    }
-    wrapper.props('retained').files.value = [{ filePath: 'src/Auth.ts', revisionKey: 'rev-2' }]
-    await flushPromises()
-    expect(wrapper.find('[data-testid="retained-no-selection"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="diff-viewer-stub"]').exists()).toBe(false)
-    if (pending) {
-      resolveDiff(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'obsolete diff' }))
-      await flushPromises()
-    }
-    expect(wrapper.find('[data-testid="diff-viewer-stub"]').exists()).toBe(false)
-    await wrapper.get('[data-file-path="src/Auth.ts"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.get('[data-testid="diff-viewer-stub"]').text()).toBe('current diff')
-    wrapper.unmount()
-  })
 })

@@ -174,12 +174,17 @@ describe('RetainedBrowserTab inline threads', () => {
 
   it('keeps anchored comments inside the diff after switching to Split and back to Unified', async () => {
     const wrapper = await mountTabWithThreads([anchoredThread, orphanThread])
+    // The tab sets the layout of the viewer, which then shows no layout switch of its own.
+    expect(wrapper.find('.diff-viewer-toolbar').exists()).toBe(false)
+    expect(wrapper.find('.d2h-file-side-diff').exists()).toBe(false)
     await wrapper.get('[data-testid="diff-mode-side-by-side"]').trigger('click')
     await flushPromises()
+    expect(wrapper.find('.d2h-file-side-diff').exists()).toBe(true)
     expect(wrapper.get('[data-testid="diff-viewer"]').find('[data-testid="inline-thread"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="retained-thread-panel"]').text()).not.toContain('swallows')
     await wrapper.get('[data-testid="diff-mode-line-by-line"]').trigger('click')
     await flushPromises()
+    expect(wrapper.find('.d2h-file-side-diff').exists()).toBe(false)
     expect(wrapper.get('[data-testid="diff-viewer"]').findAll('[data-testid="inline-thread"]')).toHaveLength(1)
     wrapper.unmount()
   })

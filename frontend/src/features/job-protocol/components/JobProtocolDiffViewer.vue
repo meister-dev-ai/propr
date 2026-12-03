@@ -12,7 +12,7 @@
         </div>
 
         <template v-else>
-            <header v-if="diff" class="diff-file-header" data-testid="diff-file-path">
+            <header v-if="diff && showFileHeader" class="diff-file-header" data-testid="diff-file-path">
                 <i class="fi fi-rr-file-code" aria-hidden="true"></i>
                 <span class="diff-file-path">{{ diff.filePath }}</span>
                 <span v-if="diff.changeType" class="diff-change-type-chip">{{ diff.changeType }}</span>
@@ -91,7 +91,7 @@
                 v-else-if="diff?.availability === 'Available' && diff.unifiedDiff"
                 class="diff-viewer-mount"
             >
-                <div class="diff-viewer-toolbar">
+                <div v-if="!layout" class="diff-viewer-toolbar">
                     <div class="diff-viewer-mode-toggle" role="tablist" aria-label="Diff layout">
                         <button
                             type="button"
@@ -157,6 +157,9 @@ import ProgressOrb from '@/components/ProgressOrb.vue'
 
 type FileDiffDto = components['schemas']['FileDiffDto']
 
+/** The two diff2html layouts: Split shows old and new side by side, Unified shows one column. */
+export type DiffLayout = 'side-by-side' | 'line-by-line'
+
 /**
  * A comment thread anchored at a NEW-side diff line. Provider-neutral fields keep the shared
  * viewer independent of caller domain types. The caller renders the thread body through the
@@ -191,6 +194,13 @@ const props = withDefaults(
         inlineThreads?: InlineDiffThread[]
         /** Use the containing pane for scrolling instead of the viewer's fixed-height scroll area. */
         scrollMode?: 'viewport' | 'content'
+        /**
+         * Diff layout chosen by the caller. When set, the viewer uses it and hides its own Split and Unified
+         * switch, so that a page showing several diffs can offer one switch for all of them.
+         */
+        layout?: DiffLayout | null
+        /** Shows the file path header. A caller that renders its own header for the file turns it off. */
+        showFileHeader?: boolean
     }>(),
     {
         fileResultId: null,
@@ -200,6 +210,8 @@ const props = withDefaults(
         onRetry: null,
         inlineThreads: () => [],
         scrollMode: 'viewport',
+        layout: null,
+        showFileHeader: true,
     },
 )
 
@@ -208,7 +220,8 @@ const emit = defineEmits<{
     (event: 'update:anchoredIds', ids: string[]): void
 }>()
 
-const outputFormat = ref<'side-by-side' | 'line-by-line'>('line-by-line')
+const ownOutputFormat = ref<DiffLayout>('line-by-line')
+const outputFormat = computed<DiffLayout>(() => props.layout ?? ownOutputFormat.value)
 const diffContainer = ref<HTMLElement | null>(null)
 const inlineThreadHost = ref<HTMLElement | null>(null)
 const anchoredThreads = ref<AnchoredThread[]>([])
@@ -219,8 +232,8 @@ const diffErrorMessage = computed(() => {
     return props.diff?.availabilityMessage ?? 'The diff could not be loaded.'
 })
 
-function setOutputFormat(value: 'side-by-side' | 'line-by-line') {
-    outputFormat.value = value
+function setOutputFormat(value: DiffLayout) {
+    ownOutputFormat.value = value
 }
 
 function clearInlineThreads() {

@@ -235,6 +235,20 @@ describe('RetainedThreadPanel', () => {
     expect(link.attributes('href')).toBe('/jobs/job-abc-123/protocol?clientId=client-1')
   })
 
+  it('labels a thread without a line as file-level when it belongs to a file, and as PR-level otherwise', () => {
+    const lineless: RetainedThread[] = [
+      { threadId: 't-file', filePath: 'src/foo.ts', line: null, status: 'Active', comments: [{ commentId: 'c-file', body: 'About the file' }] },
+      { threadId: 't-pr', filePath: null, line: null, status: 'Active', comments: [{ commentId: 'c-pr', body: 'About the PR' }] },
+    ]
+
+    const wrapper = mount(RetainedThreadPanel, { props: { threads: lineless, clientId: CLIENT_ID } })
+
+    const headers = wrapper.findAll('.retained-thread-header').map(header => header.text())
+    expect(headers[0]).toContain('File-level')
+    expect(headers[0]).not.toContain('PR-level')
+    expect(headers[1]).toContain('PR-level')
+  })
+
   it('renders no trace link for a comment without an originatingJobId', () => {
     const withoutOrigin: RetainedThread[] = [
       {

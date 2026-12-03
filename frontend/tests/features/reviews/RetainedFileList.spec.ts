@@ -86,18 +86,13 @@ describe('RetainedFileList', () => {
     expect(logoLeaf.classes()).not.toContain('retained-file-item--active')
   })
 
-  it('collapses a folder when its header is clicked, hiding its descendant leaves', async () => {
+  it('collapses a folder when its toggle is clicked, hiding its descendant leaves', async () => {
     const wrapper = mountList()
 
     // Initially expanded: the leaf under src/auth is in the DOM.
     expect(wrapper.find('[data-file-path="src/auth/tokens.ts"]').exists()).toBe(true)
 
-    const srcFolder = wrapper
-      .findAll('[data-testid="retained-file-folder"]')
-      .find(f => f.attributes('data-folder-path') === 'src')
-    expect(srcFolder).toBeTruthy()
-
-    await srcFolder!.trigger('click')
+    await wrapper.get('button[aria-label="Collapse src"]').trigger('click')
 
     // Collapsing `src` removes its nested folder and the leaf beneath it.
     expect(wrapper.find('[data-file-path="src/auth/tokens.ts"]').exists()).toBe(false)
@@ -106,6 +101,26 @@ describe('RetainedFileList', () => {
       .map(f => f.attributes('data-folder-path'))
     expect(foldersAfter).toContain('src')
     expect(foldersAfter).not.toContain('src/auth')
+    expect(wrapper.get('button[aria-label="Expand src"]').attributes('aria-expanded')).toBe('false')
+  })
+
+  it('emits select-folder when a folder name is clicked and expands the folder if it was collapsed', async () => {
+    const wrapper = mountList()
+    await wrapper.get('button[aria-label="Collapse src"]').trigger('click')
+
+    await wrapper.get('[data-testid="retained-file-folder"][data-folder-path="src"]').trigger('click')
+
+    expect(wrapper.emitted('select-folder')).toEqual([['src']])
+    expect(wrapper.emitted('select')).toBeUndefined()
+    expect(wrapper.find('[data-file-path="src/auth/tokens.ts"]').exists()).toBe(true)
+  })
+
+  it('marks the folder whose files the diff pane shows', () => {
+    const wrapper = mountList({ selectedFolderPath: 'src/auth' })
+
+    const selected = wrapper.get('[data-testid="retained-file-folder"][data-folder-path="src/auth"]')
+    expect(selected.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="retained-file-folder"][data-folder-path="src"]').attributes('aria-pressed')).toBe('false')
   })
 
   it('renders an empty state when there are no retained files', () => {
@@ -118,10 +133,10 @@ describe('RetainedFileList', () => {
 
   it('expands new filter results while allowing their folders to collapse', async () => {
     const wrapper = mountList()
-    await wrapper.find('[data-folder-path="src"]').trigger('click')
+    await wrapper.get('button[aria-label="Collapse src"]').trigger('click')
     await wrapper.setProps({ expandAll: true, files: [files[0]] })
     expect(wrapper.find('[data-file-path="src/auth/tokens.ts"]').exists()).toBe(true)
-    await wrapper.find('[data-folder-path="src"]').trigger('click')
+    await wrapper.get('button[aria-label="Collapse src"]').trigger('click')
     expect(wrapper.find('[data-file-path="src/auth/tokens.ts"]').exists()).toBe(false)
     expect(wrapper.find('[data-file-path="README.md"]').exists()).toBe(false)
     await wrapper.setProps({ files: [files[0], files[2]] })

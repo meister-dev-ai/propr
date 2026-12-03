@@ -8,30 +8,47 @@
         </p>
         <div v-else class="retained-file-tree">
             <div v-for="row in treeRows" :key="rowKey(row)" class="retained-tree-node">
-                <button
+                <div
                     v-if="row.type === 'folder'"
-                    type="button"
-                    class="retained-folder-header retained-tree-folder-btn"
-                    :class="{ 'retained-folder--active': isFolderActive(row.path) }"
-                    :style="{ paddingLeft: `${row.depth * 1.1 + 0.5}rem` }"
-                    :data-testid="`retained-file-folder`"
-                    :data-folder-path="row.path"
-                    :aria-expanded="!isCollapsed(row.path)"
-                    @click="toggleFolder(row.path)"
+                    class="retained-folder-header"
+                    :class="{
+                        'retained-folder--active': isFolderActive(row.path),
+                        'retained-folder--selected': row.path === selectedFolderPath,
+                    }"
+                    :style="{ paddingLeft: `${row.depth * 1.1 + 0.2}rem` }"
                 >
-                    <v-icon
-                        size="x-small"
-                        class="retained-folder-chevron"
-                        :class="{ collapsed: isCollapsed(row.path) }"
-                        icon="mdi-chevron-down"
-                    />
-                    <v-icon
-                        size="small"
-                        class="retained-folder-icon"
-                        :icon="isCollapsed(row.path) ? 'mdi-folder-outline' : 'mdi-folder-open-outline'"
-                    />
-                    <span class="retained-folder-name">{{ row.name }}</span>
-                </button>
+                    <button
+                        type="button"
+                        class="retained-folder-toggle"
+                        data-testid="retained-folder-toggle"
+                        :aria-expanded="!isCollapsed(row.path)"
+                        :aria-label="`${isCollapsed(row.path) ? 'Expand' : 'Collapse'} ${row.name}`"
+                        @click="toggleFolder(row.path)"
+                    >
+                        <v-icon
+                            size="x-small"
+                            class="retained-folder-chevron"
+                            :class="{ collapsed: isCollapsed(row.path) }"
+                            icon="mdi-chevron-down"
+                        />
+                    </button>
+                    <button
+                        type="button"
+                        class="retained-tree-folder-btn"
+                        data-testid="retained-file-folder"
+                        :data-folder-path="row.path"
+                        :aria-pressed="row.path === selectedFolderPath"
+                        :title="`Show the diffs of all files in ${row.path}`"
+                        @click="selectFolder(row.path)"
+                    >
+                        <v-icon
+                            size="small"
+                            class="retained-folder-icon"
+                            :icon="isCollapsed(row.path) ? 'mdi-folder-outline' : 'mdi-folder-open-outline'"
+                        />
+                        <span class="retained-folder-name">{{ row.name }}</span>
+                    </button>
+                </div>
 
                 <button
                     v-else
@@ -99,14 +116,18 @@ interface Props {
     threadCount: (filePath: string) => number
     findingCount?: (filePath: string) => number
     expandAll?: boolean
+    /** The folder whose files the diff pane shows, highlighted in the tree. */
+    selectedFolderPath?: string | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
     selectedFilePath: null,
+    selectedFolderPath: null,
 })
 
 const emit = defineEmits<{
     (event: 'select', file: RetainedFile): void
+    (event: 'select-folder', folderPath: string): void
 }>()
 
 // Folders are expanded by default; this set tracks the ones the user has collapsed.
@@ -136,6 +157,16 @@ function toggleFolder(path: string): void {
         next.add(path)
     }
     collapsedFolders.value = next
+}
+
+// Selecting a collapsed folder also expands it, so that the tree lists the files the diff pane now shows.
+function selectFolder(path: string): void {
+    if (collapsedFolders.value.has(path)) {
+        const next = new Set(collapsedFolders.value)
+        next.delete(path)
+        collapsedFolders.value = next
+    }
+    emit('select-folder', path)
 }
 
 function isFolderActive(path: string): boolean {
@@ -216,19 +247,10 @@ function iconForChangeType(changeType: string | null | undefined): string {
 }
 
 .retained-folder-header {
-    appearance: none;
     display: flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: 0.1rem;
     width: 100%;
-    padding: 0.3rem 0.5rem;
-    border: none;
-    background: transparent;
-    color: var(--color-accent);
-    font-size: 0.78rem;
-    font-weight: 700;
-    text-align: left;
-    cursor: pointer;
     border-radius: var(--radius-md);
     transition: background 0.1s ease;
 }
@@ -239,6 +261,46 @@ function iconForChangeType(changeType: string | null | undefined): string {
 
 .retained-folder--active {
     background: rgba(255, 255, 255, 0.03);
+}
+
+.retained-folder--selected {
+    background: var(--color-accent-soft);
+}
+
+.retained-folder-toggle,
+.retained-tree-folder-btn {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    border: none;
+    background: transparent;
+    color: var(--color-accent);
+    cursor: pointer;
+    border-radius: var(--radius-sm);
+}
+
+.retained-folder-toggle {
+    flex: 0 0 auto;
+    justify-content: center;
+    width: 1.3rem;
+    height: 1.6rem;
+    padding: 0;
+}
+
+.retained-tree-folder-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 0.3rem;
+    padding: 0.3rem 0.4rem 0.3rem 0.1rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-align: left;
+}
+
+.retained-folder-toggle:focus-visible,
+.retained-tree-folder-btn:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
 }
 
 .retained-folder-chevron {

@@ -16,19 +16,28 @@ protocol totals supplying missing values. Memory details are limited to 50 origi
 records. The originating count includes all matching records. Full result and protocol bodies are available
 through their detail views.
 
-The Browser tab uses the available content height. The file list and diff scroll independently. Search
-matches file names and paths without regard to case. Finding filters select files with findings, without
-findings, or with comments. Code Insights adds filters for finding kind, classification, risk severity,
-impact, likelihood, confidence and outcome. Combined filters require recorded details and must match the same finding. Filtering
-preserves the selected diff while its file and retained revision remain in the list. Excluding the selected
-file or replacing its retained revision clears the diff and comments.
-**Clear filters** restores the file list. On narrow screens, **Files** opens the file pane and selecting
-a file returns to the diff.
+The Browser tab uses the available content height. A row above the file tree and the diff pane holds the
+file search and the filters. Search matches file names and paths without regard to case. Finding filters
+select files with findings, without findings, or with comments. Code Insights adds filters for finding
+kind, classification, risk severity, impact, likelihood, confidence and outcome. Combined filters require
+recorded details and must match the same finding. **Clear filters** restores the file list.
+
+The file tree and the diff pane scroll independently. Dragging the border between them changes the width
+of the file tree, and the button at the start of the filter row hides or shows the file tree. The browser
+keeps the width, the hidden file tree and the chosen diff layout for later visits.
+
+The diff pane shows the diffs of all files that match the filters, in the order of the file tree, and adds
+the diffs of further files when it is scrolled near its end. Selecting a folder limits the diff pane to the
+files in that folder and its subfolders. Selecting a file shows only the diff of that file. **All files**
+above the diffs returns to every file that matches the filters, and the diff pane also returns to all files
+when the filters exclude the selected folder or file. **Split** and **Unified** apply to every diff in the
+pane. On narrow screens, **Files** opens the file tree, **Filters** opens the filters, and selecting a file
+or folder returns to the diffs.
 
 Retained user and ProPR comments appear next to their new-side lines in both Unified and Split layouts.
-Comments whose lines are absent from the diff appear under **Unanchored comments** in the diff pane.
-Comments keep the formatting they have on the pull request, and the assessment details that ProPR posts
-with a finding appear as a collapsible table.
+Comments whose lines are absent from the diff appear under **Unanchored comments** below the diff of their
+file. Comments keep the formatting they have on the pull request, and the assessment details that ProPR
+posts with a finding appear as a collapsible table.
 ProPR comments retain links to their originating review traces. When Code Insights collected metadata,
 the original finding comment displays classification, risk assessment, classified kinds, outcome and a recorded rejection reason.
 **Duplicate** means the recorded rejection reason is Redundant. Replies retain their own authorship and

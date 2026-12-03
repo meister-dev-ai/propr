@@ -79,7 +79,7 @@ test('renders retained threads, files, badges, and the selected file diff across
   const humanComment = conversation.getByTestId('retained-comment-human').first()
   await expect(humanComment.getByTestId('comment-trace-link')).toHaveCount(0)
 
-  // --- Browser tab: file list + change-type/comment badges + diff-on-select. ---
+  // --- Browser tab: file list + change-type/comment badges + diffs of all files or the selected file. ---
   await page.getByTestId('pr-tab-browser').click()
 
   const browser = page.getByTestId('pr-panel-browser')
@@ -92,12 +92,15 @@ test('renders retained threads, files, badges, and the selected file diff across
   await expect(browser.getByTestId('retained-file-change-type').first()).toBeVisible()
   await expect(browser.getByTestId('retained-file-comment-badge')).toBeVisible()
 
-  // Before selecting, the detail pane prompts for a file selection.
-  await expect(browser.getByTestId('retained-no-selection')).toBeVisible()
+  // Without a selection, the diff pane shows the diffs of all changed files.
+  await expect(browser.getByTestId('browser-diff-section')).toHaveCount(2)
+  await expect(browser.locator('[data-diff-file-path="src/auth/middleware.ts"]')).toContainText('UnauthorizedError')
+  await expect(browser.locator('[data-diff-file-path="src/auth/tokens.ts"]')).toContainText('return decode(token)')
 
-  // Selecting a file loads its diff.
+  // Selecting a file shows only its diff.
   await browser.locator('[data-file-path="src/auth/middleware.ts"]').click()
 
+  await expect(browser.getByTestId('browser-diff-section')).toHaveCount(1)
   await expect(browser.getByTestId('diff-viewer')).toBeVisible()
   await expect(browser.getByTestId('diff-file-path')).toContainText('src/auth/middleware.ts')
   await expect(browser.getByTestId('diff-viewer')).toContainText('UnauthorizedError')

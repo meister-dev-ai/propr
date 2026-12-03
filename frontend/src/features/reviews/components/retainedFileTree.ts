@@ -108,3 +108,16 @@ export function folderPathsForFile(filePath: string): string[] {
     const segments = directorySegments(filePath)
     return segments.map((_, index) => segments.slice(0, index + 1).join('/'))
 }
+
+/** The files in the order the expanded tree lists them, so that a stream of diffs follows the file tree. */
+export function orderedRetainedFiles(files: RetainedFile[]): RetainedFile[] {
+    return flattenRetainedFileTree(buildRetainedFileTree(files), new Set())
+        .flatMap(row => (row.type === 'file' ? [row.file] : []))
+}
+
+/** True when the file lies in the folder or one of its subfolders. */
+export function isFileInFolder(filePath: string | null | undefined, folderPath: string): boolean {
+    // The tree drops empty path segments when it builds its folders, so the comparison drops them as well.
+    const normalized = (filePath ?? '').replaceAll('\\', '/').split('/').filter(Boolean).join('/')
+    return normalized.startsWith(`${folderPath}/`)
+}

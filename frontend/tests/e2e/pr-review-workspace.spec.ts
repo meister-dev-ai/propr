@@ -5,25 +5,32 @@ import { expect, test, type Page } from '@playwright/test'
 
 const filePath = 'src/auth/middleware.ts'
 const files = [{ filePath, changeType: 'modified', revisionKey: 'rev-2' },
-  ...Array.from({ length: 450 }, (_, index) => ({ filePath: 'src/auth/file-' + String(index).padStart(3, '0') + '.ts', changeType: 'modified', revisionKey: 'rev-2' }))]
+  ...Array.from({ length: 450 }, (_, index) => ({
+    filePath: (index < 300 ? 'src/auth/' : 'src/billing/') + 'file-' + String(index).padStart(3, '0') + '.ts', changeType: 'modified', revisionKey: 'rev-2',
+  }))]
 const message = 'Validate the authorization token before reading claims.'
 const threads = [{ threadId: 'thread-1', filePath, line: 12, status: 'Closed', comments: [
   { commentId: 'ai-1', isAiAuthored: true, authorIdentity: 'ProPR', originatingJobId: 'review-1', body: message },
   { commentId: 'human-1', isAiAuthored: false, authorIdentity: 'Jane', body: 'Already tracked in the previous thread.' },
 ] }]
 const findings = [{ id: 'finding-1', jobId: 'review-1', filePath, providerThreadId: 'thread-1', severity: 'Warning', coreTags: ['security'], disposition: 'Dismissed', rejectionReason: 'Redundant', message }]
-const unifiedDiff = ['diff --git a/' + filePath + ' b/' + filePath, '--- a/' + filePath, '+++ b/' + filePath,
-  '@@ -1,400 +1,400 @@', ...Array.from({ length: 400 }, (_, index) => ' export const value' + index + ' = ' + index)].join('\n')
+// The mock replaces {path} with the requested file, so that each file has a diff of its own.
+const unifiedDiff = ['diff --git a/{path} b/{path}', '--- a/{path}', '+++ b/{path}',
+  '@@ -1,400 +1,400 @@', " export const source = '{path}'",
+  ...Array.from({ length: 399 }, (_, index) => ' export const value' + (index + 1) + ' = ' + (index + 1))].join('\n')
 
 async function openWorkspace(page: Page, overrides: Partial<{ threads: typeof threads; findings: typeof findings; unifiedDiff: string }> = {}): Promise<void> {
-  await page.addInitScript(({ files, threads, findings, unifiedDiff, filePath }) => {
+  await page.addInitScript(({ files, threads, findings, unifiedDiff }) => {
     const original = window.fetch.bind(window)
     window.fetch = async (input, init) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
       let data: unknown
       if (url.pathname.endsWith('/review-archive/pull-requests/files')) data = files
       else if (url.pathname.endsWith('/review-archive/pull-requests/threads')) data = threads
-      else if (url.pathname.endsWith('/review-archive/pull-requests/file-diff')) data = { filePath, unifiedDiff, isBinary: false, changeType: 'modified' }
+      else if (url.pathname.endsWith('/review-archive/pull-requests/file-diff')) {
+        const requested = url.searchParams.get('filePath') ?? ''
+        data = { filePath: requested, unifiedDiff: unifiedDiff.replaceAll('{path}', requested), isBinary: false, changeType: 'modified' }
+      }
       else if (url.pathname.endsWith('/code-quality/findings')) data = findings
       else return original(input, init)
       const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
@@ -34,10 +41,10 @@ async function openWorkspace(page: Page, overrides: Partial<{ threads: typeof th
         if (url.searchParams.get('clientId') !== '1' || url.searchParams.get('offset') !== '0') throw new Error('Unexpected finding read scope.')
       } else if (!url.pathname.includes('/clients/1/review-archive/')) throw new Error('Unexpected retained client scope.')
       if (url.pathname.endsWith('/file-diff')
-        && (url.searchParams.get('filePath') !== filePath || url.searchParams.get('revisionKey') !== 'rev-2')) throw new Error('Unexpected retained diff revision.')
+        && (!files.some(file => file.filePath === url.searchParams.get('filePath')) || url.searchParams.get('revisionKey') !== 'rev-2')) throw new Error('Unexpected retained diff revision.')
       return new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
     }
-  }, { files, threads, findings, unifiedDiff, filePath, ...overrides })
+  }, { files, threads, findings, unifiedDiff, ...overrides })
   await page.goto('/login')
   await page.getByLabel('Username').fill('admin')
   await page.getByLabel('Password').fill('admin')
@@ -184,6 +191,68 @@ test('fills the viewport with independently scrolling panes and preserves commen
   await browser.getByTestId('diff-mode-line-by-line').click()
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: 'test-results/pr-review-workspace-desktop.png' })
+  expect(errors).toEqual([])
+})
+
+test('streams diffs in batches, narrows them to a folder or file, and resizes and hides the file tree', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mock', 'Uses the mock authentication runtime.')
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await openWorkspace(page)
+  const browser = page.getByTestId('pr-panel-browser')
+  const sections = browser.getByTestId('browser-diff-section')
+  const diffPane = browser.getByTestId('browser-diff-scroll')
+
+  // The filters fit into one row above the panes on a wide screen.
+  const filterRow = await browser.getByTestId('browser-filter-row').boundingBox()
+  expect(filterRow!.height).toBeLessThan(56)
+
+  // The diff pane starts with the first batch of files and adds the next batch near its end.
+  await expect(sections).toHaveCount(10)
+  await expect(browser.getByTestId('browser-scope-count')).toHaveText('451 files')
+  await diffPane.evaluate(element => { element.scrollTop = element.scrollHeight })
+  await expect(sections).toHaveCount(20)
+  // Each section shows the diff of its own file.
+  const sectionsWithoutTheirDiff = () => sections.evaluateAll(elements => elements.filter(element =>
+    !(element.textContent ?? '').includes("export const source = '" + element.getAttribute('data-diff-file-path') + "'")).length)
+  await expect.poll(sectionsWithoutTheirDiff).toBe(0)
+
+  // A folder shows all files below it; a file shows only that file.
+  await browser.locator('[data-testid="retained-file-folder"][data-folder-path="src/billing"]').click()
+  await expect(browser.getByTestId('browser-scope-path')).toHaveText('src/billing')
+  await expect(browser.getByTestId('browser-scope-count')).toHaveText('150 files')
+  await expect(sections).toHaveCount(10)
+  await expect.poll(() => sections.evaluateAll(elements => elements.filter(element =>
+    !(element.getAttribute('data-diff-file-path') ?? '').startsWith('src/billing/')).length)).toBe(0)
+  await expect.poll(sectionsWithoutTheirDiff).toBe(0)
+  await browser.locator('[data-testid="retained-file-item"][data-file-path="' + filePath + '"]').click()
+  await expect(sections).toHaveCount(1)
+  await expect(browser.getByTestId('diff-file-path')).toContainText(filePath)
+  await browser.getByTestId('browser-show-all').click()
+  await expect(browser.getByTestId('browser-scope-count')).toHaveText('451 files')
+
+  // Dragging the splitter widens the file tree, and the width stays after a reload.
+  const filePane = browser.locator('#browser-file-pane')
+  const before = (await filePane.boundingBox())!.width
+  const splitter = (await browser.getByTestId('browser-splitter').boundingBox())!
+  await page.mouse.move(splitter.x + splitter.width / 2, splitter.y + splitter.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(splitter.x + splitter.width / 2 + 200, splitter.y + splitter.height / 2, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(async () => Math.round((await filePane.boundingBox())!.width - before)).toBe(200)
+  await page.reload()
+  await page.getByTestId('pr-tab-browser').click()
+  await expect.poll(async () => Math.round((await filePane.boundingBox())!.width - before)).toBe(200)
+
+  // Hiding the file tree gives the diff pane the full width.
+  const diffWidth = (await diffPane.boundingBox())!.width
+  await browser.getByTestId('browser-tree-toggle').click()
+  await expect(filePane).toBeHidden()
+  await expect.poll(async () => (await diffPane.boundingBox())!.width).toBeGreaterThan(diffWidth + 400)
+  await browser.getByTestId('browser-tree-toggle').click()
+  await expect(filePane).toBeVisible()
+  await page.screenshot({ path: 'test-results/pr-review-browser-stream.png' })
   expect(errors).toEqual([])
 })
 

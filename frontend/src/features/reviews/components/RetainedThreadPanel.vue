@@ -26,12 +26,10 @@
                     <span v-if="thread.line != null" class="retained-thread-anchor monospace-value">
                         L{{ thread.line }}
                     </span>
-                    <span
-                        v-else-if="!(showFilePath && thread.filePath)"
-                        class="retained-thread-anchor retained-thread-anchor--pr"
-                    >
+                    <span v-else-if="!thread.filePath" class="retained-thread-anchor retained-thread-anchor--pr">
                         PR-level
                     </span>
+                    <span v-else-if="!showFilePath" class="retained-thread-anchor">File-level</span>
                     <v-chip
                         v-if="thread.status"
                         size="x-small"
