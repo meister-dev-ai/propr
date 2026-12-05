@@ -61,32 +61,31 @@ public static class DiscoveredModelCatalogEnricher
             return discovered;
         }
 
-        var byModelId = catalog
-            .GroupBy(entry => entry.RemoteModelId, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
-
+        var matches = new CatalogMatches(catalog, providerKind);
         var models = new List<AiConfiguredModelDto>(discovered.Models.Count);
         var priced = new List<string>();
         var ambiguous = new List<string>();
 
         foreach (var model in discovered.Models)
         {
-            if (!byModelId.TryGetValue(model.RemoteModelId, out var offered))
+            var candidates = matches.For(model, out var exactId);
+            if (candidates.Count == 0)
             {
                 models.Add(model);
                 continue;
             }
 
-            var candidates = ModelCatalogLayerPrecedence.NarrowToMostSpecific(ProviderCatalogScope.PreferOwnProvider(providerKind, offered));
-            var distinct = candidates.DistinctBy(Fingerprint).ToList();
-            if (distinct.Count > 1)
+            bool agrees = exactId
+                ? candidates.Select(Fingerprint).Distinct().Take(2).Count() == 1
+                : AgreedPrice(candidates) is not null;
+            if (!agrees)
             {
                 ambiguous.Add($"{model.RemoteModelId} ({string.Join(", ", candidates.Select(entry => entry.ProviderId).Distinct().Order())})");
                 models.Add(model);
                 continue;
             }
 
-            models.Add(Merge(model, candidates[0]));
+            models.Add(exactId ? Merge(model, candidates[0]) : MergePrices(model, candidates[0]));
             priced.Add(Describe(model.RemoteModelId, candidates[0]));
         }
 
@@ -106,6 +105,52 @@ public static class DiscoveredModelCatalogEnricher
         }
 
         return discovered with { Models = models, Warnings = warnings };
+    }
+
+    /// <summary>Fills unset prices on a saved model from the same exact catalog matches as discovery.</summary>
+    public static IReadOnlyList<AiConfiguredModelDto> FillMissingPrices(
+        IReadOnlyList<AiConfiguredModelDto> models,
+        IReadOnlyList<AiModelCatalogEntryDto> catalog,
+        string? providerKind)
+    {
+        if (catalog.Count == 0 || models.Count == 0)
+        {
+            return models;
+        }
+
+        var matches = new CatalogMatches(catalog, providerKind);
+        return models.Select(model => AgreedPrice(matches.For(model, out _)) is { } entry
+            ? MergePrices(model, entry)
+            : model).ToArray();
+    }
+
+    private static AiModelCatalogEntryDto? AgreedPrice(IReadOnlyList<AiModelCatalogEntryDto> candidates)
+    {
+        return candidates.Select(entry => (entry.InputCostPer1MUsd, entry.OutputCostPer1MUsd,
+            entry.CachedInputCostPer1MUsd, entry.CacheWriteCostPer1MUsd)).Distinct().Take(2).Count() == 1
+            ? candidates[0]
+            : null;
+    }
+
+    private sealed class CatalogMatches(IReadOnlyList<AiModelCatalogEntryDto> catalog, string? providerKind)
+    {
+        private readonly ILookup<string, AiModelCatalogEntryDto> _byId =
+            catalog.ToLookup(entry => entry.RemoteModelId.Trim(), StringComparer.OrdinalIgnoreCase);
+        private readonly ILookup<string, AiModelCatalogEntryDto> _byName = catalog
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.DisplayName))
+            .ToLookup(entry => entry.DisplayName!.Trim(), StringComparer.OrdinalIgnoreCase);
+
+        public IReadOnlyList<AiModelCatalogEntryDto> For(AiConfiguredModelDto model, out bool exactId)
+        {
+            var entries = this._byId[model.RemoteModelId.Trim()].ToList();
+            exactId = entries.Count > 0;
+            if (!exactId && !string.IsNullOrWhiteSpace(model.DisplayName))
+            {
+                entries = this._byName[model.DisplayName.Trim()].ToList();
+            }
+
+            return ModelCatalogLayerPrecedence.NarrowToMostSpecific(ProviderCatalogScope.PreferOwnProvider(providerKind, entries));
+        }
     }
 
     /// <summary>Names where a price came from, since a rate is only right if it came from the right place.</summary>
@@ -140,16 +185,12 @@ public static class DiscoveredModelCatalogEnricher
     // catalog's description of it, and an operator's own entry outranks both.
     private static AiConfiguredModelDto Merge(AiConfiguredModelDto model, AiModelCatalogEntryDto entry)
     {
-        return model with
+        return MergePrices(model, entry) with
         {
             DisplayName = string.IsNullOrWhiteSpace(model.DisplayName) || model.DisplayName == model.RemoteModelId
                 ? entry.DisplayName ?? model.DisplayName
                 : model.DisplayName,
             MaxContextTokens = model.MaxContextTokens ?? entry.MaxContextTokens,
-            InputCostPer1MUsd = model.InputCostPer1MUsd ?? entry.InputCostPer1MUsd,
-            OutputCostPer1MUsd = model.OutputCostPer1MUsd ?? entry.OutputCostPer1MUsd,
-            CachedInputCostPer1MUsd = model.CachedInputCostPer1MUsd ?? entry.CachedInputCostPer1MUsd,
-            CacheWriteCostPer1MUsd = model.CacheWriteCostPer1MUsd ?? entry.CacheWriteCostPer1MUsd,
             SupportsStructuredOutput = model.SupportsStructuredOutput || entry.SupportsStructuredOutput,
             SupportsToolUse = model.SupportsToolUse || entry.SupportsToolUse,
             SupportsReasoning = model.SupportsReasoning || entry.SupportsReasoning,
@@ -157,4 +198,12 @@ public static class DiscoveredModelCatalogEnricher
             ReasoningContentField = model.ReasoningContentField ?? entry.ReasoningContentField,
         };
     }
+
+    private static AiConfiguredModelDto MergePrices(AiConfiguredModelDto model, AiModelCatalogEntryDto entry) => model with
+    {
+        InputCostPer1MUsd = model.InputCostPer1MUsd ?? entry.InputCostPer1MUsd,
+        OutputCostPer1MUsd = model.OutputCostPer1MUsd ?? entry.OutputCostPer1MUsd,
+        CachedInputCostPer1MUsd = model.CachedInputCostPer1MUsd ?? entry.CachedInputCostPer1MUsd,
+        CacheWriteCostPer1MUsd = model.CacheWriteCostPer1MUsd ?? entry.CacheWriteCostPer1MUsd,
+    };
 }

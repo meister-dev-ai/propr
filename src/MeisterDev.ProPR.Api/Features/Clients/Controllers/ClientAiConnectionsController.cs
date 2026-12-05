@@ -171,7 +171,7 @@ public sealed partial class ClientAiConnectionsController(
         }
 
         writeRequest = await this.FillEmbeddingDefaultsAsync(clientId, writeRequest, ct);
-        writeRequest = await this.FillReasoningLevelsAsync(clientId, writeRequest, stored: null, request.ConfiguredModels, ct);
+        writeRequest = await this.FillCatalogDefaultsAsync(clientId, writeRequest, stored: null, request.ConfiguredModels, ct);
         if (!this.ModelState.IsValid)
         {
             return this.ValidationProblem();
@@ -260,7 +260,7 @@ public sealed partial class ClientAiConnectionsController(
         }
 
         writeRequest = await this.FillEmbeddingDefaultsAsync(clientId, writeRequest, ct);
-        writeRequest = await this.FillReasoningLevelsAsync(clientId, writeRequest, existing.ConfiguredModels, request.ConfiguredModels, ct);
+        writeRequest = await this.FillCatalogDefaultsAsync(clientId, writeRequest, existing.ConfiguredModels, request.ConfiguredModels, ct);
         if (!this.ModelState.IsValid)
         {
             return this.ValidationProblem();
@@ -1446,9 +1446,8 @@ public sealed partial class ClientAiConnectionsController(
         };
     }
 
-    // The levels are completed after the request is validated: a stated list stays, a saved model keeps its stored
-    // list, and any other chat model gets the levels detected from its provider family and the client's catalog.
-    private async Task<AiConnectionWriteRequestDto> FillReasoningLevelsAsync(
+    // Once a request is valid, use the client's catalog for unset prices and detect any missing reasoning levels.
+    private async Task<AiConnectionWriteRequestDto> FillCatalogDefaultsAsync(
         Guid clientId,
         AiConnectionWriteRequestDto writeRequest,
         IReadOnlyList<AiConfiguredModelDto>? stored,
@@ -1457,12 +1456,14 @@ public sealed partial class ClientAiConnectionsController(
     {
         var catalog = modelCatalog is null ? [] : await modelCatalog.GetEffectiveForClientAsync(clientId, ct: ct);
         var driver = providerDrivers.IsRegistered(writeRequest.ProviderKind) ? providerDrivers.GetRequired(writeRequest.ProviderKind) : null;
+        var providerKind = driver?.Declaration.Key ?? writeRequest.ProviderKind;
+        var priced = DiscoveredModelCatalogEnricher.FillMissingPrices(writeRequest.ConfiguredModels, catalog, providerKind);
         var completed = ConfiguredModelReasoningLevels.Complete(
-            writeRequest.ConfiguredModels,
+            priced,
             stored,
             DetectAgain(requestModels),
             driver,
-            driver?.Declaration.Key ?? writeRequest.ProviderKind,
+            providerKind,
             catalog);
         this.AddDefaultReasoningLevelErrors(completed);
         return writeRequest with { ConfiguredModels = completed };

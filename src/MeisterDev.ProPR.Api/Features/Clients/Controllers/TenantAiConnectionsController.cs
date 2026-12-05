@@ -124,7 +124,7 @@ public sealed class TenantAiConnectionsController(
         }
 
         writeRequest = await this.FillEmbeddingDefaultsAsync(tenantId, writeRequest, ct);
-        writeRequest = await this.FillReasoningLevelsAsync(tenantId, writeRequest, stored: null, request.ConfiguredModels, ct);
+        writeRequest = await this.FillCatalogDefaultsAsync(tenantId, writeRequest, request.ConfiguredModels, ct);
         if (!this.ModelState.IsValid)
         {
             return this.ValidationProblem();
@@ -586,23 +586,23 @@ public sealed class TenantAiConnectionsController(
         };
     }
 
-    // The levels are completed after the request is validated: a stated list stays, a saved model keeps its stored
-    // list, and any other chat model gets the levels detected from its provider family and the tenant's catalog.
-    private async Task<AiConnectionWriteRequestDto> FillReasoningLevelsAsync(
+    // Once a request is valid, use the tenant's catalog for unset prices and detect any missing reasoning levels.
+    private async Task<AiConnectionWriteRequestDto> FillCatalogDefaultsAsync(
         Guid tenantId,
         AiConnectionWriteRequestDto writeRequest,
-        IReadOnlyList<AiConfiguredModelDto>? stored,
         IReadOnlyList<AiConfiguredModelRequest>? requestModels,
         CancellationToken ct)
     {
         var catalog = modelCatalog is null ? [] : await modelCatalog.GetEffectiveForTenantAsync(tenantId, ct: ct);
         var driver = providerDrivers.IsRegistered(writeRequest.ProviderKind) ? providerDrivers.GetRequired(writeRequest.ProviderKind) : null;
+        var providerKind = driver?.Declaration.Key ?? writeRequest.ProviderKind;
+        var priced = DiscoveredModelCatalogEnricher.FillMissingPrices(writeRequest.ConfiguredModels, catalog, providerKind);
         var completed = ConfiguredModelReasoningLevels.Complete(
-            writeRequest.ConfiguredModels,
-            stored,
+            priced,
+            stored: null,
             ClientAiConnectionsController.DetectAgain(requestModels),
             driver,
-            driver?.Declaration.Key ?? writeRequest.ProviderKind,
+            providerKind,
             catalog);
 
         // The default level of a model is one of its levels, checked once the save has completed the levels.

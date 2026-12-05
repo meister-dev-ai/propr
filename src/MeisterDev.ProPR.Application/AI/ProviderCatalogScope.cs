@@ -24,6 +24,7 @@ public static class ProviderCatalogScope
             ["meisterdev/openAi"] = "openai",
             ["meisterdev/azureOpenAi"] = "azure",
             ["meisterdev/anthropic"] = "anthropic",
+            ["meisterdev/claudeSubscription"] = "anthropic",
             ["meisterdev/googleVertex"] = "google-vertex",
             ["meisterdev/awsBedrock"] = "amazon-bedrock",
         }.ToFrozenDictionary(ProviderVocabulary.KeyComparer);

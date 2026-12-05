@@ -20,7 +20,8 @@ OpenAI connection, ProPR first leaves out image, video, speech, transcription, m
 models, recognised by their ids.
 
 Discovery also returns `catalogModels`, the models of the catalog that the provider did not list. An OpenAI,
-Azure OpenAI, Anthropic, Google Vertex or Amazon Bedrock connection gets the models of its own catalog provider. An
+Azure OpenAI, Anthropic, Google Vertex or Amazon Bedrock connection gets the models of its own catalog provider.
+The Claude subscription provider uses the signed-in Claude Code model picker and matches its versioned IDs to Anthropic's catalog. An
 OpenAI-compatible or LiteLLM connection gets models from the whole catalog, each id once. Where several catalog
 providers sell a model at different rates, that model comes without a price. Image, video, speech, transcription,
 realtime and moderation models are left out. The list holds at most 200 models, the embedding models first and then
@@ -90,8 +91,10 @@ ProPR ships with a bundled catalog of public model metadata - context window, wh
 structured output, embedding dimensions, and list pricing. It is embedded in the product, so nothing is fetched
 from the internet to populate it.
 
-When you browse the catalog while adding a model, the metadata comes along with your selection. Discovered
-models are matched against it where the ids line up.
+When you browse the catalog while adding a model, the metadata comes along with your selection. Discovery and
+connection saves fill blank prices from an exact model ID or display name match. The connection's own catalog
+provider has priority when it lists the model. If the matching providers state different prices, enter the rate
+you want to use. Prices you enter take precedence.
 
 A platform administrator can upload a newer catalog snapshot from **Administration → SCM Providers**, in the
 **Model catalog** section at the bottom of that page, when a model you need is newer than the bundled data.

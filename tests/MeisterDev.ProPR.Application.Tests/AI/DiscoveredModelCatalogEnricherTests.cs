@@ -93,6 +93,49 @@ public sealed class DiscoveredModelCatalogEnricherTests
     }
 
     [Fact]
+    public void ClaudeSubscriptionUsesAnthropicListPricesForDiscoveredModels()
+    {
+        var result = DiscoveredModelCatalogEnricher.Enrich(
+            Discovery(Discovered("claude-sonnet-5-5")),
+            [
+                Catalog("anthropic", "claude-sonnet-5-5", input: 2m, output: 10m),
+                Catalog("gateway", "claude-sonnet-5-5", input: 3m, output: 15m),
+            ],
+            "meisterdev/claudeSubscription");
+
+        Assert.Equal(2m, Assert.Single(result.Models).InputCostPer1MUsd);
+    }
+
+    [Fact]
+    public void AReportedModelNameCanPriceAnAlias()
+    {
+        var model = Discovered("team-sonnet") with { DisplayName = "Claude Sonnet 5.5" };
+        var result = DiscoveredModelCatalogEnricher.Enrich(
+            Discovery(model),
+            [Catalog("anthropic", "claude-sonnet-5-5", input: 2m, output: 10m, context: 1_000_000)
+                with { DisplayName = "claude sonnet 5.5" }]);
+
+        var priced = Assert.Single(result.Models);
+        Assert.Equal(2m, priced.InputCostPer1MUsd);
+        Assert.Equal(10m, priced.OutputCostPer1MUsd);
+        Assert.Null(priced.MaxContextTokens);
+    }
+
+    [Fact]
+    public void SavingAModelFillsBlankPricesButKeepsAnExplicitZero()
+    {
+        var model = Discovered("team-sonnet") with { DisplayName = "Claude Sonnet 5.5", InputCostPer1MUsd = 0m };
+        var result = DiscoveredModelCatalogEnricher.FillMissingPrices(
+            [model],
+            [Catalog("anthropic", "claude-sonnet-5-5", input: 2m, output: 10m) with { DisplayName = model.DisplayName }],
+            "meisterdev/claudeSubscription");
+
+        var priced = Assert.Single(result);
+        Assert.Equal(0m, priced.InputCostPer1MUsd);
+        Assert.Equal(10m, priced.OutputCostPer1MUsd);
+    }
+
+    [Fact]
     public void AnEmptyCatalogChangesNothing()
     {
         var discovery = Discovery(Discovered("gpt-4o"));
