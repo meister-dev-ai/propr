@@ -25,6 +25,9 @@
           <button type="button" class="sidebar-nav-link" :class="{ active: subView === 'passes' }" data-testid="ai-subnav-passes" @click="subView = 'passes'">
             <i class="fi fi-rr-layers"></i> Review passes
           </button>
+          <button v-if="chatOffered" type="button" class="sidebar-nav-link" :class="{ active: subView === 'chat-models' }" data-testid="ai-subnav-chat-models" @click="subView = 'chat-models'">
+            <i class="fi fi-rr-comments"></i> Chat models
+          </button>
         </div>
       </div>
     </Teleport>
@@ -590,15 +593,21 @@
                   class="btn-primary btn-sm"
                   type="button"
                   data-testid="review-passes-save"
-                  :disabled="!clientDetailVm.isAdvancedSettingsButtonEnabled()"
-                  @click="clientDetailVm.saveAdvancedSettings()"
+                  :disabled="!clientDetailVm.isReviewPassesButtonEnabled()"
+                  @click="clientDetailVm.saveReviewPasses()"
                 >
                   Save review passes
                 </button>
-                <span v-if="clientDetailVm.saveError.value" class="error">{{ clientDetailVm.saveError.value }}</span>
+                <span v-if="clientDetailVm.reviewPassesSaveError.value" class="error">{{ clientDetailVm.reviewPassesSaveError.value }}</span>
               </div>
             </div>
             <p v-else class="muted">Review passes are configured from the client detail view.</p>
+          </div>
+        </section>
+
+        <section v-show="subView === 'chat-models'" class="section-card ai-config-pane">
+          <div class="section-card-body">
+            <ClientChatModelsSection :client-id="clientId" :active="active && subView === 'chat-models'" />
           </div>
         </section>
     </div>
@@ -712,6 +721,8 @@ import ModalDialog from '@/components/dialogs/ModalDialog.vue'
 import ClientReviewPassesEditor from './ClientReviewPassesEditor.vue'
 import ClientLogicalModelsSection from './ClientLogicalModelsSection.vue'
 import ClientPurposeRolesSection from './ClientPurposeRolesSection.vue'
+import { useChatOffered } from '@/features/chat/chatLicense'
+import ClientChatModelsSection from './ClientChatModelsSection.vue'
 import ModelCatalogPicker from './ModelCatalogPicker.vue'
 import ProviderComputedFieldValue from './ProviderComputedFieldValue.vue'
 import ProviderCredentialFieldInputs from './ProviderCredentialFieldInputs.vue'
@@ -760,7 +771,8 @@ const clientDetailVm = inject(ClientDetailVmKey, null)
 // The AI configuration surface is split into a left subnavigation whose views follow the dependency
 // pipeline: connections define credentials + models, logical models name roles over them, and purposes
 // and passes consume those roles.
-type AiConfigView = 'connections' | 'logical-models' | 'purposes' | 'passes'
+type AiConfigView = 'connections' | 'logical-models' | 'purposes' | 'passes' | 'chat-models'
+const chatOffered = useChatOffered()
 const subView = ref<AiConfigView>('connections')
 
 const onReviewPassesUpdate = (passes: ReviewPassEntry[]) => {

@@ -43,7 +43,11 @@ vi.mock('@/composables/useUsageStatistics', () => ({
   }),
 }))
 
-async function mountHeader(routeName = 'reviews') {
+async function mountHeader(routeName = 'reviews', query: Record<string, string> = {}) {
+  return mountHeaderWithQuery(routeName, query)
+}
+
+async function mountHeaderWithQuery(routeName: string, query: Record<string, string | string[]>) {
   const { default: AppHeader } = await import('@/components/navigation/AppHeader.vue')
 
   return mount(AppHeader, {
@@ -55,6 +59,7 @@ async function mountHeader(routeName = 'reviews') {
       mocks: {
         $route: {
           name: routeName,
+          query,
         },
       },
     },
@@ -312,6 +317,24 @@ describe('AppHeader', () => {
     await wrapper.get('.dropdown-toggle').trigger('click')
 
     expect(wrapper.text()).not.toContain('Usage Statistics')
+  })
+
+  it('highlights Pull Requests for a PR view opened from the pull request list, and Reviews otherwise', async () => {
+    const active = (wrapper: Awaited<ReturnType<typeof mountHeader>>) =>
+      wrapper.findAll('.nav-link.router-link-active').map((link) => link.text())
+
+    expect(active(await mountHeader('pull-request-view', { from: 'pull-requests' }))).toEqual(['Pull Requests'])
+    expect(active(await mountHeader('pull-request-view'))).toEqual(['Reviews'])
+  })
+
+  // The PR view trims the origin and takes the first of repeated values; the header reads it the same way.
+  it('highlights the list that the back link of the PR view returns to', async () => {
+    const active = (wrapper: Awaited<ReturnType<typeof mountHeader>>) =>
+      wrapper.findAll('.nav-link.router-link-active').map((link) => link.text())
+
+    expect(active(await mountHeader('pull-request-view', { from: ' pull-requests ' }))).toEqual(['Pull Requests'])
+    expect(active(await mountHeaderWithQuery('pull-request-view', { from: ['pull-requests', 'reviews'] }))).toEqual(['Pull Requests'])
+    expect(active(await mountHeader('pull-request-view', { from: 'somewhere' }))).toEqual(['Reviews'])
   })
 
   it('marks a newer release with a dot', async () => {

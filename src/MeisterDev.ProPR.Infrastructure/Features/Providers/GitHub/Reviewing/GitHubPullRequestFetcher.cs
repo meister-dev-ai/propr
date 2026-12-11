@@ -841,7 +841,7 @@ internal sealed class GitHubPullRequestFetcher(
             AuthorNativeId: comment.Author?.DatabaseId?.ToString(CultureInfo.InvariantCulture));
     }
 
-    private static ChangeType MapChangeType(string? status)
+    internal static ChangeType MapChangeType(string? status)
     {
         return status?.Trim().ToLowerInvariant() switch
         {

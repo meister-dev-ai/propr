@@ -1014,6 +1014,144 @@ public class AdoCommentPosterTests
         Assert.Contains("TF401027", failure.Error, StringComparison.Ordinal);
     }
 
+    // A user stops the job on another instance after the first thread is posted. The check before the next write ends
+    // the publication, and the per-thread failure handling does not record the stop as a failed thread.
+    [Fact]
+    public async Task PostResolvedThreadsAsync_StopStoredAfterTheFirstThread_EndsBeforeTheNextThread()
+    {
+        var invocations = new List<string>();
+        AdoCommentPoster.AdoThreadFactory factory = (message, _, _, _) =>
+        {
+            invocations.Add(message);
+            return Task.FromResult(CreatedThread(invocations.Count, message));
+        };
+        using var publication = new CancellationTokenSource();
+
+        var result = new ReviewResult(
+            "Summary body.",
+            new List<ReviewComment>
+            {
+                new("/src/A.cs", 1, CommentSeverity.Error, "first issue"),
+                new("/src/B.cs", 2, CommentSeverity.Warning, "second issue"),
+            }.AsReadOnly());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PostAsync(
+            result,
+            factory,
+            cancellationToken: publication.Token,
+            beforeWrite: StopCheck(() => invocations.Count > 0, publication)));
+
+        Assert.Single(invocations);
+    }
+
+    // A user stops the job on another instance after the summary and the first inline thread are posted. The check
+    // before the second inline thread ends the publication, and the cancellation carries the diagnostics of the two
+    // threads that exist on the pull request, so the orchestration can record them.
+    [Fact]
+    public async Task PostResolvedThreadsAsync_StopStoredBetweenTwoInlineThreads_CarriesTheThreadsPostedBeforeTheStop()
+    {
+        var invocations = new List<string>();
+        AdoCommentPoster.AdoThreadFactory factory = (message, _, _, _) =>
+        {
+            invocations.Add(message);
+            return Task.FromResult(CreatedThread(invocations.Count, message));
+        };
+        using var publication = new CancellationTokenSource();
+
+        var result = new ReviewResult(
+            "Summary body.",
+            new List<ReviewComment>
+            {
+                new("/src/A.cs", 1, CommentSeverity.Error, "first issue"),
+                new("/src/B.cs", 2, CommentSeverity.Warning, "second issue"),
+            }.AsReadOnly());
+
+        var interrupted = await Assert.ThrowsAsync<ReviewPublicationInterruptedException>(() => PostAsync(
+            result,
+            factory,
+            cancellationToken: publication.Token,
+            beforeWrite: StopCheck(() => invocations.Count >= 2, publication)));
+
+        Assert.Equal(2, invocations.Count);
+        Assert.Equal(0, interrupted.Diagnostics.FailedCount);
+        Assert.Collection(
+            interrupted.Diagnostics.PostedComments,
+            summary =>
+            {
+                Assert.Equal(PostedReviewCommentKind.Summary, summary.ThreadKind);
+                Assert.Equal("1", summary.ProviderThreadId);
+            },
+            inline =>
+            {
+                Assert.Equal(PostedReviewCommentKind.Inline, inline.ThreadKind);
+                Assert.Equal("2", inline.ProviderThreadId);
+                Assert.Equal("/src/A.cs", inline.FilePath);
+                Assert.Equal(1, inline.Line);
+            });
+    }
+
+    // The publication token is cancelled while the request for the second inline thread is in flight, and that request
+    // fails with an HTTP error. The token is cancelled, so the failure ends the publication, and the exception still
+    // carries the threads posted before it.
+    [Fact]
+    public async Task PostResolvedThreadsAsync_RequestFailsAfterTheTokenWasCancelled_CarriesTheThreadsPostedBefore()
+    {
+        using var publication = new CancellationTokenSource();
+        var invocations = new List<string>();
+        AdoCommentPoster.AdoThreadFactory factory = (message, _, _, _) =>
+        {
+            invocations.Add(message);
+            if (invocations.Count < 3)
+            {
+                return Task.FromResult(CreatedThread(invocations.Count, message));
+            }
+
+            publication.Cancel();
+            throw new HttpRequestException("The connection was reset.");
+        };
+
+        var result = new ReviewResult(
+            "Summary body.",
+            new List<ReviewComment>
+            {
+                new("/src/A.cs", 1, CommentSeverity.Error, "first issue"),
+                new("/src/B.cs", 2, CommentSeverity.Warning, "second issue"),
+            }.AsReadOnly());
+
+        var interrupted = await Assert.ThrowsAsync<ReviewPublicationInterruptedException>(() => PostAsync(
+            result,
+            factory,
+            cancellationToken: publication.Token));
+
+        Assert.IsType<HttpRequestException>(interrupted.InnerException);
+        Assert.Equal(3, invocations.Count);
+        Assert.Equal(0, interrupted.Diagnostics.FailedCount);
+        Assert.Equal(["1", "2"], interrupted.Diagnostics.PostedComments.Select(posted => posted.ProviderThreadId));
+    }
+
+    [Fact]
+    public async Task PostResolvedThreadsAsync_StopStoredBeforeTheSummaryReply_PostsNoReply()
+    {
+        var replies = new List<string>();
+        AdoCommentPoster.AdoReplyFactory replyFactory = (_, message, _) =>
+        {
+            replies.Add(message);
+            return Task.FromResult(new Comment { Id = 77, Content = message });
+        };
+        AdoCommentPoster.AdoThreadFactory factory = (message, _, _, _) => Task.FromResult(CreatedThread(1, message));
+        using var publication = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PostAsync(
+            new ReviewResult(Refusal, []),
+            factory,
+            BotSummaryThread(),
+            replyFactory,
+            publication.Token,
+            beforeWrite: StopCheck(() => true, publication)));
+
+        Assert.Empty(replies);
+    }
+
     [Fact]
     public async Task PostResolvedThreadsAsync_SummaryRejected_StillPostsInlineThreads()
     {
@@ -1351,7 +1489,8 @@ public class AdoCommentPosterTests
         AdoCommentPoster.AdoReplyFactory? replyFactory = null,
         CancellationToken cancellationToken = default,
         FindingBadgeStyle badgeStyle = FindingBadgeStyle.ShieldsIo,
-        IReadOnlyDictionary<string, int>? changeTrackingIds = null)
+        IReadOnlyDictionary<string, int>? changeTrackingIds = null,
+        Func<CancellationToken, Task>? beforeWrite = null)
     {
         var poster = new AdoCommentPoster(null!, null!, TestPostedCommentComposer.Default);
         return poster.PostResolvedThreadsAsync(
@@ -1370,7 +1509,26 @@ public class AdoCommentPosterTests
             publicationIdentity: null,
             replyFactory: replyFactory,
             cancellationToken,
-            badgeStyle: badgeStyle);
+            badgeStyle: badgeStyle,
+            beforeWrite: beforeWrite);
+    }
+
+    /// <summary>
+    ///     The check that the orchestration runs before each provider write: it ends the publication once the stop flag
+    ///     is set, and it cancels the publication token first, as the orchestration does.
+    /// </summary>
+    private static Func<CancellationToken, Task> StopCheck(Func<bool> stopStored, CancellationTokenSource publication)
+    {
+        return async _ =>
+        {
+            if (!stopStored())
+            {
+                return;
+            }
+
+            await publication.CancelAsync();
+            publication.Token.ThrowIfCancellationRequested();
+        };
     }
 
     private static IReadOnlyList<PrCommentThread> BotSummaryThread(string threadId = "4242")

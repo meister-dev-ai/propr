@@ -68,6 +68,11 @@ internal sealed class AdoCodeReviewPublicationService(
                     adoContext = (adoContext ?? new AzureDevOpsPublicationContext(null)) with { SourceHeadSha = revision.HeadSha };
                 }
 
+                if (publicationContext?.BeforeProviderWrite is { } beforeWrite)
+                {
+                    adoContext = (adoContext ?? new AzureDevOpsPublicationContext(null)) with { BeforeWrite = beforeWrite };
+                }
+
                 return await commentPoster.PostAsync(
                     organizationUrl,
                     projectId,

@@ -6,6 +6,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
+using MeisterDev.ProPR.Runner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
@@ -26,6 +27,7 @@ public sealed class RunnerLeaseOfferStore(MeisterProPRDbContext dbContext) : IRu
         IReadOnlyList<Guid> clientScope,
         IReadOnlyList<string> runnerTags,
         int limit,
+        bool supportsGroupedReviews = true,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(clientScope);
@@ -77,6 +79,7 @@ public sealed class RunnerLeaseOfferStore(MeisterProPRDbContext dbContext) : IRu
                                WHERE p.status = 'Processing' AND pc.tenant_id = t.id) < t.max_concurrent_reviews)
                       AND ({4} OR c.tenant_id = {0})
                       AND (cardinality({1}::uuid[]) = 0 OR j.client_id = ANY({1}::uuid[]))
+                      AND ({5} OR NOT j.group_file_reviews)
                       AND (
                             coalesce(btrim(c.required_runner_tags), '') = ''
                             OR (
@@ -93,7 +96,8 @@ public sealed class RunnerLeaseOfferStore(MeisterProPRDbContext dbContext) : IRu
                 scope,
                 tags,
                 limit,
-                servesEveryTenant)
+                servesEveryTenant,
+                supportsGroupedReviews)
             .ToListAsync(ct);
 
         if (ids.Count == 0)
@@ -123,43 +127,51 @@ public sealed class RunnerLeaseOfferStore(MeisterProPRDbContext dbContext) : IRu
             return [];
         }
 
-        // The inverse of the candidate query: a pending job whose client requires tags, where no active
-        // runner in the tenant declares all of them. Written as NOT EXISTS rather than by comparing counts,
-        // because a tenant with no active runners at all should also report its tagged jobs as unroutable,
-        // and a count comparison would report nothing.
+        // Check the best contract available after applying the tenant, client scope and tag requirements.
+        // Keep runner ownership scoped to the client even when none of those runners can claim a job.
         var rows = await dbContext.Database
             .SqlQueryRaw<UnroutableJobRow>(
                 """
                 SELECT j.id AS "JobId",
                        j.client_id AS "ClientId",
                        c.required_runner_tags AS "RequiredTags",
-                       j.submitted_at AS "PendingSince"
+                       j.submitted_at AS "PendingSince",
+                       COALESCE(j.group_file_reviews AND eligible.contract_version < {5}, false) AS "RequiresGroupingUpgrade"
                 FROM review_jobs j
                 JOIN clients c ON c.id = j.client_id
                 JOIN tenants t ON t.id = c.tenant_id
+                CROSS JOIN LATERAL (
+                    SELECT max(r.contract_version) AS contract_version
+                    FROM review_runners r
+                    WHERE (r.tenant_id = c.tenant_id OR r.tenant_id = {2})
+                      AND r.state = 'Enrolled'
+                      AND r.last_seen_at >= {0}
+                      AND r.contract_version BETWEEN {3} AND {4}
+                      AND (cardinality(r.client_scope) = 0 OR c.id = ANY(r.client_scope))
+                      AND (
+                            coalesce(btrim(c.required_runner_tags), '') = ''
+                            OR (
+                                SELECT bool_and(btrim(required) = ANY(
+                                    SELECT lower(btrim(declared)) FROM unnest(r.tags) AS declared))
+                                FROM unnest(string_to_array(lower(c.required_runner_tags), ',')) AS required
+                                WHERE btrim(required) <> ''
+                            )
+                      )
+                ) eligible
                 WHERE j.status = 'Pending'
                   AND c.is_active
                   AND t.is_active
-                  AND coalesce(btrim(c.required_runner_tags), '') <> ''
-                  AND NOT EXISTS (
-                      SELECT 1 FROM review_runners r
-                      WHERE (r.tenant_id = c.tenant_id OR r.tenant_id = {2})
-                        AND r.state = 'Enrolled'
-                        AND r.last_seen_at >= {0}
-                        AND (cardinality(r.client_scope) = 0 OR c.id = ANY(r.client_scope))
-                        AND (
-                            SELECT bool_and(btrim(lower(required)) = ANY(
-                                SELECT lower(btrim(declared)) FROM unnest(r.tags) AS declared))
-                            FROM unnest(string_to_array(lower(c.required_runner_tags), ',')) AS required
-                            WHERE btrim(required) <> ''
-                        )
-                  )
-                ORDER BY j.submitted_at
+                  AND ((coalesce(btrim(c.required_runner_tags), '') <> '' AND eligible.contract_version IS NULL)
+                       OR (j.group_file_reviews AND eligible.contract_version < {5}))
+                ORDER BY j.submitted_at, j.id
                 LIMIT {1}
                 """,
                 activeSince,
                 limit,
-                TenantCatalog.SystemTenantId)
+                TenantCatalog.SystemTenantId,
+                RunnerContractVersion.Oldest,
+                RunnerContractVersion.Current,
+                RunnerContractVersion.FirstWithFileReviewGrouping)
             .ToListAsync(ct);
 
         return
@@ -168,7 +180,8 @@ public sealed class RunnerLeaseOfferStore(MeisterProPRDbContext dbContext) : IRu
                 r.JobId,
                 r.ClientId,
                 [.. (r.RequiredTags ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
-                r.PendingSince)),
+                r.PendingSince,
+                r.RequiresGroupingUpgrade)),
         ];
     }
 
@@ -255,6 +268,6 @@ public sealed class RunnerLeaseOfferStore(MeisterProPRDbContext dbContext) : IRu
     /// <summary>Row shape for the one-statement fleet count.</summary>
     private sealed record FleetCountsRow(int RegisteredRunnerCount, int ActiveRunnerCount);
 
-    /// <summary>Row shape for the unroutable-job query. Split out because the tags arrive as stored text.</summary>
-    private sealed record UnroutableJobRow(Guid JobId, Guid ClientId, string? RequiredTags, DateTimeOffset PendingSince);
+    /// <summary>Row shape for the unroutable-job query, with tags in their stored form.</summary>
+    private sealed record UnroutableJobRow(Guid JobId, Guid ClientId, string? RequiredTags, DateTimeOffset PendingSince, bool RequiresGroupingUpgrade);
 }

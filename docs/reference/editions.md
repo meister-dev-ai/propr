@@ -34,6 +34,9 @@ the rest.
 | Budgeting | `budgeting` | Spend caps and a tenant's per-file review limits cannot be set or changed, and spend against the caps is not shown; caps and limits already configured go on being enforced |
 | Code Insights | `code-insights` | No quality analytics are collected or shown |
 | Multi-tenancy | `multi-tenancy` | One tenant only, the built-in System tenant, and nothing configured per tenant is reachable |
+| Pull request actions | `pull-request-actions` | The pull request hub reads pull requests. It has no controls for comments, replies, edits, deletions, thread status, votes, merges, closes, reopenings, changes of the draft state and batch actions |
+| AI chat | `ai-chat` | ProPR offers no chat, the conversation endpoints refuse every request, and the chat settings of tenants and clients cannot be changed; ProPR keeps the conversations and deletes them after their retention period |
+| AI agents | `ai-tasks` | No agent for the chat can be saved or selected; ProPR keeps the stored agents readable, and an administrator can delete them while the license includes `ai-chat` |
 
 Everything else is available in Community edition: reviewing itself, all four SCM provider families,
 per-client logical models, thread memory, ProCursor, and the full review diagnostics. Every AI provider works

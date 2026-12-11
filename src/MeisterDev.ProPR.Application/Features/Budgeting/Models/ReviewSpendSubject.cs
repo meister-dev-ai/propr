@@ -92,4 +92,17 @@ public sealed record ReviewSpendSubject(
             job.PullRequestId,
             job.IterationId);
     }
+
+    /// <summary>
+    ///     Describes a unit of work that belongs to no pull request, such as a chat turn, as a spend subject. Its spend
+    ///     counts against the monthly scopes of the client and the tenant, and the scopes of a pull request and an
+    ///     increment stay empty for it.
+    /// </summary>
+    /// <param name="unitOfWorkId">The identifier of the unit of work.</param>
+    /// <param name="clientId">The client that pays.</param>
+    public static ReviewSpendSubject ForClient(Guid unitOfWorkId, Guid clientId) =>
+        new(unitOfWorkId, clientId, string.Empty, string.Empty, string.Empty, 0, null);
+
+    /// <summary>Whether the unit of work belongs to a pull request, so the scopes of a pull request and an increment apply.</summary>
+    public bool HasPullRequest => this.RepositoryId.Length > 0;
 }

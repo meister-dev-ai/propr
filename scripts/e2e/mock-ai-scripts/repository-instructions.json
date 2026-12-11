@@ -1,0 +1,13 @@
+{
+  "description": "Reads the instructions that are bound to acme/shop and answers with them. A test binds an instruction to the repository first.",
+  "steps": [
+    {
+      "toolCalls": [
+        { "name": "get_repository_instructions", "arguments": { "repository": "acme/shop" } }
+      ]
+    },
+    {
+      "text": "{{result:get_repository_instructions}}"
+    }
+  ]
+}

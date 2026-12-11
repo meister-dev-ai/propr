@@ -346,6 +346,12 @@ public sealed class ReviewJob
     /// <summary>Optional internal pipeline profile selection captured at intake time.</summary>
     public string? ReviewPipelineProfileId { get; private set; }
 
+    /// <summary>Whether to review related files together, as configured when the job was queued.</summary>
+    public bool GroupFileReviews { get; private set; }
+
+    /// <summary>The group input token limit configured when the job was queued.</summary>
+    public int GroupFileReviewMaxInputTokens { get; private set; } = FileReviewGroupingSettings.DefaultMaxInputTokens;
+
     /// <summary>
     ///     Snapshotted ProCursor source-scope mode captured when this job was queued.
     /// </summary>
@@ -807,6 +813,17 @@ public sealed class ReviewJob
     public void SetReviewPipelineProfile(string? pipelineProfileId)
     {
         this.ReviewPipelineProfileId = string.IsNullOrWhiteSpace(pipelineProfileId) ? null : pipelineProfileId;
+    }
+
+    /// <summary>Captures the client's file review grouping settings for this execution and its retries.</summary>
+    public void SetFileReviewGrouping(FileReviewGroupingSettings? settings)
+    {
+        settings ??= FileReviewGroupingSettings.Default;
+        this.GroupFileReviews = settings.Enabled;
+        this.GroupFileReviewMaxInputTokens = Math.Clamp(
+            settings.MaxInputTokens,
+            FileReviewGroupingSettings.MinimumMaxInputTokens,
+            FileReviewGroupingSettings.MaximumMaxInputTokens);
     }
 
     /// <summary>

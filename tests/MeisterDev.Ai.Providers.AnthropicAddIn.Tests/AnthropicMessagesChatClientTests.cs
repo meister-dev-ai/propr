@@ -719,16 +719,6 @@ public sealed class AnthropicMessagesChatClientTests
         Assert.Equal("text", Assert.Single(assistant.EnumerateArray()).GetProperty("type").GetString());
     }
 
-    [Fact]
-    public async Task StreamingIsRefusedRatherThanHalfImplemented()
-    {
-        var endpoint = new FakeAnthropicEndpoint().Responds(TextResponse("ok"));
-
-        Assert.Throws<NotSupportedException>(() => Client(endpoint).GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hello")]));
-
-        await Task.CompletedTask;
-    }
-
     private static ProviderEndpoint Endpoint()
     {
         return new ProviderEndpoint(

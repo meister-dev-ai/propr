@@ -1,0 +1,18 @@
+{
+  "description": "Loads the skill \"E2E checklist\" and its file checklist.md and answers with both texts. A test creates the skill first.",
+  "steps": [
+    {
+      "toolCalls": [
+        { "name": "use_skill", "arguments": { "name": "E2E checklist" } }
+      ]
+    },
+    {
+      "toolCalls": [
+        { "name": "read_skill_file", "arguments": { "skill": "E2E checklist", "path": "checklist.md" } }
+      ]
+    },
+    {
+      "text": "{{result:use_skill}}\n\n{{result:read_skill_file}}"
+    }
+  ]
+}

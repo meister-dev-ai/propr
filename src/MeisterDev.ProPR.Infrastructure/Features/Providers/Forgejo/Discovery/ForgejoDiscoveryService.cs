@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
+using MeisterDev.ProPR.Application.Features.PersonalScmCredentials;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -16,9 +17,70 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Discovery;
 
 internal sealed class ForgejoDiscoveryService(
     ForgejoConnectionVerifier connectionVerifier,
-    IHttpClientFactory httpClientFactory) : IRepositoryDiscoveryProvider
+    IHttpClientFactory httpClientFactory) : IRepositoryDiscoveryProvider, IPersonalScmTokenProbe
 {
     public ScmProvider Provider => ScmProvider.Forgejo;
+
+    /// <inheritdoc />
+    public async Task<PersonalScmTokenCheck> CheckAsync(ProviderHostRef host, string scopePath, string token, CancellationToken ct)
+    {
+        var native = await connectionVerifier
+            .VerifyCredentialAsync(PersonalTokenCredentials.Describe(host, token), host, ct)
+            .ConfigureAwait(false);
+        var owner = PersonalTokenCredentials.ReadOwner(host, scopePath);
+        IReadOnlyList<RepositoryRef> repositories;
+        try
+        {
+            repositories = await this.ListRepositoriesCoreAsync(native, host, owner, ct, requireComplete: true).ConfigureAwait(false);
+        }
+        catch (ProviderScopeNotFoundException)
+        {
+            // The organization endpoint answers 404 for a user account, which a client can cover as its organization.
+            repositories = await this.ListUserRepositoriesAsync(native, host, owner, ct).ConfigureAwait(false);
+        }
+
+        return new PersonalScmTokenCheck(native.AuthenticatedUsername, PersonalTokenCredentials.ToRepositoriesOf(owner, repositories));
+    }
+
+    /// <summary>Lists the repositories of a user account other than the token's own that the token reaches.</summary>
+    /// <remarks>
+    ///     <c>/users/{username}/repos</c> lists the repositories the user owns. For a signed-in caller Forgejo includes
+    ///     the private ones and keeps every repository the caller has access to, so the list holds the repositories the
+    ///     token reaches.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">No organization and no user of this name exists on the host.</exception>
+    private async Task<IReadOnlyList<RepositoryRef>> ListUserRepositoriesAsync(
+        ForgejoConnectionVerifier.ForgejoConnectionContext context, ProviderHostRef host, string user, CancellationToken ct)
+    {
+        IReadOnlyList<ForgejoRepositoryResponse> repositories;
+        try
+        {
+            repositories = await ProviderRestPager.LoadAllAsync(
+                    (page, pageSize, pageCt) => this.LoadPageAsync<ForgejoRepositoryResponse>(
+                        context,
+                        host,
+                        $"/users/{Uri.EscapeDataString(user)}/repos",
+                        page,
+                        pageSize,
+                        "repository",
+                        pageCt, requireComplete: true),
+                    repository => repository.Id.ToString(CultureInfo.InvariantCulture),
+                    $"Forgejo's repository listing for {user}",
+                    ct,
+                    requireComplete: true)
+                .ConfigureAwait(false);
+        }
+        catch (ProviderScopeNotFoundException ex)
+        {
+            throw new InvalidOperationException($"Forgejo knows no organization and no user named {user}.", ex);
+        }
+
+        return repositories
+            .Where(repository => !string.IsNullOrWhiteSpace(repository.FullName))
+            .Select(repository => ToRepository(host, repository))
+            .ToList()
+            .AsReadOnly();
+    }
 
     public async Task<IReadOnlyList<RepositoryRef>> ListRepositoriesAsync(
         ConnectionDiscoveryContext context, string savedScope, string savedProject, CancellationToken ct = default)
@@ -143,7 +205,8 @@ internal sealed class ForgejoDiscoveryService(
                 pageCt, requireComplete),
             repository => repository.Id.ToString(CultureInfo.InvariantCulture),
             $"Forgejo's repository listing for {normalizedScope}",
-            ct);
+            ct,
+            requireComplete: requireComplete);
 
         return payload
             .Where(repository => !string.IsNullOrWhiteSpace(repository.FullName))
@@ -177,9 +240,11 @@ internal sealed class ForgejoDiscoveryService(
             context.Connection.Secret);
         using var response = await httpClientFactory.CreateClient("ForgejoProvider").SendAsync(request, ct);
 
-        if (response.StatusCode == HttpStatusCode.NotFound && !requireComplete)
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return new ProviderRestPager.RestPage<T>([], HasMore: false);
+            return requireComplete
+                ? throw new ProviderScopeNotFoundException($"Forgejo {collectionKind} discovery failed with status 404.")
+                : new ProviderRestPager.RestPage<T>([], HasMore: false);
         }
 
         if (!response.IsSuccessStatusCode)

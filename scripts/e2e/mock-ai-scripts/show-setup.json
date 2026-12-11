@@ -1,0 +1,8 @@
+{
+  "description": "Answers with the system prompt, the earlier messages and the last message of the user, so a test can check which instructions, agent and skill reached the model.",
+  "steps": [
+    {
+      "text": "== SYSTEM ==\n{{prompt:system}}\n== CONVERSATION ==\n{{prompt:conversation}}\n== USER ==\n{{prompt:user}}\n== END =="
+    }
+  ]
+}

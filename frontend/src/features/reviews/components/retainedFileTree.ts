@@ -1,7 +1,7 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-import type { RetainedFile } from '@/features/reviews/composables/useRetainedPrData'
+import type { BrowserFile } from '@/features/reviews/composables/useRetainedPrData'
 
 /** A folder node in the retained-file directory tree. */
 export interface RetainedTreeFolder {
@@ -9,13 +9,13 @@ export interface RetainedTreeFolder {
     /** Slash-joined path of this folder from the root (e.g. `src/auth`). */
     path: string
     children: Map<string, RetainedTreeFolder>
-    files: RetainedFile[]
+    files: BrowserFile[]
 }
 
 /** A flattened row: either a folder header or a file leaf, carrying its nesting depth. */
 export type RetainedTreeRow =
     | { type: 'folder'; name: string; path: string; depth: number }
-    | { type: 'file'; name: string; depth: number; file: RetainedFile }
+    | { type: 'file'; name: string; depth: number; file: BrowserFile }
 
 function createFolder(name: string, path: string): RetainedTreeFolder {
     return { name, path, children: new Map(), files: [] }
@@ -42,7 +42,7 @@ function basename(filePath: string): string {
  * `/` (and `\`); the leading segments become nested folders and the basename becomes a leaf.
  * Files with no directory (root-level) attach to the root node directly.
  */
-export function buildRetainedFileTree(files: RetainedFile[]): RetainedTreeFolder {
+export function buildRetainedFileTree(files: BrowserFile[]): RetainedTreeFolder {
     const root = createFolder('', '')
 
     for (const file of files) {
@@ -110,7 +110,7 @@ export function folderPathsForFile(filePath: string): string[] {
 }
 
 /** The files in the order the expanded tree lists them, so that a stream of diffs follows the file tree. */
-export function orderedRetainedFiles(files: RetainedFile[]): RetainedFile[] {
+export function orderedRetainedFiles(files: BrowserFile[]): BrowserFile[] {
     return flattenRetainedFileTree(buildRetainedFileTree(files), new Set())
         .flatMap(row => (row.type === 'file' ? [row.file] : []))
 }
@@ -120,4 +120,19 @@ export function isFileInFolder(filePath: string | null | undefined, folderPath: 
     // The tree drops empty path segments when it builds its folders, so the comparison drops them as well.
     const normalized = (filePath ?? '').replaceAll('\\', '/').split('/').filter(Boolean).join('/')
     return normalized.startsWith(`${folderPath}/`)
+}
+
+/** The paths of the files in each folder and its subfolders, by folder path. */
+export function filePathsByFolder(root: RetainedTreeFolder): Map<string, string[]> {
+    const byFolder = new Map<string, string[]>()
+    const walk = (node: RetainedTreeFolder): string[] => {
+        const paths = [
+            ...[...node.children.values()].flatMap(walk),
+            ...node.files.flatMap(file => (file.filePath ? [file.filePath] : [])),
+        ]
+        byFolder.set(node.path, paths)
+        return paths
+    }
+    walk(root)
+    return byFolder
 }

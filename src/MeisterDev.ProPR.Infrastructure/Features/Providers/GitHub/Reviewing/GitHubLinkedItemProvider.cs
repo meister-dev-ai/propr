@@ -24,7 +24,7 @@ internal sealed partial class GitHubLinkedItemProvider(
     ILogger<GitHubLinkedItemProvider> logger) : ILinkedItemProvider
 {
     private const string ClosingIssuesQuery =
-        "query LinkedIssues($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { closingIssuesReferences(first: 20) { nodes { number title body url } } } } }";
+        "query LinkedIssues($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { closingIssuesReferences(first: 20) { nodes { number title body url state } } } } }";
 
     public ScmProvider Provider => ScmProvider.GitHub;
 
@@ -64,7 +64,8 @@ internal sealed partial class GitHubLinkedItemProvider(
                     n.Title ?? $"Issue #{n.Number}",
                     n.Body,
                     n.Url,
-                    []))
+                    [],
+                    NormalizeState(n.State)))
                 .ToList()
                 .AsReadOnly();
         }
@@ -163,7 +164,8 @@ internal sealed partial class GitHubLinkedItemProvider(
             var issue = await this.GetIssueAsync(context, host, owner, name, relatedTargetKey, cancellationToken);
             return issue is null
                 ? null
-                : new LinkedItem(relatedTargetKey, "Issue", issue.Title ?? $"Issue #{relatedTargetKey}", issue.Body, issue.HtmlUrl, []);
+                : new LinkedItem(
+                    relatedTargetKey, "Issue", issue.Title ?? $"Issue #{relatedTargetKey}", issue.Body, issue.HtmlUrl, [], NormalizeState(issue.State));
         }
         catch (Exception ex)
         {
@@ -171,6 +173,11 @@ internal sealed partial class GitHubLinkedItemProvider(
             return null;
         }
     }
+
+    /// <summary>Returns the state of an issue in the lower case of the REST API.</summary>
+    /// <remarks>GraphQL names the state <c>OPEN</c> or <c>CLOSED</c>, and the REST API <c>open</c> or <c>closed</c>.</remarks>
+    internal static string? NormalizeState(string? state) =>
+        string.IsNullOrWhiteSpace(state) ? null : state.Trim().ToLowerInvariant();
 
     private async Task<IssueResponse?> GetIssueAsync(
         GitHubConnectionVerifier.GitHubConnectionContext context,
@@ -269,7 +276,8 @@ internal sealed partial class GitHubLinkedItemProvider(
         [property: JsonPropertyName("number")] int Number,
         [property: JsonPropertyName("title")] string? Title,
         [property: JsonPropertyName("body")] string? Body,
-        [property: JsonPropertyName("url")] string? Url);
+        [property: JsonPropertyName("url")] string? Url,
+        [property: JsonPropertyName("state")] string? State = null);
 
     private sealed record RepositoryResponse(
         [property: JsonPropertyName("full_name")]

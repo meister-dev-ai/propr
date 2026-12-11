@@ -433,7 +433,7 @@ public sealed class OpenAiProviderDriverTests
 
         var capabilities = Driver().GetChatRuntimeCapabilities(EndpointOn(null), Model(listedModes), protocolMode);
 
-        Assert.Equal(new ProviderRuntimeCapabilities(onResponses, onResponses, onResponses, onResponses), capabilities);
+        Assert.Equal(new ProviderRuntimeCapabilities(onResponses, onResponses, onResponses, onResponses) { SupportsStreaming = true }, capabilities);
     }
 
     private static ProviderModelDescriptor Model(string[] listedModes)

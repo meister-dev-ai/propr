@@ -54,6 +54,13 @@ public sealed class CompositeStructuralCodeAnalyzer : IStructuralCodeAnalyzer
     }
 
     /// <inheritdoc />
+    public Task<FileCallStructure> GetFileCallStructureAsync(StructuralParseRequest request, CancellationToken ct)
+    {
+        return this.Select(request.Path)?.GetFileCallStructureAsync(request, ct)
+               ?? Task.FromResult(FileCallStructure.Empty);
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<int>> ConfirmReferenceLinesAsync(
         StructuralParseRequest request,
         string symbol,

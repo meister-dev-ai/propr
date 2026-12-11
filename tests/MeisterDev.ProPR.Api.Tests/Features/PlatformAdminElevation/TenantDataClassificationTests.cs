@@ -74,6 +74,29 @@ public sealed class TenantDataClassificationTests(ElevationApiFactory factory) :
         Assert.Equal(["TenantData.DeleteTenant", "TenantData.EraseAuthor", "TenantData.ExportTenant"], dataRequests);
     }
 
+    // Own content needs no elevation from a platform administrator, so each endpoint with this classification is
+    // listed here and a new one fails until it is added on purpose.
+    [Fact]
+    public void TheOwnContentEndpointsAreTheChatConversationsOfTheCaller()
+    {
+        var ownContent = this.Actions()
+            .Where(action => Classification(action)?.Access == TenantDataAccess.OwnContent)
+            .Select(Name)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Equal(
+            [
+                "ChatConversations.Create",
+                "ChatConversations.Events",
+                "ChatConversations.Get",
+                "ChatConversations.List",
+                "ChatConversations.Rename",
+                "ChatConversations.SendMessage",
+            ],
+            ownContent);
+    }
+
     private static TenantDataAttribute? Classification(ControllerActionDescriptor action) =>
         action.EndpointMetadata.OfType<TenantDataAttribute>().LastOrDefault();
 

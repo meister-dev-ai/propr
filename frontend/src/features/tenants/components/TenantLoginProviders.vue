@@ -20,6 +20,7 @@
         :data-testid="`tenant-provider-link-${provider.providerId}`"
         :href="buildProviderHref(provider.providerId)"
         class="tenant-provider-link"
+        @click="keepSignInDestination"
       >
         <span class="tenant-provider-brand" :class="`tenant-provider-brand-${providerBrand(provider.providerKind)}`" aria-hidden="true">
           {{ providerIcon(provider.providerKind) }}
@@ -35,8 +36,9 @@
 </template>
 
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { getTenantExternalChallengeUrl, type TenantLoginProviderDto } from '@/services/tenantAuthService'
+import { callbackDestinationQuery, rememberSignInDestination } from '@/features/auth/signInDestination'
 
 const props = defineProps<{
   tenantSlug: string
@@ -44,11 +46,15 @@ const props = defineProps<{
 }>()
 
 const router = useRouter()
+const route = useRoute()
 
+// The callback address carries the destination of the sign-in in its query, so a provider link that opens in another
+// tab returns to the requested page as well.
 function buildProviderHref(providerId: string): string {
   const resolvedCallbackRoute = router.resolve({
     name: 'tenant-login-callback',
     params: { tenantSlug: props.tenantSlug },
+    query: callbackDestinationQuery(route.query.redirect),
   })
 
   const returnUrl = typeof window === 'undefined'
@@ -56,6 +62,10 @@ function buildProviderHref(providerId: string): string {
     : new URL(resolvedCallbackRoute.href, window.location.origin).toString()
 
   return getTenantExternalChallengeUrl(props.tenantSlug, providerId, returnUrl)
+}
+
+function keepSignInDestination(): void {
+  rememberSignInDestination(route.query.redirect)
 }
 
 function providerBrand(providerKind: string): string {

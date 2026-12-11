@@ -5,15 +5,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, shallowRef } from 'vue'
 import RetainedBrowserTab from '@/features/reviews/components/RetainedBrowserTab.vue'
-import {
-  useRetainedPrData,
-  type RetainedPrIdentity,
-} from '@/features/reviews/composables/useRetainedPrData'
+import type { RetainedPrIdentity } from '@/features/reviews/composables/useRetainedPrData'
+import { browserDataSources } from '../../support/browserDataSources'
 
+// The mock answers the requests of the retained data. The live source asks it as well and receives its answers in the
+// form of the PR view, so every test below runs against the retained data and against the live changes.
 const getMock = vi.fn()
+const sources = browserDataSources(getMock)
 
 vi.mock('@/services/api', () => ({
-  createAdminClient: () => ({ GET: getMock }),
+  createAdminClient: () => ({ GET: (path: string, options: Parameters<typeof sources.dispatch>[1]) => sources.dispatch(path, options) }),
   getApiErrorMessage: (error: unknown, fallback: string) => {
     if (error instanceof Error) return error.message
     if (error && typeof error === 'object') {
@@ -36,17 +37,8 @@ function okResponse<T>(data: T) {
 
 const diffViewerStub = {
   name: 'JobProtocolDiffViewer',
-  props: ['fileResultId', 'diff', 'loading', 'diffError', 'onRetry', 'layout'],
+  props: ['fileResultId', 'diff', 'loading', 'diffError', 'onRetry', 'layout', 'wrap'],
   template: '<div data-testid="diff-viewer-stub" :data-loading="loading">{{ diff?.unifiedDiff }}</div>',
-}
-
-async function mountWithLoadedData() {
-  const retained = useRetainedPrData(identity)
-  await retained.load()
-  return mount(RetainedBrowserTab, {
-    props: { retained, clientId: identity.clientId },
-    global: { stubs: { JobProtocolDiffViewer: diffViewerStub } },
-  })
 }
 
 /** Serves the given files, no threads, and a diff whose text names the requested file and revision. */
@@ -105,7 +97,16 @@ function shownDiffs(wrapper: ReturnType<typeof mount>): string[] {
   return wrapper.findAll('[data-testid="diff-viewer-stub"]').map(stub => stub.text())
 }
 
-describe('RetainedBrowserTab', () => {
+describe.each(sources.all)('RetainedBrowserTab with the $name', (source) => {
+  async function mountWithLoadedData() {
+    const retained = source.create(identity)
+    await retained.load()
+    return mount(RetainedBrowserTab, {
+      props: { retained, clientId: identity.clientId },
+      global: { stubs: { JobProtocolDiffViewer: diffViewerStub } },
+    })
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -117,6 +118,22 @@ describe('RetainedBrowserTab', () => {
 
     expect(wrapper.find('[data-testid="retained-empty"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="retained-error"]').exists()).toBe(false)
+  })
+
+  // A failed read of the archive leaves the tab with the error and a retry, which reads the archive again.
+  it('reads the archive again from the retry after a failed read', async () => {
+    getMock.mockResolvedValue({ data: undefined, error: { message: 'The archive is unavailable.' }, response: { ok: false, status: 503 } })
+    const wrapper = await mountWithLoadedData()
+    expect(wrapper.get('[data-testid="retained-error"]').text()).toContain('The archive is unavailable.')
+
+    getMock.mockReset()
+    getMock.mockResolvedValue(okResponse([]))
+    await wrapper.get('[data-testid="retained-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(getMock).toHaveBeenCalledWith('/clients/{clientId}/review-archive/pull-requests/files', expect.anything())
+    expect(wrapper.find('[data-testid="retained-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="retained-empty"]').exists()).toBe(true)
   })
 
   it('shows the diffs of all matching files in tree order without a selection', async () => {
@@ -186,6 +203,43 @@ describe('RetainedBrowserTab', () => {
 
     expect(shownDiffs(wrapper)).toEqual(['diff of src//auth/a.ts'])
     wrapper.unmount()
+  })
+
+  it('shows the file of a focus request and shows it again on the next request', async () => {
+    arrangeFiles([{ filePath: 'src/Auth.ts' }, { filePath: 'src/Cache.ts' }])
+    const retained = source.create(identity)
+    await retained.load()
+    const wrapper = mount(RetainedBrowserTab, {
+      props: { retained, clientId: identity.clientId, focus: { path: 'src/Cache.ts', line: 12, request: 1 } },
+      global: { stubs: { JobProtocolDiffViewer: diffViewerStub } },
+    })
+    await flushPromises()
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/Cache.ts'])
+
+    await wrapper.get('[data-testid="browser-show-all"]').trigger('click')
+    expect(shownDiffs(wrapper)).toHaveLength(2)
+    await wrapper.setProps({ focus: { path: 'src/Cache.ts', line: 12, request: 2 } })
+    await flushPromises()
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/Cache.ts'])
+    expect(wrapper.find('[data-testid="browser-focus-notice"]').exists()).toBe(false)
+  })
+
+  it('shows a notice when ProPR retained no diff of the requested file until the user selects a file', async () => {
+    arrangeFiles([{ filePath: 'src/Auth.ts' }])
+    const retained = source.create(identity)
+    await retained.load()
+    const wrapper = mount(RetainedBrowserTab, {
+      props: { retained, clientId: identity.clientId, focus: { path: 'src/Gone.ts', line: 3, request: 1 } },
+      global: { stubs: { JobProtocolDiffViewer: diffViewerStub } },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="browser-focus-notice"]').text()).toBe('ProPR retained no diff of src/Gone.ts for this pull request.')
+    expect(shownDiffs(wrapper)).toEqual(['diff of src/Auth.ts'])
+
+    await wrapper.get('[data-file-path="src/Auth.ts"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="browser-focus-notice"]').exists()).toBe(false)
   })
 
   it('selects a file from the header of its diff', async () => {
@@ -262,7 +316,7 @@ describe('RetainedBrowserTab', () => {
       return new Promise(resolve => { resolveFirst = resolve })
     })
     // The PR review view keeps the retained data in a shallow ref and replaces it when the pull request changes.
-    const first = useRetainedPrData(identity)
+    const first = source.create(identity)
     await first.load()
     const current = shallowRef(first)
     const Host = defineComponent({
@@ -273,7 +327,7 @@ describe('RetainedBrowserTab', () => {
     const pendingFirst = resolveFirst
 
     arrangeFiles([{ filePath: 'src/Auth.ts' }])
-    const replacement = useRetainedPrData({ ...identity, pullRequestId: 43 })
+    const replacement = source.create({ ...identity, pullRequestId: 43 })
     await replacement.load()
     current.value = replacement
     await flushPromises()
@@ -449,6 +503,30 @@ describe('RetainedBrowserTab', () => {
     expect(reopened.findAllComponents(diffViewerStub).map(viewer => viewer.props('layout'))).toEqual(['side-by-side', 'side-by-side'])
     expect(reopened.get('[data-testid="diff-mode-side-by-side"]').attributes('aria-pressed')).toBe('true')
     expect(reopened.get('[data-testid="diff-mode-line-by-line"]').attributes('aria-pressed')).toBe('false')
+    reopened.unmount()
+  })
+
+  it('wraps long lines in every diff on request and keeps the choice', async () => {
+    arrangeFiles([{ filePath: 'a.ts' }, { filePath: 'b.ts' }])
+    const wrapper = await mountWithLoadedData()
+    await flushPromises()
+    const toggle = wrapper.get('[data-testid="diff-wrap"]')
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    expect(wrapper.findAllComponents(diffViewerStub).map(viewer => viewer.props('wrap'))).toEqual([false, false])
+
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findAllComponents(diffViewerStub).map(viewer => viewer.props('wrap'))).toEqual([true, true])
+    expect(localStorage.getItem('propr.prReviewBrowser.diffWrap')).toBe('true')
+    wrapper.unmount()
+
+    const reopened = await mountWithLoadedData()
+    await flushPromises()
+    expect(reopened.get('[data-testid="diff-wrap"]').attributes('aria-pressed')).toBe('true')
+    expect(reopened.findAllComponents(diffViewerStub).map(viewer => viewer.props('wrap'))).toEqual([true, true])
+    await reopened.get('[data-testid="diff-wrap"]').trigger('click')
+    expect(localStorage.getItem('propr.prReviewBrowser.diffWrap')).toBe('false')
     reopened.unmount()
   })
 

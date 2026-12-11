@@ -3,13 +3,14 @@
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
 import { onMounted, ref, type Ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSession } from '@/composables/useSession'
 import {
   readSignInCallbackFragment,
   takeSignInCallbackFragment,
   type SignInCallbackFragment,
 } from '@/features/auth/signInCallbackFragment'
+import { rememberSignInDestination } from '@/features/auth/signInDestination'
 
 export interface LoginCallbackViewModel {
   readonly name: 'useLoginCallbackViewModel'
@@ -37,6 +38,7 @@ export interface UseLoginCallbackViewModelOptions {
  */
 export function useLoginCallbackViewModel(options: UseLoginCallbackViewModelOptions = {}): LoginCallbackViewModel {
   const router = useRouter()
+  const route = useRoute()
   const { establishSession } = useSession()
   const getLocationHash = options.getLocationHash
   const takeFragment = (): SignInCallbackFragment =>
@@ -67,6 +69,8 @@ export function useLoginCallbackViewModel(options: UseLoginCallbackViewModelOpti
     }
 
     try {
+      // The callback address carries the destination of the sign-in, which the start page opens.
+      rememberSignInDestination(route.query.redirect)
       await router.replace({ name: 'home' })
     } catch {
       // The session is established; only the start page did not load.

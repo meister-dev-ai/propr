@@ -50,6 +50,24 @@ public sealed class PrReviewViewControllerSummaryTests
         Assert.Null(dto.ThreadPassTotalEstimatedCostUsd);
     }
 
+    // The second job recorded tokens without a breakdown, so the priced breakdown leaves out its spend and the cost of
+    // the pull request is approximate.
+    [Fact]
+    public async Task GetPrView_ReportsAnApproximateCost_WhenAJobRecordedTokensWithoutABreakdown()
+    {
+        var priced = CreateJob(
+            100, 10,
+            new TokenBreakdownEntry(AiConnectionModelCategory.HighEffort, "model", 100, 10, EstimatedCostUsd: 0.75m));
+        var withoutBreakdown = new PrJobSummaryDto(Guid.NewGuid(), JobStatus.Completed, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 0, 70, 7, []);
+        var (controller, _, _) = CreateController(new PrReviewViewData([priced, withoutBreakdown], [], [], null));
+
+        var dto = await GetViewAsync(controller);
+
+        Assert.Equal(0.75m, dto.TotalEstimatedCostUsd);
+        Assert.True(dto.CostIsApproximate);
+        Assert.False(Assert.Single(dto.AggregatedTokenBreakdown).CostIsApproximate);
+    }
+
     // The cache and reasoning buckets are part of what a merged row reports, so they are added up across jobs as the
     // input and output totals are.
     [Fact]

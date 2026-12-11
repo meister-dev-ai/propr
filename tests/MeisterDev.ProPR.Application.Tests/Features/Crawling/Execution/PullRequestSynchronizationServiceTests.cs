@@ -39,6 +39,8 @@ public sealed class PullRequestSynchronizationServiceTests
         var clientRegistry = Substitute.For<IClientRegistry>();
         clientRegistry.GetDefaultReviewPipelineProfileIdAsync(ClientId, Arg.Any<CancellationToken>())
             .Returns(ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId);
+        clientRegistry.GetFileReviewGroupingSettingsAsync(ClientId, Arg.Any<CancellationToken>())
+            .Returns(new FileReviewGroupingSettings(true, 12_000));
 
         jobs.FindActiveJob(ClientId, "https://dev.azure.com/org", "project", "repo-1", 42, 7)
             .Returns((ReviewJob?)null);
@@ -108,6 +110,8 @@ public sealed class PullRequestSynchronizationServiceTests
                     job.PullRequestId == 42 &&
                     job.IterationId == 7 &&
                     job.ReviewTemperature == 0.4f &&
+                    job.GroupFileReviews &&
+                    job.GroupFileReviewMaxInputTokens == 12_000 &&
                     job.ReviewPipelineProfileId == ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId),
                 Arg.Any<CancellationToken>());
         await threadMemoryService.Received(1)

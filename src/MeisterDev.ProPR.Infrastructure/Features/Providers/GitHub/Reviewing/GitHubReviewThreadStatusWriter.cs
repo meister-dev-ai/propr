@@ -3,7 +3,6 @@
 
 using System.Diagnostics;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MeisterDev.ProPR.Application.Interfaces;
@@ -26,12 +25,6 @@ internal sealed partial class GitHubReviewThreadStatusWriter(
     IHttpClientFactory httpClientFactory,
     ILogger<GitHubReviewThreadStatusWriter>? logger = null) : IReviewThreadStatusWriter
 {
-    private const string ResolveMutation =
-        "mutation ResolveReviewThread($threadId: ID!) { resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } } }";
-
-    private const string UnresolveMutation =
-        "mutation UnresolveReviewThread($threadId: ID!) { unresolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } } }";
-
     // GitHub does not state this in the GraphQL reference, but both mutations are refused unless the token
     // carries repository Contents read and write; pull request access on its own is not enough. Saying so is the
     // difference between an operator knowing what to change and seeing an opaque refusal.
@@ -69,21 +62,7 @@ internal sealed partial class GitHubReviewThreadStatusWriter(
 
         var context = await connectionVerifier.VerifyAsync(clientId, host, ct);
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, GitHubConnectionVerifier.BuildGraphQlUri(host))
-        {
-            Content = JsonContent.Create(
-                new
-                {
-                    query = resolve ? ResolveMutation : UnresolveMutation,
-                    variables = new
-                    {
-                        threadId,
-                    },
-                }),
-        };
-        await context.AuthorizeRequestAsync(request, ct);
-
-        using var response = await httpClientFactory.CreateClient("GitHubProvider").SendAsync(request, ct);
+        using var response = await GitHubCommentTransport.SendResolutionAsync(httpClientFactory, context, host, threadId, resolve, ct);
         await EnsureMutationAppliedAsync(response, threadId, resolve, ct);
 
         LogThreadStatusUpdated(this._logger, threadId, thread.Review.Number, status);

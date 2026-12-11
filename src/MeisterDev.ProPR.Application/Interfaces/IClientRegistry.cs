@@ -79,6 +79,9 @@ public interface IClientRegistry
     /// <param name="ct">Cancellation token.</param>
     Task<bool> GetMultiPassUnionEnabledAsync(Guid clientId, CancellationToken ct = default);
 
+    /// <summary>Returns the client's file review grouping settings for a new review job.</summary>
+    Task<FileReviewGroupingSettings> GetFileReviewGroupingSettingsAsync(Guid clientId, CancellationToken ct = default);
+
     /// <summary>
     ///     Returns whether the client has opted in to Code Insights collection.
     ///     Defaults to <see langword="false" /> if the client does not exist, so an unknown client never

@@ -353,12 +353,22 @@ public sealed class PlatformAdminElevationService(
                 ? $"client {read.Clients[0].ClientDisplayName}"
                 : $"{read.Clients.Count} clients";
             var detail = new List<string> { $"Request: {read.Request}." };
+            if (read.Target is { Length: > 0 } target)
+            {
+                detail.Add($"Target: {target}.");
+            }
+
             if (read.ReviewJobId is { } reviewJobId)
             {
                 detail.Add($"Review job: {reviewJobId}.");
             }
 
             detail.Add($"Clients: {string.Join(", ", read.Clients.Select(client => $"{client.ClientDisplayName} ({client.ClientId})"))}.");
+            if (read.Write)
+            {
+                detail.Add("ProPR recorded the request before it wrote to the provider; the outcome is in the log of the installation.");
+            }
+
             detail.Add($"Elevation for {ScopeLabel(read.Elevation.ClientDisplayName)} until {FormatTime(read.Elevation.ExpiresAt)}.");
             detail.Add($"Reason: {read.Elevation.Reason}");
 
@@ -368,8 +378,12 @@ public sealed class PlatformAdminElevationService(
                     Id = Guid.NewGuid(),
                     TenantId = read.Elevation.TenantId,
                     ActorUserId = administratorUserId,
-                    EventType = PlatformAdminElevationAuditEvents.ContentRead,
-                    Summary = Limit($"Platform administrator {administratorName} read {read.Resource} of {clients}.", SummaryLength),
+                    EventType = read.Write ? PlatformAdminElevationAuditEvents.ContentWrite : PlatformAdminElevationAuditEvents.ContentRead,
+                    Summary = Limit(
+                        read.Write
+                            ? $"Platform administrator {administratorName} requested {read.Resource} in {clients}."
+                            : $"Platform administrator {administratorName} read {read.Resource} of {clients}.",
+                        SummaryLength),
                     Detail = Limit(string.Join(" ", detail), DetailLength),
                     ElevationId = read.Elevation.Id,
                     OccurredAt = now,

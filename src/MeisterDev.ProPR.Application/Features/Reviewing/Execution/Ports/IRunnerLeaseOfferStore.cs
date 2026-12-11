@@ -32,16 +32,18 @@ public interface IRunnerLeaseOfferStore
     /// </param>
     /// <param name="runnerTags">Tags the runner declares. A job is eligible when the runner declares all of the ones its client requires.</param>
     /// <param name="limit">How many candidates to consider. Bounds the work one offer costs.</param>
+    /// <param name="supportsGroupedReviews">Whether this runner can review groups of related files.</param>
     /// <param name="ct">The cancellation token.</param>
     Task<IReadOnlyList<ReviewJob>> GetOfferCandidatesAsync(
         Guid tenantId,
         IReadOnlyList<Guid> clientScope,
         IReadOnlyList<string> runnerTags,
         int limit,
+        bool supportsGroupedReviews = true,
         CancellationToken ct = default);
 
     /// <summary>
-    ///     Pending jobs whose client requires a tag that no currently active runner declares.
+    ///     Pending jobs blocked by tag requirements or a runner contract without grouped review support.
     ///     <para>
     ///         These would otherwise sit pending forever and look identical to a queue that is merely busy.
     ///         Naming them is what turns a routing mistake into something an operator can see.
@@ -99,13 +101,15 @@ public sealed record RunnerFleetSnapshot(
     int ActiveRunnerCount,
     IReadOnlySet<Guid> ClientsWithActiveRunner);
 
-/// <summary>A pending job no active runner can take, and the tags that make it so.</summary>
+/// <summary>A pending job blocked by runner tag or grouped review requirements.</summary>
 /// <param name="JobId">The job.</param>
 /// <param name="ClientId">The client whose requirement cannot be met.</param>
 /// <param name="RequiredTags">What the client requires.</param>
 /// <param name="PendingSince">When the job was submitted, so an operator can see how long it has waited.</param>
+/// <param name="RequiresGroupingUpgrade">The active runners that match the client and tags need grouped review support.</param>
 public sealed record UnroutableJob(
     Guid JobId,
     Guid ClientId,
     IReadOnlyList<string> RequiredTags,
-    DateTimeOffset PendingSince);
+    DateTimeOffset PendingSince,
+    bool RequiresGroupingUpgrade = false);

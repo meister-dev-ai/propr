@@ -1,6 +1,7 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -8,6 +9,7 @@ using System.Text;
 using MeisterDev.Ai.Providers.Egress;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling;
+using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,7 +22,9 @@ namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Providers.Hosting;
 ///     A host name that resolved publicly when the connection was saved can be rebound to an internal address
 ///     afterwards, so the address the socket connects to is what decides. Redirects stay enabled for these
 ///     clients, because GitHub and GitLab answer some routes with one, and a hop to another host opens another
-///     connection that the same check runs on.
+///     connection that the same check runs on. The GitLab client follows redirects in a handler of its own, because
+///     GitLab sends its token in the <c>PRIVATE-TOKEN</c> header, which the transport keeps on a redirect to another
+///     host.
 /// </remarks>
 public sealed class ScmProviderEgressCompositionTests
 {
@@ -107,8 +111,10 @@ public sealed class ScmProviderEgressCompositionTests
     // bypassed by a request that never reaches it, and the address check has to run on every connection the
     // client opens, redirect hops included.
     [Theory]
-    [MemberData(nameof(ClientNames))]
-    public void TheGuardIsTheClientsOwnTransportAndFollowsRedirects(string clientName)
+    [InlineData("GitHubProvider", true)]
+    [InlineData("ForgejoProvider", true)]
+    [InlineData("GitLabProvider", false)]
+    public void TheGuardIsTheClientsOwnTransport(string clientName, bool transportFollowsRedirects)
     {
         using var host = Compose(allowPrivateEgress: false);
         using var chain = host.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(clientName);
@@ -116,7 +122,45 @@ public sealed class ScmProviderEgressCompositionTests
         var transport = Assert.IsType<SocketsHttpHandler>(Innermost(chain));
 
         Assert.NotNull(transport.ConnectCallback);
-        Assert.True(transport.AllowAutoRedirect);
+        Assert.Equal(transportFollowsRedirects, transport.AllowAutoRedirect);
+        Assert.Equal(transportFollowsRedirects ? 0 : 1, Handlers(chain).OfType<SameOriginCredentialRedirectHandler>().Count());
+    }
+
+    // GitHub and Forgejo send their token in the Authorization header, which the transport removes on every
+    // redirect. GitLab sends it in PRIVATE-TOKEN, which its redirect handler removes when the redirect leaves the
+    // origin of the request. A second port on the same address is another origin.
+    [Theory]
+    [InlineData("GitHubProvider", "Authorization", "Bearer secret")]
+    [InlineData("ForgejoProvider", "Authorization", "token secret")]
+    [InlineData("GitLabProvider", "PRIVATE-TOKEN", "secret")]
+    public async Task TheTokenIsNotSentToAnotherOriginOnARedirect(string clientName, string header, string value)
+    {
+        using var other = LoopbackServer.Start();
+        using var server = LoopbackServer.Start();
+        using var host = Compose(allowPrivateEgress: true);
+        using var client = host.GetRequiredService<IHttpClientFactory>().CreateClient(clientName);
+        using var request = new HttpRequestMessage(HttpMethod.Get, server.RedirectingTo(other.Address));
+        request.Headers.TryAddWithoutValidation(header, value);
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new string?[] { null }, other.ReceivedCredentials);
+    }
+
+    [Fact]
+    public async Task AGitLabTokenIsSentOnARedirectWithinTheOrigin()
+    {
+        using var server = LoopbackServer.Start();
+        using var host = Compose(allowPrivateEgress: true);
+        using var client = host.GetRequiredService<IHttpClientFactory>().CreateClient("GitLabProvider");
+        using var request = new HttpRequestMessage(HttpMethod.Get, server.RedirectingAddress);
+        request.Headers.Add("PRIVATE-TOKEN", "secret");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new string?[] { "secret" }, server.ReceivedCredentials);
     }
 
     [Theory]
@@ -129,6 +173,16 @@ public sealed class ScmProviderEgressCompositionTests
         var transport = Assert.IsType<SocketsHttpHandler>(Innermost(chain));
 
         Assert.Null(transport.ConnectCallback);
+    }
+
+    /// <summary>Every handler of a named client's chain, from the outermost to the one nearest the wire.</summary>
+    /// <param name="handler">The chain the factory built.</param>
+    private static IEnumerable<HttpMessageHandler> Handlers(HttpMessageHandler handler)
+    {
+        for (HttpMessageHandler? current = handler; current is not null; current = (current as DelegatingHandler)?.InnerHandler)
+        {
+            yield return current;
+        }
     }
 
     /// <summary>The handler nearest the wire in a named client's chain.</summary>
@@ -194,6 +248,16 @@ public sealed class ScmProviderEgressCompositionTests
         /// <summary>Where the server answers with a redirect to the cloud metadata address.</summary>
         public Uri BlockedRedirectingAddress { get; }
 
+        /// <summary>
+        ///     The credential header of each request the server answered with its body: <c>PRIVATE-TOKEN</c>, else
+        ///     <c>Authorization</c>, else null.
+        /// </summary>
+        public ConcurrentQueue<string?> ReceivedCredentials { get; } = new();
+
+        /// <summary>An address at which the server answers with a redirect to <paramref name="target" />.</summary>
+        public Uri RedirectingTo(Uri target) =>
+            new(this.Address, $"/moved-to?target={Uri.EscapeDataString(target.AbsoluteUri)}");
+
         public static LoopbackServer Start()
         {
             var (listener, port) = OpenOnAFreePort();
@@ -222,6 +286,14 @@ public sealed class ScmProviderEgressCompositionTests
                 {
                     var context = await this._listener.GetContextAsync();
                     var path = context.Request.Url?.AbsolutePath;
+                    if (path == "/moved-to")
+                    {
+                        context.Response.StatusCode = (int)HttpStatusCode.Found;
+                        context.Response.RedirectLocation = context.Request.QueryString["target"];
+                        context.Response.Close();
+                        continue;
+                    }
+
                     if (path == this.RedirectingAddress.AbsolutePath || path == this.BlockedRedirectingAddress.AbsolutePath)
                     {
                         context.Response.StatusCode = (int)HttpStatusCode.Found;
@@ -232,6 +304,7 @@ public sealed class ScmProviderEgressCompositionTests
                         continue;
                     }
 
+                    this.ReceivedCredentials.Enqueue(context.Request.Headers["PRIVATE-TOKEN"] ?? context.Request.Headers["Authorization"]);
                     var payload = Encoding.UTF8.GetBytes(Body);
                     context.Response.ContentType = "application/json";
                     context.Response.ContentLength64 = payload.Length;

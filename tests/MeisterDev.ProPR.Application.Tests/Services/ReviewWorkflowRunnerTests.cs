@@ -42,6 +42,7 @@ public sealed class ReviewWorkflowRunnerTests
             fixture.PullRequestSnapshot.CodeReview.Repository.ExternalRepositoryId,
             fixture.PullRequestSnapshot.CodeReview.Number,
             1);
+        job.SetFileReviewGrouping(new FileReviewGroupingSettings(true, 12_345));
 
         var configuration = new EvaluationConfiguration(
             "baseline",
@@ -111,7 +112,9 @@ public sealed class ReviewWorkflowRunnerTests
             pullRequest,
             Arg.Is<ReviewSystemContext>(context =>
                 context.ModelId == "gpt-4o"
-                && context.Temperature == null),
+                && context.Temperature == null
+                && context.GroupFileReviews
+                && context.GroupFileReviewMaxInputTokens == 12_345),
             Arg.Any<CancellationToken>(),
             request.ChatClient);
     }

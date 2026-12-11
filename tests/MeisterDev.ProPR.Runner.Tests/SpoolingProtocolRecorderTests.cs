@@ -4,6 +4,8 @@
 using System.Net;
 using System.Text.Json;
 using MeisterDev.ProPR.Runner.Execution;
+using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -38,6 +40,76 @@ public sealed class SpoolingProtocolRecorderTests
         Assert.Equal("reviewer-medium", spend.GetProperty("logicalModelName").GetString());
         Assert.Equal(1200, spend.GetProperty("inputTokens").GetInt64());
         Assert.Equal(340, spend.GetProperty("outputTokens").GetInt64());
+    }
+
+    [Fact]
+    public async Task AGroupCompletionShipsMembershipAcrossFlushesWithoutDuplicatingSpend()
+    {
+        var handler = new CapturingHandler();
+        var (recorder, spool) = Create(handler);
+        var protocolId = await recorder.BeginAsync(
+            JobId, 3, "Group 2", modelId: "review-model", passKind: ReviewPassKind.Baseline, logicalModelName: "reviewer-medium");
+        const string group = """
+                             {"label":"Group 2","filePaths":["src/A.cs","src/B.cs"],"estimatedInputTokens":1300,"inputTokenBudget":4000,"leaseGeneration":2}
+                             """;
+        await recorder.RecordReviewStrategyEventAsync(protocolId, ReviewProtocolEventNames.ReviewGroupStarted, null, group, null);
+        await spool.FlushAsync(CancellationToken.None);
+
+        await recorder.SetCompletedAsync(protocolId, "Partial", 1500, 340, 2, 1, 84);
+        await recorder.SetCompletedAsync(protocolId, "Partial", 1500, 340, 2, 1, 84);
+        await spool.FlushAsync(CancellationToken.None);
+
+        Assert.Contains(
+            handler.Batches[0].GetProperty("events").EnumerateArray(),
+            entry => entry.GetProperty("name").GetString() == "protocol.review_strategy");
+        var completion = handler.Batches[^1];
+        var events = completion.GetProperty("events").EnumerateArray().ToArray();
+        Assert.Contains(events, entry => entry.GetProperty("name").GetString() == "protocol.completed");
+        var marker = Assert.Single(events, entry => entry.GetProperty("name").GetString() == "protocol.review_group_completed");
+        using var details = JsonDocument.Parse(marker.GetProperty("details").GetString()!);
+        var payload = details.RootElement;
+        Assert.Equal(protocolId, payload.GetProperty("protocolId").GetGuid());
+        Assert.Equal(3, payload.GetProperty("attemptNumber").GetInt32());
+        Assert.Equal("Partial", payload.GetProperty("outcome").GetString());
+        Assert.Equal("review-model", payload.GetProperty("modelId").GetString());
+        var metadata = payload.GetProperty("group");
+        Assert.Equal("Group 2", metadata.GetProperty("label").GetString());
+        Assert.Equal(new[] { "src/A.cs", "src/B.cs" }, metadata.GetProperty("filePaths").EnumerateArray().Select(file => file.GetString()));
+        Assert.Equal(2, metadata.GetProperty("leaseGeneration").GetInt32());
+        var spend = Assert.Single(completion.GetProperty("spend").EnumerateArray());
+        Assert.Equal(1500, spend.GetProperty("inputTokens").GetInt64());
+        Assert.Equal(340, spend.GetProperty("outputTokens").GetInt64());
+    }
+
+    [Theory]
+    [InlineData("Skipped", true)]
+    [InlineData("Completed", false)]
+    public async Task AnOverBudgetGroupShipsItsEstimateOnlyWhenSkipped(string outcome, bool shipsMarker)
+    {
+        var handler = new CapturingHandler();
+        var (recorder, spool) = Create(handler);
+        var protocolId = await recorder.BeginAsync(JobId, 3, "Group 2", passKind: ReviewPassKind.Baseline);
+        const string group = """
+                             {"label":"Group 2","filePaths":["src/A.cs","src/B.cs"],"estimatedInputTokens":4500,"inputTokenBudget":4000,"leaseGeneration":2}
+                             """;
+        await recorder.RecordReviewStrategyEventAsync(protocolId, ReviewProtocolEventNames.ReviewGroupStarted, null, group, null);
+        await recorder.SetCompletedAsync(protocolId, outcome, 0, 0, 0, 0, null);
+        await spool.FlushAsync(CancellationToken.None);
+
+        var markers = handler.Batches[^1].GetProperty("events").EnumerateArray()
+            .Where(entry => entry.GetProperty("name").GetString() == "protocol.review_group_completed");
+        if (shipsMarker)
+        {
+            var marker = Assert.Single(markers);
+            using var details = JsonDocument.Parse(marker.GetProperty("details").GetString()!);
+            var metadata = details.RootElement.GetProperty("group");
+            Assert.Equal(4500, metadata.GetProperty("estimatedInputTokens").GetInt32());
+            Assert.Equal(4000, metadata.GetProperty("inputTokenBudget").GetInt32());
+        }
+        else
+        {
+            Assert.Empty(markers);
+        }
     }
 
     // All five counters have to reach the control plane, because all five are priced: it charges the input total

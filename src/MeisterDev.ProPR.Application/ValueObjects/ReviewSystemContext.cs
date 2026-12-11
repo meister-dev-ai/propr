@@ -88,6 +88,12 @@ public sealed class ReviewSystemContext
     /// </summary>
     public PerFileReviewHint? PerFileHint { get; set; }
 
+    /// <summary>The trace label of the group whose changed files are under review.</summary>
+    public string? ReviewGroupLabel { get; set; }
+
+    /// <summary>Guidance selected for the member files of the current group.</summary>
+    public string? ReviewGroupGuidance { get; set; }
+
     /// <summary>
     ///     The recorder used to persist individual protocol events during the review loop.
     ///     <see langword="null" /> when <see cref="ActiveProtocolId" /> is <see langword="null" />.
@@ -211,6 +217,12 @@ public sealed class ReviewSystemContext
     ///     eligible files are reviewed across multiple independent passes whose findings are unioned before dedup.
     /// </summary>
     public bool EnableMultiPassUnion { get; set; } = false;
+
+    /// <summary>Whether the file review workflow can review related changed files together.</summary>
+    public bool GroupFileReviews { get; init; }
+
+    /// <summary>The configured input token limit for a review group.</summary>
+    public int GroupFileReviewMaxInputTokens { get; init; } = FileReviewGroupingSettings.DefaultMaxInputTokens;
 
     /// <summary>
     ///     Controls whether the work items / issues linked to the pull request are fetched and rendered into
@@ -369,6 +381,8 @@ public sealed class ReviewSystemContext
         var clone = (ReviewSystemContext)this.MemberwiseClone();
         clone.ContextBudgetOutcome = ReviewContextBudgetOutcome.Normal;
         clone.ActiveLens = null;
+        clone.ReviewGroupLabel = null;
+        clone.ReviewGroupGuidance = null;
         clone.ReviewerFileReads = [];
         return clone;
     }

@@ -23,9 +23,12 @@ public static class RunnerContractVersion
     ///     target, and replaced the pass list's bare model name with a full binding, so an executor can count
     ///     tokens and budget its context without asking the control plane what it is about to call. Version 3
     ///     removed the screening and evidence-verification switches from the review behaviour: every finding is
-    ///     judged on the executor, so an executor of version 2 would review the same job differently.
+    ///     judged on the executor. Version 4 supports reviewing groups of related files.
     /// </summary>
-    public const int Current = 3;
+    public const int Current = 4;
+
+    /// <summary>The oldest version eligible to execute jobs with grouped file reviews enabled.</summary>
+    public const int FirstWithFileReviewGrouping = 4;
 
     /// <summary>
     ///     How many older versions are still accepted. One, so a control-plane deploy does not refuse every

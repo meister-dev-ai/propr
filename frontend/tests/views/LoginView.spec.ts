@@ -8,6 +8,7 @@ const mockRouterPush = vi.fn()
 const mockSupportsTenantSignIn = vi.fn(() => false)
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: mockRouterPush }),
+  useRoute: () => ({ query: {} }),
 }))
 
 const mockEstablishSession = vi.fn().mockResolvedValue(undefined)

@@ -56,6 +56,14 @@ internal static class RunnerReviewSubject
         // set it here. Left unset, every remote review ran the Balanced profile whatever the client
         // configured, and nothing reported the substitution.
         job.SetReviewPipelineProfile(manifest.Behaviour?.ReviewPipelineProfileId);
+        if (manifest.Behaviour is { } behaviour)
+        {
+            job.SetFileReviewGrouping(
+                new FileReviewGroupingSettings(
+                    behaviour.GroupFileReviews,
+                    behaviour.GroupFileReviewMaxInputTokens ?? FileReviewGroupingSettings.DefaultMaxInputTokens));
+        }
+
         job.Status = JobStatus.Processing;
         job.RetryCount = Math.Max(0, manifest.AttemptNumber - 1);
         return job;

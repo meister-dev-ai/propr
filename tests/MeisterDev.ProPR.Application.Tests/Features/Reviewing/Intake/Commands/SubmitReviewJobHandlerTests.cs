@@ -319,4 +319,29 @@ public sealed class SubmitReviewJobHandlerTests
         Assert.False(result.IsDuplicate);
         await queue.Received(1).EnqueueAsync(createdJob.Id, Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task HandleAsync_NewJob_SnapshotsClientFileReviewGrouping()
+    {
+        var request = CreateRequest();
+        var createdJob = new ReviewJob(
+            Guid.NewGuid(), ClientId, request.ProviderScopePath, request.ProviderProjectKey, request.RepositoryId,
+            request.PullRequestId, request.IterationId);
+        var store = Substitute.For<IReviewJobIntakeStore>();
+        var queue = Substitute.For<IReviewExecutionQueue>();
+        var clientRegistry = Substitute.For<IClientRegistry>();
+        var grouping = new FileReviewGroupingSettings(true, 12_000);
+        clientRegistry.GetFileReviewGroupingSettingsAsync(ClientId, Arg.Any<CancellationToken>()).Returns(grouping);
+        store.CreatePendingJobAsync(ClientId, Arg.Any<SubmitReviewJobRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(createdJob);
+
+        var sut = new SubmitReviewJobHandler(store, queue, NullLogger<SubmitReviewJobHandler>.Instance, clientRegistry: clientRegistry);
+
+        await sut.HandleAsync(new SubmitReviewJobCommand(ClientId, request));
+
+        await store.Received(1).CreatePendingJobAsync(
+            ClientId,
+            Arg.Is<SubmitReviewJobRequestDto>(candidate => candidate.ResolvedFileReviewGrouping == grouping),
+            Arg.Any<CancellationToken>());
+    }
 }

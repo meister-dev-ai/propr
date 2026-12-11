@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const replaceMock = vi.fn()
 const establishSessionMock = vi.fn()
+const routeQuery: Record<string, unknown> = {}
 
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
@@ -13,6 +14,7 @@ vi.mock('vue-router', async () => {
   return {
     ...actual,
     useRouter: () => ({ replace: replaceMock }),
+    useRoute: () => ({ query: routeQuery }),
   }
 })
 
@@ -33,6 +35,7 @@ describe('LoginCallbackView', () => {
     establishSessionMock.mockResolvedValue(undefined)
     replaceMock.mockReset()
     replaceMock.mockResolvedValue(undefined)
+    delete routeQuery.redirect
   })
 
   it('establishes the session from the fragment and opens the start page', async () => {
@@ -45,6 +48,21 @@ describe('LoginCallbackView', () => {
       tokenType: 'Bearer',
     })
     expect(replaceMock).toHaveBeenCalledWith({ name: 'home' })
+  })
+
+  it('stores the destination in the query of the callback address before it opens the start page', async () => {
+    routeQuery.redirect = '/reviews?state=open'
+    const { takeSignInDestination } = await import('@/features/auth/signInDestination')
+    takeSignInDestination()
+    // The start page takes the destination while the navigation runs, so the mock takes it at the same moment.
+    let destinationAtNavigation: string | undefined
+    replaceMock.mockImplementation(async () => { destinationAtNavigation = takeSignInDestination() })
+
+    await mountView('#accessToken=platform-access&expiresIn=900&tokenType=Bearer')
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith({ name: 'home' })
+    expect(destinationAtNavigation).toBe('/reviews?state=open')
   })
 
   it('shows the reason of a refused sign-in and a way back to the sign-in page', async () => {

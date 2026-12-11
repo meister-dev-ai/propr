@@ -22,6 +22,7 @@
           data-testid="provisioned-user-sign-in-link"
           class="btn-primary provisioned-user-sign-in-link"
           :href="vm.provisionedUserSignInHref.value"
+          @click="vm.keepSignInDestination"
         >
           Sign in with {{ vm.provisionedUserSignIn.value.displayName }}
         </a>
@@ -106,6 +107,7 @@
             class="platform-admin-sign-in-link"
             :class="vm.hasCustomerSignIn.value || vm.passwordSignInAvailable.value ? 'btn-secondary' : 'btn-primary'"
             :href="vm.platformAdminSignInHref.value"
+            @click="vm.keepSignInDestination"
           >
             Sign in with {{ vm.platformAdminSignIn.value.displayName }}
           </a>

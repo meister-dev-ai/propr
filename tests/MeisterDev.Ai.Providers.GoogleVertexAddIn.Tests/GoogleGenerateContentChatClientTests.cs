@@ -392,16 +392,6 @@ public sealed class GoogleGenerateContentChatClientTests
         Assert.Null(response.AdditionalProperties);
     }
 
-    [Fact]
-    public async Task StreamingIsRefusedRatherThanHalfImplemented()
-    {
-        var endpoint = new FakeGoogleEndpoint().Responds(TextResponse("ok"));
-
-        Assert.Throws<NotSupportedException>(() => Client(endpoint).GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hello")]));
-
-        await Task.CompletedTask;
-    }
-
     private static GoogleGenerateContentChatClient Client(
         FakeGoogleEndpoint endpoint,
         ProviderEndpoint? provider = null,

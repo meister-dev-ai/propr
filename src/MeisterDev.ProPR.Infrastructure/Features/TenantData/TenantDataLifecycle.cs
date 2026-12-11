@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MeisterDev.ProPR.Application.DTOs.ProCursor;
+using MeisterDev.ProPR.Application.Features.Chat.Definitions;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.TenantData;
 using MeisterDev.ProPR.Application.Interfaces;
@@ -15,6 +16,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
+using MeisterDev.ProPR.Infrastructure.Features.Chat;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -151,8 +153,10 @@ public sealed class TenantDataLifecycle(
         writer.WriteString("format", ExportFormat);
         writer.WriteNumber("version", ExportVersion);
         writer.WriteString("exportedAt", this._clock.GetUtcNow());
-        writer.WritePropertyName("tenant");
-        JsonSerializer.Serialize(writer, tenant, ExportJson);
+        writer.WriteStartObject("tenant");
+        WriteProperties(writer, tenant);
+        await this.WriteDefinitionsAsync(writer, tenantId, null, cancellationToken).ConfigureAwait(false);
+        writer.WriteEndObject();
         writer.WriteStartArray("clients");
         var clients = await database.Clients.AsNoTracking().Where(client => client.TenantId == tenantId)
             .OrderBy(client => client.CreatedAt).ThenBy(client => client.Id).Select(client => client.Id)
@@ -289,6 +293,12 @@ public sealed class TenantDataLifecycle(
             .ExecuteUpdateAsync(set => set.SetProperty(comment => comment.AuthorIdentity, "erased"), cancellationToken)
             .ConfigureAwait(false);
 
+        // The temporary copies of the PR view can hold the name and the comments of the author. They are short-lived, and
+        // the next view reads the provider again, so the erasure deletes every copy of the tenant together with its parts.
+        var copies = await database.PullRequestViewCopies
+            .Where(copy => clients.Contains(copy.ClientId))
+            .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+
         // The audit names the erasure without the identity it erased.
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(external)))[..16];
         database.TenantAuditEntries.Add(
@@ -299,12 +309,13 @@ public sealed class TenantDataLifecycle(
                 ActorUserId = actorUserId,
                 EventType = "author.erased",
                 Summary = $"Erased the author {hash} on instruction {instruction.Trim()}.",
-                Detail = $"Review jobs: {jobs}. Mention replies: {mentions}. Retained comments: {comments}. Protocol events: {events}.",
+                Detail = $"Review jobs: {jobs}. Mention replies: {mentions}. Retained comments: {comments}. Protocol events: {events}. " +
+                         $"Temporary copies of the PR view: {copies}.",
                 OccurredAt = this._clock.GetUtcNow(),
             });
         await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return new(jobs, mentions, comments, events);
+        return new(jobs, mentions, comments, events, copies);
     }
 
     /// <summary>Returns the scope of a deletion with the knowledge sources of its clients.</summary>
@@ -632,13 +643,11 @@ public sealed class TenantDataLifecycle(
                     .ToList()))
             .SingleAsync(ct).ConfigureAwait(false);
 
-        // The client is written without its closing brace, and its review jobs follow page by page, so a large tenant
-        // does not have to fit into memory.
+        // The client is written without its closing brace, and its definitions and review jobs follow in parts, so a large
+        // tenant does not have to fit into memory.
         writer.WriteStartObject();
-        foreach (var property in JsonSerializer.SerializeToElement(client, ExportJson).EnumerateObject())
-        {
-            property.WriteTo(writer);
-        }
+        WriteProperties(writer, client);
+        await this.WriteDefinitionsAsync(writer, null, clientId, ct).ConfigureAwait(false);
 
         writer.WriteStartArray("reviewJobs");
         var pageSize = options.IncludeProtocols ? ExportPageSizeWithProtocols : ExportPageSize;
@@ -679,6 +688,49 @@ public sealed class TenantDataLifecycle(
         writer.WriteEndObject();
     }
 
+    private static void WriteProperties<T>(Utf8JsonWriter writer, T value)
+    {
+        foreach (var property in JsonSerializer.SerializeToElement(value, ExportJson).EnumerateObject())
+        {
+            property.WriteTo(writer);
+        }
+    }
+
+    // The instructions, skills and agents of the tenant or of the client, each with its newest version. The files of one
+    // skill can hold several megabytes, so one definition is in memory at a time. A client also has the skills and agents of
+    // the tenant that are switched off for it.
+    private async Task WriteDefinitionsAsync(Utf8JsonWriter writer, Guid? tenantId, Guid? clientId, CancellationToken ct)
+    {
+        var definitions = await database.AiDefinitions.AsNoTracking()
+            .Where(row => clientId != null ? row.ClientId == clientId : row.TenantId == tenantId && row.ClientId == null)
+            .OrderBy(row => row.Kind).ThenBy(row => row.SortOrder).ThenBy(row => row.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        writer.WriteStartArray("aiDefinitions");
+        foreach (var definition in definitions)
+        {
+            var version = await database.AiDefinitionVersions.AsNoTracking().Include(row => row.Files)
+                .SingleAsync(row => row.DefinitionId == definition.Id && row.Version == definition.CurrentVersion, ct).ConfigureAwait(false);
+            JsonSerializer.Serialize(
+                writer,
+                new ExportedDefinition(
+                    definition.Id, definition.Kind, definition.Enabled, version.Version, definition.CreatedAt, definition.UpdatedAt,
+                    AiDefinitionMapping.ToContent(version)),
+                ExportJson);
+            await writer.FlushAsync(ct).ConfigureAwait(false);
+        }
+
+        writer.WriteEndArray();
+        if (clientId != null)
+        {
+            writer.WritePropertyName("switchedOffAiDefinitionIds");
+            JsonSerializer.Serialize(
+                writer,
+                await database.ClientAiDefinitionExclusions.AsNoTracking().Where(row => row.ClientId == clientId)
+                    .OrderBy(row => row.DefinitionId).Select(row => row.DefinitionId).ToListAsync(ct).ConfigureAwait(false),
+                ExportJson);
+        }
+    }
+
     private async Task<Dictionary<Guid, List<ExportedProtocol>>> ProtocolsAsync(List<Guid> jobIds, CancellationToken ct)
     {
         var protocols = await database.ReviewJobProtocols.AsNoTracking()
@@ -702,7 +754,22 @@ public sealed class TenantDataLifecycle(
             .ToDictionary(group => group.Key, group => group.Select(item => item.Protocol).ToList());
     }
 
-    private sealed record ExportedTenant(Guid Id, string Slug, string DisplayName, bool IsActive, DateTimeOffset CreatedAt, int? ProtocolRetentionDays);
+    private sealed record ExportedTenant(
+        Guid Id,
+        string Slug,
+        string DisplayName,
+        bool IsActive,
+        DateTimeOffset CreatedAt,
+        int? ProtocolRetentionDays);
+
+    private sealed record ExportedDefinition(
+        Guid Id,
+        string Kind,
+        bool Enabled,
+        int Version,
+        DateTimeOffset CreatedAt,
+        DateTimeOffset UpdatedAt,
+        AiDefinitionContent Content);
 
     private sealed record ExportedClient(
         Guid Id,

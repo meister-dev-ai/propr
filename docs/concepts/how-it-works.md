@@ -103,6 +103,13 @@ only for files this pull request changed. How much it can retrieve is bounded by
 the model you configured, so a thread resolves on the evidence that settles it without the pass reading
 the whole pull request.
 
+ProPR evaluates a finding again when you reply in its thread, also without a new push. The evaluation
+receives the diff and the current content of the file that the thread is on, and it can request the other
+changed files in the same way. If you object that the caller already checks for null, ProPR looks for this
+check in the code. It closes the thread when the code or your explanation settles the finding. Otherwise
+ProPR answers in the thread and leaves it open. A file that does not fit the context window of the model
+is left out.
+
 An on-demand review is not held back by that setting. It reviews the revision the pull request is on
 when you ask, which is how you get a fresh review of a branch that has moved.
 

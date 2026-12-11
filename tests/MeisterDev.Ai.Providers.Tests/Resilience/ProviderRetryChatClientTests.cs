@@ -39,6 +39,44 @@ public sealed class ProviderRetryChatClientTests
         Assert.Equal(2, inner.Calls);
     }
 
+    // The refused attempt has ended and the next one has not started, so the cancellation interrupts no call.
+    [Fact]
+    public async Task CancellationDuringTheWaitForTheNextAttemptStatesThatNoCallWasSent()
+    {
+        var inner = new ScriptedChatClient([Throttled(), null]);
+        using var cancellation = new CancellationTokenSource();
+
+        var call = Client(inner, Immediate with { BaseDelay = TimeSpan.FromSeconds(20) })
+            .GetResponseAsync([new ChatMessage(ChatRole.User, "hello")], cancellationToken: cancellation.Token);
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAsync<ProviderCallNotSentException>(() => call.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(1, inner.Calls);
+    }
+
+    // A broken connection leaves open whether the provider received and charged the attempt. The wait for the next attempt and
+    // the wait of that attempt for the throttle both end as a plain cancellation.
+    [Theory]
+    [InlineData(false, 20)]
+    [InlineData(true, 20)]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    public async Task CancellationAfterAnAttemptWithoutAnAnswerDoesNotStateThatNoCallWasSent(bool streamed, int delaySeconds)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var inner = new ScriptedChatClient([Transient(), new ProviderCallNotSentException(new OperationCanceledException(cancellation.Token))]);
+        var client = Client(inner, Immediate with { BaseDelay = TimeSpan.FromSeconds(delaySeconds) });
+        ChatMessage[] messages = [new(ChatRole.User, "hello")];
+
+        var call = streamed
+            ? client.GetStreamingResponseAsync(messages, cancellationToken: cancellation.Token).ToChatResponseAsync()
+            : client.GetResponseAsync(messages, cancellationToken: cancellation.Token);
+        await cancellation.CancelAsync();
+
+        var failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsNotType<ProviderCallNotSentException>(failure);
+    }
+
     [Fact]
     public async Task APermanentFailureIsNotRepeated()
     {

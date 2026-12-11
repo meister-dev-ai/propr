@@ -15,7 +15,10 @@ namespace MeisterDev.ProPR.Domain.ValueObjects;
 /// <param name="CachedInputTokens">Portion of <see cref="InputTokens"/> served from the provider prompt cache.</param>
 /// <param name="CacheWriteTokens">Tokens written to the provider prompt cache (cache-creation); zero for providers without a separate cache-write charge.</param>
 /// <param name="ReasoningTokens">Portion of <see cref="OutputTokens"/> spent on model reasoning.</param>
-/// <param name="IsEstimated">True when the response carried no usage payload, so the counts are placeholder zeros rather than measured values.</param>
+/// <param name="IsEstimated">
+///     True when the counts are not measured: the response carried no usage payload, so the counts are placeholder zeros, or
+///     the caller estimated the counts from the text of a call that ended before the provider reported its usage.
+/// </param>
 public sealed record AiTokenUsage(
     long InputTokens,
     long OutputTokens,

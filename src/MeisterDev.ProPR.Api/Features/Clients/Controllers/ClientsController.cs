@@ -70,7 +70,9 @@ public sealed class ClientsController(
             client.MinimumRiskSeverityToPost,
             client.WithheldFindingTypesOrEmpty,
             client.FindingTypeDestinationsOrDefault,
-            client.MaximumFindingsToPost);
+            client.MaximumFindingsToPost,
+            client.GroupFileReviews,
+            client.GroupFileReviewMaxInputTokens);
     }
 
     private IActionResult? ValidateRequest(ValidationResult result)
@@ -388,7 +390,7 @@ public sealed class ClientsController(
     }
 
     /// <summary>
-    ///     Updates one or more fields of a client (display name, active status, review settings, custom system message).
+    ///     Updates a client's settings, including the grouped file review toggle and input token limit.
     ///     Requires a global admin JWT or <c>X-User-Pat</c>.
     /// </summary>
     /// <param name="clientId">Client identifier.</param>
@@ -472,7 +474,9 @@ public sealed class ClientsController(
             request.WithheldFindingTypes,
             request.FindingTypeDestinations,
             request.MaximumFindingsToPost,
-            request.ShouldUpdateMaximumFindingsToPost);
+            request.ShouldUpdateMaximumFindingsToPost,
+            request.GroupFileReviews,
+            request.GroupFileReviewMaxInputTokens);
         return client is null ? this.NotFound() : this.Ok(ToClientResponse(client));
     }
 }
@@ -497,6 +501,8 @@ public sealed record ClientDeletionWaitResponse(
 ///     the destination <c>reviewOnly</c>, for API consumers that read the setting in that form.
 ///     <see cref="MaximumFindingsToPost" /> is the largest number of findings posted as comments on one pull request, or
 ///     null when the client has no limit.
+///     <see cref="GroupFileReviews" /> enables experimental grouping for file-based reviews.
+///     <see cref="GroupFileReviewMaxInputTokens" /> limits the input tokens for a group and defaults to 80,000.
 /// </remarks>
 public sealed record ClientResponse(
     Guid Id,
@@ -528,7 +534,9 @@ public sealed record ClientResponse(
     FindingRiskSeverity MinimumRiskSeverityToPost = FindingRiskSeverity.Low,
     IReadOnlyList<string>? WithheldFindingTypes = null,
     IReadOnlyDictionary<string, FindingPostDestination>? FindingTypeDestinations = null,
-    int? MaximumFindingsToPost = null);
+    int? MaximumFindingsToPost = null,
+    bool GroupFileReviews = false,
+    int GroupFileReviewMaxInputTokens = FileReviewGroupingSettings.DefaultMaxInputTokens);
 
 /// <summary>One entry in a client's ordered review-pass list: an additional multi-pass union pass bound to a model.</summary>
 /// <param name="Ordinal">Zero-based position of this pass after the implicit tier baseline pass.</param>
@@ -608,6 +616,8 @@ public sealed record CreateClientRequest(string DisplayName, [property: JsonRequ
 ///     <see cref="OutputLanguage" /> is an IETF BCP 47 language tag; a blank value resets it to the default.
 ///     <see cref="EnableEvidenceBackedVerification" /> and <see cref="EnableLanguageRobustScreening" /> are removed settings:
 ///     a request that sets either of them is refused with 400 Bad Request, which states why the setting was removed.
+///     <see cref="GroupFileReviews" /> enables experimental grouping for file-based reviews.
+///     <see cref="GroupFileReviewMaxInputTokens" /> accepts whole numbers from 1,000 to 100,000.
 /// </summary>
 public sealed record PatchClientRequest(
     bool? IsActive = null,
@@ -632,7 +642,9 @@ public sealed record PatchClientRequest(
     FindingBadgeStyle? FindingBadgeStyle = null,
     FindingRiskSeverity? MinimumRiskSeverityToPost = null,
     IReadOnlyList<string>? WithheldFindingTypes = null,
-    IReadOnlyDictionary<string, FindingPostDestination>? FindingTypeDestinations = null)
+    IReadOnlyDictionary<string, FindingPostDestination>? FindingTypeDestinations = null,
+    bool? GroupFileReviews = null,
+    int? GroupFileReviewMaxInputTokens = null)
 {
     private readonly int? _maximumFindingsToPost;
 

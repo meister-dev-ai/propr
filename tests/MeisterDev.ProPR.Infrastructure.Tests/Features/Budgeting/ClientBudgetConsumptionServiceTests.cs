@@ -176,6 +176,25 @@ public sealed class ClientBudgetConsumptionServiceTests
         Assert.Null(result.ProjectedPeriodSpendUsd);
     }
 
+    // A priced sample with an approximate cost, such as the estimate of a stopped chat answer, counts in the spend and
+    // marks the spend of the period and of its month as approximate.
+    [Fact]
+    public async Task AnApproximatePricedSampleCountsInTheSpendAndMarksItApproximate()
+    {
+        this.GivenCaps(BudgetCaps.None);
+        this.GivenSamples(
+            Sample(new DateOnly(2026, 7, 5), 12m),
+            Sample(new DateOnly(2026, 7, 6), 0.5m, "gpt-chat", approximate: true));
+
+        var service = this.CreateService(new DateTimeOffset(2026, 7, 6, 0, 0, 0, TimeSpan.Zero));
+        var result = await service.GetConsumptionAsync(ClientId);
+        var history = await service.GetHistoryAsync(ClientId, monthsBack: 1);
+
+        Assert.Equal((12.5m, true), (result.SpentToDateUsd, result.SpendIsApproximate));
+        var month = Assert.Single(history.Months);
+        Assert.Equal((12.5m, true), (month.SpentUsd, month.SpendIsApproximate));
+    }
+
     [Fact]
     public async Task GetHistoryAsync_ReturnsOneEntryPerMonth_ZeroFillingMonthsWithoutSpend()
     {
@@ -303,7 +322,8 @@ public sealed class ClientBudgetConsumptionServiceTests
         PerformedAt = new DateTime(2026, 7, 15, 9, 14, 0, DateTimeKind.Utc),
     };
 
-    private static ClientTokenUsageSample Sample(DateOnly date, decimal? costUsd, string modelId = "gpt-4o") =>
+    // The repository marks every sample without a cost as approximate, so the helper does the same.
+    private static ClientTokenUsageSample Sample(DateOnly date, decimal? costUsd, string modelId = "gpt-4o", bool approximate = false) =>
         new()
         {
             Id = Guid.NewGuid(),
@@ -313,6 +333,7 @@ public sealed class ClientBudgetConsumptionServiceTests
             InputTokens = 100,
             OutputTokens = 50,
             EstimatedCostUsd = costUsd,
+            CostIsApproximate = approximate || costUsd is null,
         };
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider

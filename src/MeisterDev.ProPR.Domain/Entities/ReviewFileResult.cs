@@ -265,14 +265,23 @@ public class ReviewFileResult
     }
 
     /// <summary>
-    ///     Resets a non-terminal result (interrupted mid-flight or previously failed) so it can be
-    ///     re-attempted.  Safe to call on any row that has <see cref="IsComplete" /> equal to
-    ///     <see langword="false" />, which covers both killed-in-progress and failed rows.
+    ///     Resets a file checkpoint selected for fresh work after an interruption, a failure, or a pass change.
+    ///     Generation evidence from incomplete work can still be reused by its retry.
     /// </summary>
     public void ResetForRetry()
     {
+        if (this.IsComplete)
+        {
+            this.ModelEvidence = null;
+        }
+
         this.IsComplete = false;
         this.IsFailed = false;
+        this.IsExcluded = false;
+        this.IsCarriedForward = false;
+        this.ResumedFromJobId = null;
+        this.ResumedFromFileResultId = null;
+        this.ExclusionReason = null;
         this.ErrorMessage = null;
         this.PerFileSummary = null;
         this.Comments = null;

@@ -111,6 +111,14 @@ internal sealed class ClientEntityTypeConfiguration : IEntityTypeConfiguration<C
             .HasColumnName("enable_multi_pass_union")
             .HasDefaultValue(false);
 
+        builder.Property(c => c.GroupFileReviews)
+            .HasColumnName("group_file_reviews")
+            .HasDefaultValue(false);
+
+        builder.Property(c => c.GroupFileReviewMaxInputTokens)
+            .HasColumnName("group_file_review_max_input_tokens")
+            .HasDefaultValue(FileReviewGroupingSettings.DefaultMaxInputTokens);
+
         builder.Property(c => c.CodeInsightsCollectionEnabled)
             .HasColumnName("code_insights_collection_enabled")
             .HasDefaultValue(false);

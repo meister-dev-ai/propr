@@ -54,46 +54,27 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
         }
 
         var protocols = new List<ReviewJobProtocolDto>(job.Protocols.Count + job.FileReviewResults.Count);
-        protocols.AddRange(job.Protocols.Select(protocol => CreateProtocolDto(job, protocol, includeEvents: includeEvents)));
+        var filesByPath = job.FileReviewResults.ToDictionary(file => file.FilePath, StringComparer.Ordinal);
+        protocols.AddRange(job.Protocols.Select(protocol => CreateProtocolDto(job, protocol, includeEvents: includeEvents, filesByPath: filesByPath)));
 
-        foreach (var resumedFileResult in job.FileReviewResults.Where(result =>
-                     result.IsComplete
-                     && !result.IsFailed
-                     && !result.IsExcluded
-                     && !result.IsCarriedForward
-                     && result.ResumedFromJobId.HasValue
-                     && result.ResumedFromFileResultId.HasValue))
+        foreach (var sourceJobGroup in InheritedReviewProtocol.ResumedFiles(job).GroupBy(result => result.ResumedFromJobId!.Value))
         {
-            var sourceJobId = resumedFileResult.ResumedFromJobId!.Value;
-            var sourceFileResultId = resumedFileResult.ResumedFromFileResultId!.Value;
-            var sourceJob = jobs.GetById(sourceJobId);
+            var sourceJob = jobs.GetById(sourceJobGroup.Key);
             if (sourceJob is null)
             {
                 continue;
             }
 
-            var sourceProtocol = sourceJob.Protocols
-                .Where(protocol => protocol.FileResultId == sourceFileResultId)
-                .OrderByDescending(protocol => protocol.CompletedAt ?? DateTimeOffset.MinValue)
-                .ThenByDescending(protocol => protocol.StartedAt)
-                .FirstOrDefault(protocol => string.Equals(protocol.Outcome, "Completed", StringComparison.OrdinalIgnoreCase));
-
-            if (sourceProtocol is null)
+            var resumed = sourceJobGroup.ToArray();
+            var resumedBySourceFileId = resumed.ToDictionary(result => result.ResumedFromFileResultId!.Value);
+            var protocolsById = sourceJob.Protocols.ToDictionary(protocol => protocol.Id);
+            var selected = InheritedReviewProtocol.SelectSourcePasses(sourceJob, resumed);
+            foreach (var sourceFiles in selected.GroupBy(pair => pair.Value, pair => pair.Key))
             {
-                continue;
+                protocols.Add(
+                    CreateInheritedProtocolDto(
+                        job, protocolsById[sourceFiles.Key], resumedBySourceFileId[sourceFiles.First()], sourceFiles.ToHashSet(), includeEvents, filesByPath));
             }
-
-            protocols.Add(
-                CreateProtocolDto(
-                    job,
-                    sourceProtocol,
-                    resumedFileResult,
-                    includeEvents,
-                    new ProtocolInheritanceDto(
-                        sourceJobId,
-                        sourceFileResultId,
-                        sourceProtocol.Id,
-                        sourceProtocol.CompletedAt)));
         }
 
         return Task.FromResult<GetReviewJobProtocolResult?>(new GetReviewJobProtocolResult(job.ClientId, protocols.AsReadOnly()));
@@ -113,32 +94,21 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
             return Task.FromResult<ReviewJobProtocolDto?>(CreateProtocolDto(job, protocol, includeEvents: true));
         }
 
-        foreach (var resumedFileResult in job.FileReviewResults.Where(result =>
-                     result.IsComplete
-                     && !result.IsFailed
-                     && !result.IsExcluded
-                     && !result.IsCarriedForward
-                     && result.ResumedFromJobId.HasValue
-                     && result.ResumedFromFileResultId.HasValue))
+        var sourceJobIds = InheritedReviewProtocol.ResumedFiles(job).Select(result => result.ResumedFromJobId!.Value).Distinct();
+        foreach (var sourceJobId in sourceJobIds)
         {
-            var sourceJob = jobs.GetById(resumedFileResult.ResumedFromJobId!.Value);
-            var sourceProtocol = sourceJob?.Protocols.FirstOrDefault(candidate => candidate.Id == protocolId);
-            if (sourceProtocol is null)
+            var sourceJob = jobs.GetById(sourceJobId);
+            if (sourceJob is null)
             {
                 continue;
             }
 
-            return Task.FromResult<ReviewJobProtocolDto?>(
-                CreateProtocolDto(
-                    job,
-                    sourceProtocol,
-                    resumedFileResult,
-                    true,
-                    new ProtocolInheritanceDto(
-                        sourceJob!.Id,
-                        resumedFileResult.ResumedFromFileResultId,
-                        sourceProtocol.Id,
-                        sourceProtocol.CompletedAt)));
+            var sourceProtocol = sourceJob.Protocols.FirstOrDefault(candidate => candidate.Id == protocolId);
+            if (sourceProtocol is not null && InheritedReviewProtocol.FindResumedFiles(job, sourceJob, protocolId) is [var first, ..] matched)
+            {
+                var sourceFileIds = matched.Select(result => result.ResumedFromFileResultId!.Value).ToHashSet();
+                return Task.FromResult<ReviewJobProtocolDto?>(CreateInheritedProtocolDto(job, sourceProtocol, first, sourceFileIds, true));
+            }
         }
 
         return Task.FromResult<ReviewJobProtocolDto?>(null);
@@ -149,8 +119,12 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
         ReviewJobProtocol protocol,
         ReviewFileResult? fileResultOverride = null,
         bool includeEvents = true,
-        ProtocolInheritanceDto? inheritance = null)
+        ProtocolInheritanceDto? inheritance = null,
+        IReadOnlyDictionary<string, ReviewFileResult>? filesByPath = null,
+        IReadOnlySet<Guid>? inheritedSourceFileIds = null)
     {
+        var group = ReviewGroupProtocolProjection.Create(projectionJob, protocol, filesByPath, inheritedSourceFileIds);
+        var inheritedGroup = inheritance is not null && group is not null;
         return new ReviewJobProtocolDto(
             protocol.Id,
             projectionJob.Id,
@@ -160,15 +134,16 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
             protocol.StartedAt,
             protocol.CompletedAt,
             protocol.Outcome,
-            protocol.TotalInputTokens,
-            protocol.TotalOutputTokens,
+            inheritedGroup ? null : protocol.TotalInputTokens,
+            inheritedGroup ? null : protocol.TotalOutputTokens,
             protocol.IterationCount,
             protocol.ToolCallCount,
             protocol.FinalConfidence,
             protocol.AiConnectionCategory,
             protocol.ModelId,
-            ResolveFinalSummary(projectionJob, protocol, fileResultOverride),
-            ResolveFinalComments(projectionJob, protocol, fileResultOverride),
+            group?.Summary ?? ResolveFinalSummary(projectionJob, protocol, fileResultOverride),
+            group?.Comments?.Select(comment => ToProtocolReviewCommentDto(comment, protocol.PassKind)).ToArray()
+            ?? ResolveFinalComments(projectionJob, protocol, fileResultOverride),
             CreateEventDtos(protocol, includeEvents, inheritance is not null))
         {
             Provider = projectionJob.Provider,
@@ -177,12 +152,13 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
             RepositoryId = projectionJob.RepositoryId,
             PullRequestId = projectionJob.PullRequestId,
             FileOutcome = ResolveFileOutcome(projectionJob, protocol, fileResultOverride),
+            ReviewGroup = group?.Group,
             FollowUp = ResolveFollowUp(protocol),
             RepeatedJudgment = ResolveRepeatedJudgment(protocol),
             Workspace = ResolveWorkspace(protocol),
-            TotalCachedInputTokens = protocol.TotalCachedInputTokens,
-            TotalCacheWriteTokens = protocol.TotalCacheWriteTokens,
-            TotalReasoningTokens = protocol.TotalReasoningTokens,
+            TotalCachedInputTokens = inheritedGroup ? null : protocol.TotalCachedInputTokens,
+            TotalCacheWriteTokens = inheritedGroup ? null : protocol.TotalCacheWriteTokens,
+            TotalReasoningTokens = inheritedGroup ? null : protocol.TotalReasoningTokens,
             CacheObservability = protocol.CacheObservability,
             IsInherited = inheritance is not null,
             Inheritance = inheritance,
@@ -190,6 +166,18 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
             Reason = protocol.Reason,
         };
     }
+
+    private static ReviewJobProtocolDto CreateInheritedProtocolDto(
+        ReviewJob job, ReviewJobProtocol source, ReviewFileResult result, IReadOnlySet<Guid> sourceFileIds, bool includeEvents,
+        IReadOnlyDictionary<string, ReviewFileResult>? filesByPath = null) =>
+        CreateProtocolDto(
+            job,
+            source,
+            source.FileResultId.HasValue ? result : null,
+            includeEvents,
+            InheritedReviewProtocol.CreateMetadata(source, result),
+            filesByPath,
+            sourceFileIds);
 
     private static ProtocolWorkspaceDto? ResolveWorkspace(ReviewJobProtocol protocol)
     {
@@ -392,7 +380,7 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
             return (fileResultOverride
                     ?? job.FileReviewResults.FirstOrDefault(result => result.Id == protocol.FileResultId.Value))?
                 .Comments?
-                .Select(ToProtocolReviewCommentDto)
+                .Select(comment => ToProtocolReviewCommentDto(comment))
                 .ToList()
                 .AsReadOnly();
         }
@@ -400,7 +388,7 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
         if (string.Equals(protocol.Label, "synthesis", StringComparison.OrdinalIgnoreCase))
         {
             return job.Result?.Comments
-                .Select(ToProtocolReviewCommentDto)
+                .Select(comment => ToProtocolReviewCommentDto(comment))
                 .ToList()
                 .AsReadOnly();
         }
@@ -408,10 +396,11 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
         return null;
     }
 
-    private static ProtocolReviewCommentDto ToProtocolReviewCommentDto(ReviewComment comment)
+    private static ProtocolReviewCommentDto ToProtocolReviewCommentDto(ReviewComment comment, string? fallbackOriginPassKind = null)
     {
         return new ProtocolReviewCommentDto(
-            comment.FilePath, comment.LineNumber, comment.Severity, comment.Message, comment.OriginPassKind, comment.ScopeRelation, comment.OriginPassIndex,
+            comment.FilePath, comment.LineNumber, comment.Severity, comment.Message, comment.OriginPassKind ?? fallbackOriginPassKind, comment.ScopeRelation,
+            comment.OriginPassIndex,
             comment.OriginPassLens, comment.OriginModelId, comment.OriginLogicalModelName, comment.OriginSymbolName,
             comment.OriginSymbolKind, comment.RiskAssessment);
     }

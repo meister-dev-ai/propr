@@ -2,11 +2,14 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Text.Json;
+using MeisterDev.ProPR.Application.Features.Chat;
+using MeisterDev.ProPR.Application.Features.Chat.Definitions;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.TenantData;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain;
 using MeisterDev.ProPR.Infrastructure.Data;
+using MeisterDev.ProPR.Infrastructure.Features.Chat;
 using MeisterDev.ProPR.Infrastructure.Features.TenantData;
 using MeisterDev.ProPR.Infrastructure.Tests.Fixtures;
 using MeisterDev.ProPR.ProCursor.Persistence;
@@ -345,6 +348,49 @@ public sealed class TenantDataLifecycleTests(PostgresContainerFixture fixture) :
     }
 
     [Fact]
+    public async Task TheExportContainsTheNewestVersionOfTheInstructionsSkillsAndAgents()
+    {
+        var (tenant, client) = await TenantAsync("definitions");
+        var store = new AiDefinitionStore(_context);
+        var ofTenant = (await store.FindTenantAsync(tenant))!;
+        var ofClient = (await store.FindClientAsync(client))!;
+        var skill = new AiDefinitionContent("Migration", "Assesses a migration", "Old text", [], null, [new AiDefinitionFile("a.md", "File text")]);
+        var (_, id) = await store.CreateAsync(new AiDefinitionWrite(ofTenant, AiDefinitionKind.Skill, true, skill, 1, null));
+        await store.ReplaceAsync(id!.Value, 1, new AiDefinitionWrite(ofTenant, AiDefinitionKind.Skill, true, skill with { Text = "New text" }, 1, null));
+        await store.CreateAsync(
+            new AiDefinitionWrite(
+                ofClient, AiDefinitionKind.Agent, false,
+                new AiDefinitionContent(
+                    "Reader", string.Empty, "Read.", [], new AiAgentSettings([ChatToolGroup.Repositories], AiAgentSkillMode.All, [], null, null), []),
+                1, null));
+        var repository = new ChatRepository("acme", "acme", "17", "acme/shop");
+        await store.CreateAsync(
+            new AiDefinitionWrite(
+                ofTenant, AiDefinitionKind.Instruction, true, new AiDefinitionContent("Tone", string.Empty, "Answer briefly.", [repository], null, []), 1,
+                null));
+        await store.SetAvailabilityAsync(ofClient, (await store.FindAsync(ofClient, id.Value))!.Definition, false, null);
+        using var output = new MemoryStream();
+
+        Assert.True(await Lifecycle().WriteExportAsync(tenant, output, new(IncludeProtocols: false)));
+
+        using var document = JsonDocument.Parse(output.ToArray());
+        var ofTheTenant = document.RootElement.GetProperty("tenant").GetProperty("aiDefinitions").EnumerateArray().ToList();
+        Assert.Equal(["instruction", "skill"], ofTheTenant.Select(definition => definition.GetProperty("kind").GetString()));
+        var instruction = ofTheTenant[0].GetProperty("content");
+        Assert.Equal("Answer briefly.", instruction.GetProperty("text").GetString());
+        Assert.Equal("acme/shop", instruction.GetProperty("repositories")[0].GetProperty("displayPath").GetString());
+        var exportedSkill = ofTheTenant[1];
+        Assert.Equal(("skill", 2), (exportedSkill.GetProperty("kind").GetString(), exportedSkill.GetProperty("version").GetInt32()));
+        var content = exportedSkill.GetProperty("content");
+        Assert.Equal(("New text", "File text"), (content.GetProperty("text").GetString(), content.GetProperty("files")[0].GetProperty("text").GetString()));
+        var exportedClient = Assert.Single(document.RootElement.GetProperty("clients").EnumerateArray());
+        var agent = Assert.Single(exportedClient.GetProperty("aiDefinitions").EnumerateArray());
+        Assert.Equal(id.Value, Assert.Single(exportedClient.GetProperty("switchedOffAiDefinitionIds").EnumerateArray()).GetGuid());
+        Assert.False(agent.GetProperty("enabled").GetBoolean());
+        Assert.Equal("Repositories", agent.GetProperty("content").GetProperty("agent").GetProperty("toolGroups")[0].GetString());
+    }
+
+    [Fact]
     public async Task ProtocolEventsOlderThanTheRetentionAreDeletedAndTheJobKeepsItsResult()
     {
         var (tenant, client) = await TenantAsync("retained");
@@ -395,10 +441,16 @@ public sealed class TenantDataLifecycleTests(PostgresContainerFixture fixture) :
         await _seeder.InsertAsync(
             "review_jobs", new Dictionary<string, object>
                 { ["client_id"] = otherClient, ["pr_author_external_user_id"] = "4711" });
+        var copy = await _seeder.InsertAsync("pull_request_view_copies", new Dictionary<string, object> { ["client_id"] = client });
+        await _seeder.InsertAsync("pull_request_view_copy_parts", new Dictionary<string, object> { ["copy_id"] = copy!, ["kind"] = "threads" });
+        await _seeder.InsertAsync("pull_request_view_copies", new Dictionary<string, object> { ["client_id"] = otherClient });
 
         var result = await Lifecycle().EraseAuthorAsync(tenant, new("4711", "dev"), null, "DPA-2026-17");
 
-        Assert.Equal(new IdentityErasureResult(1, 1, 1, 1), result);
+        // The temporary copies of the PR view can quote the author, so every copy of the tenant goes, with its parts.
+        Assert.Equal(new IdentityErasureResult(1, 1, 1, 1, 1), result);
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM pull_request_view_copy_parts WHERE copy_id = @a", (Guid)copy!, (Guid)copy!));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM pull_request_view_copies WHERE client_id = @a", otherClient, otherClient));
         Assert.Equal(
             0,
             await CountAsync(
@@ -537,7 +589,11 @@ public sealed class TenantDataLifecycleTests(PostgresContainerFixture fixture) :
     /// <summary>
     ///     The values of a row of <paramref name="table" /> that belongs to the tenant and the client. A link of a tenant
     ///     identity provider names its provider together with its tenant, as a check constraint requires, so it gets a
-    ///     provider of the same tenant. The seeder leaves the optional provider column empty on its own.
+    ///     provider of the same tenant. The seeder leaves the optional provider column empty on its own. The chat settings,
+    ///     the chat conversations and the chat turns store their modes, uses, kinds and statuses as text that check
+    ///     constraints restrict, so their rows get valid values. A scope entry gets an SCM scope of the same client, and a
+    ///     turn gets a conversation of the same client. A definition gets a valid kind, and a switch of a client a definition of
+    ///     the same tenant.
     /// </summary>
     private async Task<Dictionary<string, object>> RowAsync(
         IReadOnlyList<(string Table, string Column)> owned, string table,
@@ -550,6 +606,41 @@ public sealed class TenantDataLifecycleTests(PostgresContainerFixture fixture) :
                                          "tenant_sso_providers",
                                          new Dictionary<string, object> { ["tenant_id"] = tenant })
                                      ?? throw new InvalidOperationException("tenant_sso_providers has no id column.");
+        }
+
+        switch (table)
+        {
+            case "client_ai_model_uses":
+                row["use"] = "chat";
+                break;
+            case "client_chat_settings":
+                row["scm_scope_mode"] = "all";
+                row["procursor_source_mode"] = "all";
+                break;
+            case "client_chat_scope_entries":
+                row["kind"] = "scm_scope";
+                row["scm_scope_id"] = await _seeder.InsertAsync("client_scm_scopes", Ids(owned, "client_scm_scopes", tenant, client))
+                                      ?? throw new InvalidOperationException("client_scm_scopes has no id column.");
+                break;
+            case "ai_definitions":
+                row["kind"] = "skill";
+                break;
+            case "client_ai_definition_exclusions":
+                row["definition_id"] = await _seeder.InsertAsync(
+                                           "ai_definitions",
+                                           new Dictionary<string, object> { ["tenant_id"] = tenant, ["kind"] = "agent" })
+                                       ?? throw new InvalidOperationException("ai_definitions has no id column.");
+                break;
+            case "chat_conversations":
+                row["kind"] = "general";
+                break;
+            case "chat_turns":
+                row["status"] = "queued";
+                var conversation = Ids(owned, "chat_conversations", tenant, client);
+                conversation["kind"] = "general";
+                row["conversation_id"] = await _seeder.InsertAsync("chat_conversations", conversation)
+                                         ?? throw new InvalidOperationException("chat_conversations has no id column.");
+                break;
         }
 
         return row;

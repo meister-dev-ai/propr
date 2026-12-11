@@ -31,7 +31,8 @@ requests come in or on demand from CI.
   stored, and the management UI shows them. Verification-withheld findings remain internal evidence;
   enabled Code Insights collection records their nonpublication without assigning outcome credit.
 - **Tuned for cost and relevance.** Token-aware reviews, per-file passes and relevance filtering limit
-  what a review sends to the model and what it posts back.
+  what a review sends to the model and what it posts back. Clients can opt into
+  [grouped file reviews](docs/concepts/reviews.md#what-happens-during-a-review) for changed files that call each other.
 
 ## Get started
 
@@ -72,8 +73,8 @@ discussion consumers to complete. See [discussion synchronization](docs/operate/
 
 ## Documentation
 
-Open a pull request from **Reviews** to inspect its review history, discussion, and retained diffs. The
-**Browser** tab fills the content area with independently scrolling file and diff panes, file search, and
+Open a pull request from **Reviews** to inspect its review history, discussion, and changes. The
+**Changes** tab fills the content area with independently scrolling file and diff panes, file search, and
 finding filters. See [the PR review screen](docs/concepts/reviews.md#pr-review-screen).
 PR statistics use summary database reads. Full review results and protocol event bodies load through their detail views.
 

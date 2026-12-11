@@ -118,6 +118,10 @@ export function createAdminClient(opts?: CreateAdminClientOptions) {
     onSessionExpired?.()
   }
 
+  // The first send consumes the body of a request, so a request with a body keeps an unread copy for the retry
+  // after a 401. The copy is dropped when the response arrives.
+  const retryCopies = new WeakMap<Request, Request>()
+
   // Request middleware: inject Authorization header (Admin JWT) if present
   // Note: `opts.overrideKey` is accepted for backward compatibility but ignored —
   // the runtime no longer supports the legacy `X-Admin-Key` header.
@@ -138,18 +142,26 @@ export function createAdminClient(opts?: CreateAdminClientOptions) {
       if (token) {
         request.headers.set('Authorization', `Bearer ${token}`)
       }
+      if (request.body !== null) {
+        retryCopies.set(request, request.clone())
+      }
       return request
     },
     async onResponse({ request, response, options }) {
+      const unsent = retryCopies.get(request)
+      retryCopies.delete(request)
       if (response.status === 401) {
         // Try one silent cookie refresh before giving up.
         const newToken = await refreshAccessToken(baseUrl)
         if (newToken) {
           setAccessToken(newToken)
           await loadClientRoles()
-          const retryRequest = new Request(request)
+          const retryRequest = new Request(unsent ?? request)
           retryRequest.headers.set('Authorization', `Bearer ${newToken}`)
-          return options.fetch(retryRequest)
+          // A browser refuses a fetch that is called as a method of another object, so the function is called
+          // on its own.
+          const send = options.fetch
+          return send(retryRequest)
         }
         endSession()
         throw new UnauthorizedError()

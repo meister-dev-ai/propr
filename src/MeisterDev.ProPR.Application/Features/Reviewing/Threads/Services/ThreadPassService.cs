@@ -135,8 +135,11 @@ public sealed partial class ThreadPassService(
             // Where neither names it, the stop is recorded with no cap detail and nothing is misreported.
             await this.HandleBudgetCutAsync(job, ex.ResolveBreach(budgetScope?.TrippedBreach), ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            // Also takes an OperationCanceledException that an HTTP timeout raises while the host keeps running, so
+            // that the pass records the failed attempt with its reason and follows the normal retry delay. During a
+            // shutdown the cancellation leaves the pass in processing for the stalled-pass recovery.
             if (budgetScope?.TrippedBreach is { } breach)
             {
                 await this.HandleBudgetCutAsync(job, breach, ct);
@@ -281,9 +284,6 @@ public sealed partial class ThreadPassService(
 
         var canReply = ReviewThreadCapabilities.Advertises(capabilities, ReviewThreadCapabilities.Reply);
 
-        // Read before the pull request, because it determines what the pull request fetch has to request.
-        // Only a pass that evaluates code needs the changed-file names, and a pass with only replies to
-        // answer should not spend a provider call listing files nothing will read.
         var scan = await prScans.GetAsync(
             job.ClientId,
             job.OrganizationUrl,
@@ -296,12 +296,12 @@ public sealed partial class ThreadPassService(
             job.RevisionKey,
             StringComparison.Ordinal);
 
-        // Threads, pull-request metadata, and on a moved revision the names of the files that changed.
+        // Threads, pull-request metadata, and the names of the files that changed.
         // Downloading the content of every changed file to determine whether a thread needs answering is
-        // what made this pass a per-push, per-pull-request bulk read; the diffs a code-change evaluation
+        // what made this pass a per-push, per-pull-request bulk read; the diffs an evaluation
         // needs are retrieved per thread. The manifest holds names only, and it is what allows an evaluation
         // to distinguish a fix that was never made from one in a file it was not supplied with.
-        var pullRequest = await this.FetchThreadContextAsync(job, revisionMoved, ct);
+        var pullRequest = await this.FetchThreadContextAsync(job, ct);
 
         // A pass queued before the pull request closed must not go on answering it. This is also what keeps a
         // pass rehydrated after a restart from speaking for a pull request that ended while the process was down.
@@ -531,8 +531,8 @@ public sealed partial class ThreadPassService(
 
         // One evaluation per thread, whichever of the two conditions woke it up. A moved revision brings the
         // code delta, an unanswered reply brings the conversation, and a thread carrying both is judged and
-        // answered in the same call: two calls would cost twice and could return contradictory verdicts. The
-        // delta is fetched only where there is a new one, so the conversation-only case costs what it always did.
+        // answered in the same call: two calls would cost twice and could return contradictory verdicts. Both
+        // evaluations receive the file of the thread, because a reply often makes a statement about the code.
         var resolution = revisionMoved
             ? await resolutionCore.EvaluateCodeChangeAsync(
                 thread,
@@ -545,14 +545,28 @@ public sealed partial class ThreadPassService(
                 evidence)
             : await resolutionCore.EvaluateConversationalReplyAsync(
                 thread,
+                await this.WithThreadFileAsync(job, pullRequest, thread, ct),
                 runtime.ChatClient,
                 runtime.ModelId,
                 ct,
-                outputLanguage);
+                outputLanguage,
+                evidence);
 
         // Closed as soon as the answer is in, because the tokens are spent whether or not publication then
         // succeeds. Closing the protocol is what moves them onto the pass's totals and the client's usage.
         await this.RecordEvaluationProtocolAsync(protocolId, resolution, ct);
+
+        if (resolution is { AnswerMissing: true, StoppedByBudget: true })
+        {
+            // Every further evaluation would meet the same cap, so the pass ends as a budget stop and not as a failed
+            // attempt that is retried. The scope of this pass names the cap.
+            throw new BudgetHardCapReachedException(null);
+        }
+
+        if (resolution.AnswerMissing)
+        {
+            throw new InvalidOperationException($"The evaluation of thread {threadId} ended without an answer for the developer who replied.");
+        }
 
         await this.ApplyResolvedThreadActionAsync(
             job,
@@ -590,7 +604,7 @@ public sealed partial class ThreadPassService(
     }
 
     /// <summary>
-    ///     Reads the conversation, requesting the changed-file names when a code change is to be evaluated.
+    ///     Reads the conversation together with the names of the changed files.
     /// </summary>
     /// <remarks>
     ///     The names are supplementary, and a pass that cannot obtain them still has threads to answer. Every
@@ -598,29 +612,23 @@ public sealed partial class ThreadPassService(
     ///     likely failure, so a manifest that fails to load falls back to the conversation-only read rather
     ///     than costing the pass every thread it would otherwise have handled.
     /// </remarks>
-    private async Task<PullRequest> FetchThreadContextAsync(
-        ThreadPassJob job,
-        bool includeChangedFileManifest,
-        CancellationToken ct)
+    private async Task<PullRequest> FetchThreadContextAsync(ThreadPassJob job, CancellationToken ct)
     {
-        if (includeChangedFileManifest)
+        try
         {
-            try
-            {
-                return await pullRequestFetcher.FetchThreadContextAsync(
-                    job.OrganizationUrl,
-                    job.ProjectId,
-                    job.RepositoryId,
-                    job.PullRequestId,
-                    job.IterationId,
-                    clientId: job.ClientId,
-                    cancellationToken: ct,
-                    includeChangedFileManifest: true);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                LogChangedFileManifestUnavailable(logger, job.Id, job.PullRequestId, ex);
-            }
+            return await pullRequestFetcher.FetchThreadContextAsync(
+                job.OrganizationUrl,
+                job.ProjectId,
+                job.RepositoryId,
+                job.PullRequestId,
+                job.IterationId,
+                clientId: job.ClientId,
+                cancellationToken: ct,
+                includeChangedFileManifest: true);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            LogChangedFileManifestUnavailable(logger, job.Id, job.PullRequestId, ex);
         }
 
         return await pullRequestFetcher.FetchThreadContextAsync(

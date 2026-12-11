@@ -2,6 +2,8 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
+using MeisterDev.ProPR.Application.Features.PersonalScmCredentials;
+using MeisterDev.ProPR.Infrastructure.Features.PersonalScmCredentials;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.TenantData;
 using System.Globalization;
@@ -158,6 +160,8 @@ public static class IdentityAndAccessModuleServiceCollectionExtensions
             services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
             services.AddScoped<IExtensionAuthorizationService, ExtensionAuthorizationService>();
             services.AddScoped<IUserPatRepository, UserPatRepository>();
+            services.AddScoped<IPersonalScmCredentialStore, PersonalScmCredentialStore>();
+            services.AddScoped<PersonalScmCredentialService>();
             services.AddScoped<ITenantMembershipService, TenantMembershipService>();
             services.AddScoped<ITenantMemberClientAccessService, TenantMemberClientAccessService>();
             services.AddScoped<ITenantSsoProviderService, TenantSsoProviderService>();

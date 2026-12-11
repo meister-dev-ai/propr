@@ -20,7 +20,7 @@ using Microsoft.Extensions.Logging;
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 
 /// <summary>
-///     Plans and dispatches per-file review work for a PR. This planner owns retry-aware file-result reuse,
+///     Plans and dispatches file-based review work for a PR. This planner owns retry-aware file-result reuse,
 ///     exclusion handling, deterministic file ordering, concurrency limiting, and aggregation of per-file review
 ///     failures so the orchestrator can reason in terms of successful dispatch vs. partial failure.
 /// </summary>
@@ -161,84 +161,121 @@ internal sealed class FileReviewDispatchPlanner(
             return new FileReviewDispatchResult(existingResults, exceptions, failedReviewFilePaths, BudgetSoftCapSummary.None, unchangedMoveFileCount);
         }
 
-        var semaphore = new SemaphoreSlim(await this.ResolveFileReviewConcurrencyAsync(ct));
+        using var semaphore = new SemaphoreSlim(await this.ResolveFileReviewConcurrencyAsync(ct));
         var fileIndexByPath = allChangedFiles
             .Select((f, i) => (f.Path, Index: i + 1))
             .ToDictionary(x => x.Path, x => x.Index);
         var totalChangedFileCount = allChangedFiles.Count;
-
-        async Task ReviewFileAsync(ChangedFile file)
+        var groups = executionContext.GroupFileReviews && filesToReview.Count > 1 && !DispatchStopped()
+            ? await fileReviewer.PlanGroupsAsync(pr, filesToReview, executionContext, ct, DispatchStopped)
+            : [];
+        if (groups.Count == 0)
         {
-            await semaphore.WaitAsync(ct);
-            try
-            {
-                // Per-increment soft cap: once this job's spend has reached it, stop starting new files. Files
-                // already in flight finish; queued files skip here so the review concludes with a synthesis over
-                // what was reviewed rather than being cut mid-call. Never applies to a job that has not spent yet.
-                // On a host whose spend is metered elsewhere, the signal carries the same verdict without the
-                // figures: the relay reports that the cap is reached, and this gate acts on it the same way.
-                var budgetScope = budgetScopeAccessor?.Current;
-                if ((budgetScope is not null && budgetScope.IsIncrementSoftCapReached())
-                    || budgetExhaustedSignal?.Invoke() == true)
-                {
-                    lock (budgetSoftCapSkippedFiles)
-                    {
-                        budgetSoftCapSkippedFiles.Add(file.Path);
-                    }
+            groups = filesToReview.Select(file => new FileReviewGroup([file], 0)).ToArray();
+        }
 
+        var dispatchOrder = filesToReview.Select((file, index) => (file.Path, index)).ToDictionary(item => item.Path, item => item.index);
+
+        bool BudgetReached() =>
+            budgetScopeAccessor?.Current?.IsIncrementSoftCapReached() == true || budgetExhaustedSignal?.Invoke() == true;
+
+        bool DispatchStopped() => BudgetReached() || executionContext.TimeLimit?.IsReached() == true;
+
+        async Task<bool> CanStartAsync(IReadOnlyList<ChangedFile> files)
+        {
+            // In-flight work finishes. The budget and the tenant deadline stop the next dispatch.
+            if (BudgetReached())
+            {
+                lock (budgetSoftCapSkippedFiles)
+                {
+                    budgetSoftCapSkippedFiles.AddRange(files.Select(file => file.Path));
+                }
+
+                foreach (var file in files)
+                {
                     logger.LogInformation(
                         "Skipped file {FilePath} in job {JobId}: per-increment budget soft cap reached",
-                        file.Path,
-                        job.Id);
+                        file.Path, job.Id);
                     await RecordSkippedOpportunityAsync(file);
-                    return;
                 }
 
-                // The maximum review duration of the tenant ends the scan the same way. Once the deadline has
-                // passed, queued files are not started and files in flight finish, so the review concludes with a
-                // synthesis over the files it reviewed.
-                var timeLimit = executionContext.TimeLimit;
-                if (timeLimit is not null && timeLimit.IsReached())
-                {
-                    timeLimit.RecordSkippedFile(file.Path);
-                    logger.LogInformation(
-                        "Skipped file {FilePath} in job {JobId}: the tenant's maximum review duration of {MaxReviewDurationSeconds} seconds was reached",
-                        file.Path,
-                        job.Id,
-                        timeLimit.MaxReviewDurationSeconds);
-                    await RecordSkippedOpportunityAsync(file);
-                    return;
-                }
+                return false;
+            }
 
-                var fileIndex = fileIndexByPath.GetValueOrDefault(file.Path, 1);
-                var existingResult = existingResults.GetValueOrDefault(file.Path);
+            var timeLimit = executionContext.TimeLimit;
+            if (timeLimit is null || !timeLimit.IsReached())
+            {
+                return true;
+            }
+
+            foreach (var file in files)
+            {
+                timeLimit.RecordSkippedFile(file.Path);
+                logger.LogInformation(
+                    "Skipped file {FilePath} in job {JobId}: the tenant's maximum review duration of {MaxReviewDurationSeconds} seconds was reached",
+                    file.Path, job.Id, timeLimit.MaxReviewDurationSeconds);
+                await RecordSkippedOpportunityAsync(file);
+            }
+
+            return false;
+        }
+
+        void RecordFailure(string path, Exception ex)
+        {
+            logger.LogWarning(ex, "Failed review for file {FilePath} in job {JobId}", path, job.Id);
+            lock (exceptions)
+            {
+                exceptions.Add(ex);
+                failedReviewFilePaths.Add(path);
+            }
+        }
+
+        async Task ReviewSingleAsync(ChangedFile file, ReviewFileResult? checkpoint)
+        {
+            try
+            {
                 await fileReviewer.ReviewAsync(
-                    job,
-                    pr,
-                    file,
-                    fileIndex,
-                    totalChangedFileCount,
-                    executionContext,
-                    existingResult,
-                    effectiveClient,
-                    ct);
+                    job, pr, file, fileIndexByPath[file.Path], totalChangedFileCount, executionContext, checkpoint, effectiveClient, ct);
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                throw;
+                RecordFailure(file.Path, ex);
             }
-            catch (Exception ex)
+        }
+
+        async Task<FileReviewer.GroupReviewAttempt?> RunUnitAsync(FileReviewGroup group, string? label, ReviewFileResult? fallbackCheckpoint)
+        {
+            try
             {
-                logger.LogWarning(ex, "Failed review for file {FilePath} in job {JobId}", file.Path, job.Id);
-                lock (exceptions)
+                if (!await CanStartAsync(group.Files))
                 {
-                    exceptions.Add(ex);
-                    failedReviewFilePaths.Add(file.Path);
+                    return null;
                 }
+
+                if (label is null)
+                {
+                    var file = group.Files[0];
+                    await ReviewSingleAsync(file, fallbackCheckpoint ?? existingResults.GetValueOrDefault(file.Path));
+                    return null;
+                }
+
+                var attempt = await fileReviewer.ReviewGroupAsync(
+                    job, pr, group, label, fileIndexByPath, existingResults, executionContext, effectiveClient, ct, DispatchStopped);
+                foreach (var failure in attempt.Failures)
+                {
+                    RecordFailure(failure.Path, failure.Error);
+                }
+
+                return attempt;
             }
-            finally
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                semaphore.Release();
+                foreach (var file in group.Files)
+                {
+                    RecordFailure(file.Path, ex);
+                }
+
+                return null;
             }
         }
 
@@ -265,25 +302,49 @@ internal sealed class FileReviewDispatchPlanner(
             }
         }
 
-        var tasks = new List<Task>(filesToReview.Count);
-        foreach (var file in filesToReview)
+        var tasks = new List<Task>(groups.Count);
+        var groupNumber = 0;
+        foreach (var group in groups.OrderBy(group => group.Files.Min(file => dispatchOrder[file.Path])))
         {
-            tasks.Add(ReviewFileAsync(file));
+            var label = group.Files.Count > 1 ? $"Group {++groupNumber}" : null;
+            tasks.Add(ReviewUnitAsync(group, label));
         }
 
-        try
+        await Task.WhenAll(tasks);
+        return new FileReviewDispatchResult(
+            existingResults,
+            exceptions,
+            failedReviewFilePaths,
+            BuildBudgetSoftCapSummary(budgetSoftCapSkippedFiles),
+            unchangedMoveFileCount);
+
+        async Task ReviewUnitAsync(FileReviewGroup group, string? label, ReviewFileResult? fallbackCheckpoint = null)
         {
-            await Task.WhenAll(tasks);
-            return new FileReviewDispatchResult(
-                existingResults,
-                exceptions,
-                failedReviewFilePaths,
-                BuildBudgetSoftCapSummary(budgetSoftCapSkippedFiles),
-                unchangedMoveFileCount);
-        }
-        finally
-        {
-            semaphore.Dispose();
+            FileReviewer.GroupReviewAttempt? attempt;
+            await semaphore.WaitAsync(ct);
+            try
+            {
+                attempt = await RunUnitAsync(group, label, fallbackCheckpoint);
+            }
+            finally
+            {
+                semaphore.Release();
+            }
+
+            if (attempt?.SplitGroups is { } split)
+            {
+                var subgroupNumber = 0;
+                await Task.WhenAll(
+                    split.Select(subgroup =>
+                        ReviewUnitAsync(subgroup, subgroup.Files.Count > 1 ? $"{label}.{++subgroupNumber}" : null)));
+            }
+
+            if (attempt?.FallbackCheckpoints is { } checkpoints)
+            {
+                await Task.WhenAll(
+                    group.Files.Select(file =>
+                        ReviewUnitAsync(new FileReviewGroup([file], 0), null, checkpoints.GetValueOrDefault(file.Path))));
+            }
         }
     }
 

@@ -4,6 +4,7 @@ GEMINI.md
 
 # Local data
 .ignore
+.e2e/
 
 # Build output
 bin/

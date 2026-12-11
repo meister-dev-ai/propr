@@ -47,11 +47,13 @@ public sealed partial class ProCursorQueryService(
                 "No eligible ProCursor sources are configured for this client.");
         }
 
+        var searchedSources = eligibleSources.Take(Math.Max(1, this._options.MaxSourcesPerQuery)).ToList();
+        var skippedSourceIds = eligibleSources.Skip(searchedSources.Count).Select(source => source.Id).ToList();
         var questionTokens = Tokenize(request.Question);
         var queryEmbedding = await this.TryGenerateQueryEmbeddingAsync(
             request.ClientId,
             request.Question,
-            ResolveAttributedQuerySource(eligibleSources, request),
+            ResolveAttributedQuerySource(searchedSources, request),
             ct);
         var maxResults = Math.Clamp(
             request.MaxResults ?? this._options.MaxQueryResults,
@@ -61,11 +63,12 @@ public sealed partial class ProCursorQueryService(
         var matches = new List<RankedKnowledgeMatch>();
         var anyReadySnapshot = false;
 
-        foreach (var source in eligibleSources)
+        foreach (var source in searchedSources)
         {
             var snapshot = await snapshotRepository.GetLatestReadyAsync(source.Id, null, ct);
             if (snapshot is null)
             {
+                skippedSourceIds.Add(source.Id);
                 continue;
             }
 
@@ -108,13 +111,15 @@ public sealed partial class ProCursorQueryService(
             }
         }
 
+        var skipped = skippedSourceIds.Count == 0 ? null : skippedSourceIds;
         if (!anyReadySnapshot)
         {
             LogKnowledgeUnavailableNoReadySnapshots(logger, request.ClientId);
             return new ProCursorKnowledgeAnswerDto(
                 "unavailable",
                 [],
-                "No ready ProCursor snapshots are available for the eligible sources.");
+                "No ready ProCursor snapshots are available for the eligible sources.",
+                skipped);
         }
 
         if (matches.Count == 0)
@@ -122,7 +127,8 @@ public sealed partial class ProCursorQueryService(
             return new ProCursorKnowledgeAnswerDto(
                 "noResult",
                 [],
-                "No indexed knowledge matched the requested question.");
+                "No indexed knowledge matched the requested question.",
+                skipped);
         }
 
         var orderedResults = matches
@@ -141,7 +147,7 @@ public sealed partial class ProCursorQueryService(
             ? "stale"
             : "complete";
 
-        return new ProCursorKnowledgeAnswerDto(status, orderedResults);
+        return new ProCursorKnowledgeAnswerDto(status, orderedResults, SkippedSourceIds: skipped);
     }
 
     /// <summary>
@@ -313,7 +319,6 @@ public sealed partial class ProCursorQueryService(
             .Where(source => requestedSourceIds is null || requestedSourceIds.Contains(source.Id))
             .OrderByDescending(source => RepositoryContextMatches(source, request.RepositoryContext))
             .ThenBy(source => source.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .Take(Math.Max(1, this._options.MaxSourcesPerQuery))
             .ToList()
             .AsReadOnly();
     }

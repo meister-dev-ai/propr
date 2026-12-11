@@ -25,6 +25,7 @@ public static class ProviderRuntimeCapabilityMapping
             capabilities.SupportsBackgroundResponses,
             capabilities.PrefersResponsesApi,
             capabilities.SupportsPromptCaching,
-            capabilities.SupportsPromptCacheRouting);
+            capabilities.SupportsPromptCacheRouting,
+            SupportsStreaming: capabilities.SupportsStreaming);
     }
 }

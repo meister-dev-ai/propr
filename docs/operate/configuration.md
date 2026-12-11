@@ -448,7 +448,9 @@ nobody to run it.
 `RUNNER_FLEET_EMPTY_SETTLE_SECONDS` delays only the return to in-process execution. A runner becoming
 active takes effect at once.
 
-A stalled queue reports one of `NoActiveRunner`, `NoFreeSlot` or `NoRunnerMatchesRequiredTags`.
+A stalled queue reports `NoActiveRunner`, `NoFreeSlot`, `NoRunnerMatchesRequiredTags`, or
+`NoRunnerSupportsGroupedReviews`. If eligible runners lack grouped review support, upgrade a runner
+that serves the affected clients.
 
 **Running more than one control-plane replica with runners requires `RUNNER_ADVERTISED_URL` on every
 replica.** The replica that grants a lease serves that job: its workspace mirror is on local disk, and
@@ -532,8 +534,9 @@ no further files and ends as completed, with a summary of the files it has revie
 | Variable | What it does | Default | Accepted | Example stack |
 |---|---|---|---|---|
 | `REVIEW_WORKSPACE_ROOT_PATH` | Where repository mirrors and per-review workspaces are stored | a directory under the service account's local application data | writable directory path | no |
-| `REVIEW_WORKSPACE_MAX_CACHE_SIZE_MEGABYTES` | Size the mirror eviction sweep works towards. Mirrors held by a running review are skipped, so the total can exceed it while those reviews run; per-review checkouts are not counted against it | `4096` | 128–1048576 | no |
+| `REVIEW_WORKSPACE_MAX_CACHE_SIZE_MEGABYTES` | Size that the sweep works towards for the mirrors and the checkouts of the [chat](#chat) together. Above it, the sweep first deletes the chat checkouts that were not used for the longest time, and then the mirrors. It skips mirrors and checkouts that a running review or a chat turn holds, so the total can exceed the value until these end. The checkouts of reviews do not count | `4096` | 128–1048576 | no |
 | `REVIEW_WORKSPACE_MIRROR_RETENTION_DAYS` | How long a mirror is kept after the last fetch into it. The sweep removes a mirror older than this whatever the cache holds in total, and skips one a running review holds | `7` | 1–365 | no |
+| `REVIEW_WORKSPACE_CLEANUP_INTERVAL_MINUTES` | How many minutes pass between two sweeps that the host runs on its own, in addition to the sweep before each workspace preparation | `60` | 1–1440 | no |
 | `REVIEW_WORKSPACE_RETENTION_MINUTES` | How long an unreferenced workspace directory waits before the sweep removes it. This covers what a failed preparation, an interrupted review, an interrupted release, a failed delete, or a restart leaves behind; a review that ends normally deletes its own checkout at once | `180` | 1–10080 | no |
 | `REVIEW_WORKSPACE_MAX_CONCURRENT_PREPARATIONS` | How many workspaces may be prepared at once | `4` | 1–128 | no |
 | `REVIEW_WORKSPACE_FETCH_DEPTH_POLICY` | How much of a repository a mirror fetch brings down | `full` | `full`, `blobless`, `shallow` | no |
@@ -541,6 +544,15 @@ no further files and ends as completed, with a summary of the files it has revie
 
 A repository nobody has reviewed for `REVIEW_WORKSPACE_MIRROR_RETENTION_DAYS` is cloned again on its next
 review.
+
+The sweep runs before each workspace preparation, when the host starts and every
+`REVIEW_WORKSPACE_CLEANUP_INTERVAL_MINUTES`. A mirror that no running review holds therefore stays at most
+`REVIEW_WORKSPACE_MIRROR_RETENTION_DAYS` plus one interval after the last fetch into it, also on an
+installation that prepares no workspace any more, for example after the tenant that reviewed the repository
+was deleted. A mirror that a running review holds stays until that review ends. When the sweep cannot remove
+a mirror, it logs a warning and tries again in the next sweep. With `MEISTER_DISABLE_HOSTED_SERVICES` the host
+runs no periodic sweep, and the sweep before each preparation remains. A host without a workspace root skips
+the sweep and does not create the root.
 
 One preparation fetches into a mirror and writes a checkout of the repository, so
 `REVIEW_WORKSPACE_MAX_CONCURRENT_PREPARATIONS` bounds how much of the workspace disk is written at any
@@ -606,6 +618,58 @@ purge sweep does not. What the purge deletes:
 changes, re-reads the system profile, and checks the monthly author count. Switching it off changes nothing
 about what the license allows, because every capability check reads the license directly. It stops the
 profile and author checks from running.
+
+## Pull requests
+
+| Variable | What it does | Default | Accepted | Example stack |
+|---|---|---|---|---|
+| `PULL_REQUEST_INDEX_HISTORY_DAYS` | How many days back the first refresh of a repository reads merged and closed pull requests, how long ProPR keeps a merged or closed pull request in the list after its last change, and how long it keeps the pull requests of a repository after its last refresh without a failure. An hourly cleanup removes the pull requests that are due also when nobody opens the list | `30` | 1–3650 | no |
+| `PULL_REQUEST_VIEW_COPY_IDLE_MINUTES` | How many minutes after the last view ProPR deletes the temporary copy of a pull request that the PR view read from the provider. `0` keeps no copy | `15` | 0–1440 | no |
+| `PULL_REQUEST_INDEX_WORK_ITEM_MINUTES` | How many minutes ProPR keeps the area paths and teams of an open Azure DevOps pull request before it reads the linked work items again. A new head commit or update time makes the read due earlier. `0` reads them on every refresh | `10` | 0–1440 | no |
+
+The first refresh of a repository reads the open pull requests of any age. A longer period makes the
+first refresh of a large repository read more pages from the provider. A refresh of one repository reads
+no further page once it has read 2,000 pull requests, and no setting changes this number. GitHub, GitLab
+and Forgejo list the newest changes first, so ProPR reads the oldest of more than 2,000 changes only
+when these pull requests change again. Azure DevOps lists the active pull requests first, so ProPR reads
+no completed or abandoned pull request of a repository with more than 2,000 active pull requests. The
+[pull requests](../concepts/pull-requests.md#refresh-of-the-list) page describes the refresh.
+
+The PR view reads the description, the linked items and the conversation of a pull request from the provider with
+the connection of the client. ProPR keeps an encrypted copy of each read and reads each part of the copy, the overview
+or the conversation, from the provider at most once a minute, however many people view the pull request. ProPR reads
+the provider within the minute after a forced refresh, which the view accepts once every 10 seconds, and on every
+request for a part that is larger than the size limit of the copy, 32 MiB, because ProPR stores no content for such a
+part. With `0`, ProPR keeps no copy and every request of the PR view reads the provider. A value outside 0–1440, or a
+value that is no whole number, leaves the default in place.
+[What ProPR stores](../reference/security.md#what-propr-stores) describes when ProPR deletes a copy.
+
+For the area path and team filters, a refresh of an Azure DevOps repository sends one request per due pull request for
+its linked work items and one request per 200 of these work items, and reads the teams of a project once an hour per
+connection. One refresh reads the work items of at most 200 pull requests of a repository, and ProPR reads those of a
+merged or closed pull request once. A value outside 0–1440, or a value that is no whole number, leaves the default in
+place.
+
+## Chat
+
+| Variable | What it does | Default | Accepted | Example stack |
+|---|---|---|---|---|
+| `CHAT_ALLOWED_BY_DEFAULT` | Whether a tenant whose chat policy is `installationDefault` allows chat. The System tenant always has this policy | `false` | `true`, `false` | no |
+| `CHAT_RETENTION_DAYS` | How many days ProPR keeps a conversation after its last message, for a tenant that sets no retention period of its own | `30` | 1–365 | no |
+| `CHAT_MAX_RUNNING_TURNS_PER_INSTANCE` | How many chat turns one instance runs at once. Further turns wait in the queue until a turn ends | `50` | 1–2,147,483,647 | no |
+| `CHAT_MAX_TOOL_CALLS_PER_TURN` | How many tool calls a chat turn runs before the model answers from the results that it has | `24` | 1–2,147,483,647 | no |
+| `CHAT_MAX_MODEL_CALLS_PER_TURN` | How many model calls a chat turn makes, with the last one for the answer | `12` | 1–2,147,483,647 | no |
+| `CHAT_MAX_INPUT_TOKENS_PER_TURN` | The sum of the input tokens of the model calls after which the model answers without further tools | `400000` | 1–2,147,483,647 | no |
+| `CHAT_MAX_TURN_SECONDS` | How many seconds a chat turn runs from its first start before ProPR stops it. A run ends after 30 days at the latest | `300` | 1–2,147,483,647 | no |
+| `CHAT_MAX_TOOL_RESULT_CHARACTERS` | The most characters of one tool result | `16000` | 1–2,147,483,647 | no |
+| `CHAT_CHECKOUT_RETENTION_MINUTES` | How many minutes a repository checkout of the chat stays on the disk after its last use. The next cleanup sweep after that time deletes it, or an earlier sweep when the total size exceeds `REVIEW_WORKSPACE_MAX_CACHE_SIZE_MEGABYTES` | `60` | 1–10080 | no |
+
+A value that is no `true` or `false` and a value that is no whole number leave the default in place. A whole number
+outside the accepted values fails startup for `CHAT_CHECKOUT_RETENTION_MINUTES` and leaves the default in place for the
+other variables. The limits per turn are described under [limits of a turn](../concepts/chat.md#limits-of-a-turn). A
+running turn makes one model call at a time, so the number of turns limits the concurrent model calls of the chat on
+one instance; see [execution of turns](../concepts/chat.md#execution-of-turns). The tenant settings are described under
+[chat](../concepts/chat.md).
 
 ## The link to ProCursor
 

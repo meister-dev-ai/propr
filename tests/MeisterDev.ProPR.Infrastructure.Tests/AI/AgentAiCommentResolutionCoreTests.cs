@@ -1,6 +1,7 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.Features.Budgeting;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -831,7 +832,7 @@ public sealed class AgentAiCommentResolutionCoreTests
             ("Bot", "Consider using async here.", null),
             ("Dev", "Why async specifically?", null));
 
-        var result = await sut.EvaluateConversationalReplyAsync(thread, chatClient, ModelId);
+        var result = await sut.EvaluateConversationalReplyAsync(thread, BuildPr(), chatClient, ModelId);
 
         Assert.False(result.IsResolved);
         Assert.NotNull(result.ReplyText);
@@ -849,7 +850,7 @@ public sealed class AgentAiCommentResolutionCoreTests
             ("Bot", "Missing null check.", null),
             ("Dev", "Added the null check in latest commit.", null));
 
-        var result = await sut.EvaluateConversationalReplyAsync(thread, chatClient, ModelId);
+        var result = await sut.EvaluateConversationalReplyAsync(thread, BuildPr(), chatClient, ModelId);
 
         Assert.True(result.IsResolved);
         Assert.NotNull(result.ReplyText);
@@ -867,7 +868,7 @@ public sealed class AgentAiCommentResolutionCoreTests
             ("Bot", "Please refactor this method.", null),
             ("Dev", "Will do in next commit.", null));
 
-        var result = await sut.EvaluateConversationalReplyAsync(thread, chatClient, ModelId);
+        var result = await sut.EvaluateConversationalReplyAsync(thread, BuildPr(), chatClient, ModelId);
 
         Assert.False(result.IsResolved);
         Assert.Null(result.ReplyText);
@@ -901,7 +902,7 @@ public sealed class AgentAiCommentResolutionCoreTests
             ("Bot", "Use StringBuilder here.", null),
             ("Dev", "Why StringBuilder?", null));
 
-        await sut.EvaluateConversationalReplyAsync(thread, chatClient, ModelId);
+        await sut.EvaluateConversationalReplyAsync(thread, BuildPr(), chatClient, ModelId);
 
         await chatClient.Received(1)
             .GetResponseAsync(
@@ -909,6 +910,215 @@ public sealed class AgentAiCommentResolutionCoreTests
                     msgs.Any(m => m.Text != null && m.Text.Contains("Why StringBuilder"))),
                 Arg.Any<ChatOptions?>(),
                 Arg.Any<CancellationToken>());
+    }
+
+    private static PullRequest BuildPrWithAnchor(ChangedFile anchor)
+    {
+        return BuildPrWithManifest() with { ChangedFiles = [anchor] };
+    }
+
+    private static List<IReadOnlyList<ChatMessage>> CaptureMessages(IChatClient chatClient)
+    {
+        return chatClient.ReceivedCalls()
+            .Select(call => call.GetArguments()[0])
+            .OfType<IEnumerable<ChatMessage>>()
+            .Select(messages => (IReadOnlyList<ChatMessage>)[.. messages])
+            .ToList();
+    }
+
+    [Fact]
+    public async Task EvaluateConversationalReplyAsync_SendsTheChangeAndTheCurrentContentOfTheFile()
+    {
+        var chatClient = BuildChatClient("""{"resolved": true, "replyText": "Closing, the caller checks for null."}""");
+        var pr = BuildPrWithAnchor(new ChangedFile("/src/Target.cs", ChangeType.Edit, "unchanged caller with the null check", "changed lines"));
+
+        var result = await new AgentAiCommentResolutionCore()
+            .EvaluateConversationalReplyAsync(BuildAnchoredThread(), pr, chatClient, ModelId);
+
+        Assert.True(result.IsResolved);
+        var message = Assert.Single(CaptureMessages(chatClient))[1].Text;
+        Assert.Contains("changed lines", message);
+        Assert.Contains("unchanged caller with the null check", message);
+        Assert.Contains("src/Service.cs", message);
+    }
+
+    [Fact]
+    public async Task EvaluateConversationalReplyAsync_AddedFile_SendsItsContentOnce()
+    {
+        var chatClient = BuildChatClient("""{"resolved": false, "replyText": "It still applies."}""");
+        var pr = BuildPrWithAnchor(new ChangedFile("/src/Target.cs", ChangeType.Add, "whole file", "+added lines"));
+
+        await new AgentAiCommentResolutionCore()
+            .EvaluateConversationalReplyAsync(BuildAnchoredThread(), pr, chatClient, ModelId);
+
+        var message = Assert.Single(CaptureMessages(chatClient))[1].Text;
+        Assert.Equal(2, message.Split("+added lines").Length);
+        Assert.DoesNotContain("whole file", message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100_000)]
+    public async Task EvaluateConversationalReplyAsync_AddedFileWithoutAUsableDiff_SendsItsContent(int diffWords)
+    {
+        var chatClient = BuildChatClient("""{"resolved": false, "replyText": "It still applies."}""");
+        var diff = string.Join(' ', Enumerable.Repeat("addition", diffWords));
+        var pr = BuildPrWithAnchor(new ChangedFile("/src/Target.cs", ChangeType.Add, "whole file", diff));
+        var evidence = new ThreadEvidenceAccess((_, _) => Task.FromResult<ChangedFile?>(null), 32_000);
+
+        await new AgentAiCommentResolutionCore().EvaluateConversationalReplyAsync(
+            BuildAnchoredThread(),
+            pr,
+            chatClient,
+            ModelId,
+            CancellationToken.None,
+            null,
+            evidence);
+
+        var message = Assert.Single(CaptureMessages(chatClient))[1].Text;
+        Assert.Contains("whole file", message);
+        Assert.DoesNotContain("addition addition", message);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"resolved": false, "replyText": " "}""")]
+    [InlineData("no JSON")]
+    public async Task EvaluateConversationalReplyAsync_FinalResponseHoldsNoAnswer_ReportsTheMissingAnswer(string final)
+    {
+        var result = await EvaluateWithRequestedFileAsync(
+            BuildChatClient("""{"resolved": false, "replyText": null, "needFiles": ["src/Service.cs"]}""", final));
+
+        Assert.True(result.AnswerMissing);
+        Assert.False(result.StoppedByBudget);
+        Assert.Equal(2, result.ModelCallCount);
+    }
+
+    [Fact]
+    public async Task EvaluateConversationalReplyAsync_HardCapRefusesTheSecondCall_ReportsTheBudgetStop()
+    {
+        var chatClient = Substitute.For<IChatClient>();
+        chatClient.GetResponseAsync(Arg.Any<IList<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(
+                _ => BuildResponseWithUsage("""{"resolved": false, "replyText": null, "needFiles": ["src/Service.cs"]}""", 100, 10),
+                _ => throw new BudgetHardCapReachedException(null));
+
+        var result = await EvaluateWithRequestedFileAsync(chatClient);
+
+        Assert.True(result.AnswerMissing);
+        Assert.True(result.StoppedByBudget);
+        Assert.Equal(100, result.InputTokens);
+    }
+
+    private static Task<ThreadResolutionResult> EvaluateWithRequestedFileAsync(IChatClient chatClient)
+    {
+        return new AgentAiCommentResolutionCore().EvaluateConversationalReplyAsync(
+            BuildAnchoredThread(),
+            BuildPrWithManifest(),
+            chatClient,
+            ModelId,
+            CancellationToken.None,
+            null,
+            new ThreadEvidenceAccess((path, _) =>
+                Task.FromResult<ChangedFile?>(new ChangedFile(path, ChangeType.Edit, "", "diff for the service"))));
+    }
+
+    [Fact]
+    public async Task EvaluateConversationalReplyAsync_FileLargerThanTheContextWindow_AnswersWithTheChangeAlone()
+    {
+        var chatClient = BuildChatClient("""{"resolved": false, "replyText": "It still applies."}""");
+        var content = string.Join(' ', Enumerable.Repeat("content", 100_000));
+        var pr = BuildPrWithAnchor(new ChangedFile("/src/Target.cs", ChangeType.Edit, content, "changed lines"));
+        var evidence = new ThreadEvidenceAccess((_, _) => Task.FromResult<ChangedFile?>(null), 32_000);
+
+        var result = await new AgentAiCommentResolutionCore().EvaluateConversationalReplyAsync(
+            BuildAnchoredThread(),
+            pr,
+            chatClient,
+            ModelId,
+            CancellationToken.None,
+            null,
+            evidence);
+
+        Assert.Equal("It still applies.", result.ReplyText);
+        var message = Assert.Single(CaptureMessages(chatClient))[1].Text;
+        Assert.Contains("changed lines", message);
+        Assert.DoesNotContain("content content", message);
+    }
+
+    [Fact]
+    public async Task EvaluateConversationalReplyAsync_ModelRequestsAnotherFile_AnswersWithItsDiff()
+    {
+        var chatClient = BuildChatClient(
+            """{"resolved": false, "replyText": null, "needFiles": ["src/Service.cs"]}""",
+            """{"resolved": true, "replyText": "Closing, the service validates the values."}""");
+        var evidence = new ThreadEvidenceAccess((path, _) =>
+            Task.FromResult<ChangedFile?>(new ChangedFile(path, ChangeType.Edit, "", "diff for the service")));
+
+        var result = await new AgentAiCommentResolutionCore().EvaluateConversationalReplyAsync(
+            BuildAnchoredThread(),
+            BuildPrWithManifest(),
+            chatClient,
+            ModelId,
+            CancellationToken.None,
+            null,
+            evidence);
+
+        Assert.True(result.IsResolved);
+        Assert.Equal(2, result.ModelCallCount);
+        Assert.Contains("diff for the service", CaptureMessages(chatClient)[1][1].Text);
+    }
+
+    [Theory]
+    [InlineData("src/Service.cs")]
+    [InlineData("src/NotInThePullRequest.cs")]
+    public async Task EvaluateConversationalReplyAsync_RequestedFileIsUnavailable_StillAnswersTheDeveloper(string path)
+    {
+        var chatClient = BuildChatClient(
+            $$"""{"resolved": false, "replyText": null, "needFiles": ["{{path}}"]}""",
+            """{"resolved": false, "replyText": "I did not receive that file."}""");
+        var evidence = new ThreadEvidenceAccess((_, _) => Task.FromResult<ChangedFile?>(null));
+
+        var result = await new AgentAiCommentResolutionCore().EvaluateConversationalReplyAsync(
+            BuildAnchoredThread(),
+            BuildPrWithManifest(),
+            chatClient,
+            ModelId,
+            CancellationToken.None,
+            null,
+            evidence);
+
+        Assert.Equal("I did not receive that file.", result.ReplyText);
+        Assert.False(result.AnswerMissing);
+        Assert.Equal(2, result.ModelCallCount);
+    }
+
+    [Fact]
+    public async Task EvaluateConversationalReplyAsync_CallForTheAnswerFails_ReportsTheMissingAnswerWithItsTokens()
+    {
+        var chatClient = Substitute.For<IChatClient>();
+        chatClient.GetResponseAsync(Arg.Any<IList<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(
+                _ => BuildResponseWithUsage(
+                    """{"resolved": false, "replyText": null, "needFiles": ["src/Service.cs"]}""",
+                    100,
+                    10),
+                _ => throw new HttpRequestException("unavailable"));
+        var evidence = new ThreadEvidenceAccess((path, _) =>
+            Task.FromResult<ChangedFile?>(new ChangedFile(path, ChangeType.Edit, "", "diff for the service")));
+
+        var result = await new AgentAiCommentResolutionCore().EvaluateConversationalReplyAsync(
+            BuildAnchoredThread(),
+            BuildPrWithManifest(),
+            chatClient,
+            ModelId,
+            CancellationToken.None,
+            null,
+            evidence);
+
+        Assert.True(result.AnswerMissing);
+        Assert.False(result.IsResolved);
+        Assert.Equal(100, result.InputTokens);
     }
 
     [Fact]
@@ -1086,7 +1296,7 @@ public sealed class AgentAiCommentResolutionCoreTests
         var sut = new AgentAiCommentResolutionCore();
         var thread = BuildThread("1", ("Dev", "Why is this a problem?", null));
 
-        await sut.EvaluateConversationalReplyAsync(thread, chatClient, ModelId, CancellationToken.None, "de");
+        await sut.EvaluateConversationalReplyAsync(thread, BuildPr(), chatClient, ModelId, CancellationToken.None, "de");
 
         await chatClient.Received(1)
             .GetResponseAsync(

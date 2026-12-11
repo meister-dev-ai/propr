@@ -1,0 +1,45 @@
+{
+  "description": "Finds the README.md of acme/shop on the default branch, reads it, searches its content and answers with the results of the four tools for files.",
+  "steps": [
+    {
+      "toolCalls": [
+        {
+          "name": "get_file_tree",
+          "arguments": {
+            "repository": "acme/shop"
+          }
+        },
+        {
+          "name": "search_paths",
+          "arguments": {
+            "repository": "acme/shop",
+            "query": "README.md",
+            "mode": "name"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "name": "get_file_content",
+          "arguments": {
+            "repository": "acme/shop",
+            "path": "README.md"
+          }
+        },
+        {
+          "name": "search_code",
+          "arguments": {
+            "repository": "acme/shop",
+            "query": "class Cart",
+            "pathPrefix": "src/"
+          }
+        }
+      ]
+    },
+    {
+      "text": "{{result:get_file_tree}}\n\n{{result:search_paths}}\n\n{{result:get_file_content}}\n\n{{result:search_code}}"
+    }
+  ]
+}

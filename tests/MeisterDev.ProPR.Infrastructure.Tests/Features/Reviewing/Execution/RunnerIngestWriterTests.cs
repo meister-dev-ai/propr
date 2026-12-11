@@ -9,6 +9,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
 using NSubstitute;
 
@@ -417,6 +418,69 @@ public sealed class RunnerIngestWriterTests
         var written = await this.WriteAiCallAsync(spooled, eventName: "protocol.strategy_event");
 
         Assert.Equal(spooled, written);
+    }
+
+    [Theory]
+    [InlineData("Partial", 1300)]
+    [InlineData("Skipped", 4500)]
+    public async Task GroupCompletionCreatesOneNativeTraceWithoutBillingItAndKeepsTheRawBatch(string outcome, int estimatedInputTokens)
+    {
+        var traceId = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        this._protocols.BeginAsync(JobId, 1, "runner-trace", ct: Arg.Any<CancellationToken>()).Returns(traceId);
+        this._protocols.BeginAsync(
+            JobId, 3, "Group 2", modelId: "review-model", ct: Arg.Any<CancellationToken>(), passKind: ReviewPassKind.Baseline,
+            reason: Arg.Any<string?>(), logicalModelName: "reviewer-medium").Returns(groupId);
+        var writer = this.CreateWriter(Job());
+        var now = DateTimeOffset.UtcNow;
+        var runnerProtocolId = Guid.NewGuid();
+        var details = JsonSerializer.Serialize(
+            new
+            {
+                protocolId = runnerProtocolId,
+                attemptNumber = 3,
+                outcome,
+                modelId = "review-model",
+                logicalModelName = "reviewer-medium",
+                group = new
+                {
+                    label = "Group 2", filePaths = new[] { "src/A.cs", "src/B.cs" },
+                    estimatedInputTokens, inputTokenBudget = 4000, leaseGeneration = 2,
+                },
+                iterationCount = 2,
+                toolCallCount = 1,
+                finalConfidence = 84,
+            });
+        var completion = new RunnerTraceEvent(now, "protocol.review_group_completed", details);
+        var duplicatePaths = details.Replace("src/B.cs", "src/A.cs", StringComparison.Ordinal)
+            .Replace(runnerProtocolId.ToString(), Guid.NewGuid().ToString(), StringComparison.Ordinal);
+        var oversized = details.Replace(runnerProtocolId.ToString(), Guid.NewGuid().ToString(), StringComparison.Ordinal) + new string(' ', 500_000);
+
+        await writer.WriteEventsAsync(
+            JobId,
+            [
+                new RunnerTraceEvent(now, "protocol.completed", "{}"),
+                completion,
+                completion,
+                new RunnerTraceEvent(now, "protocol.review_group_completed", duplicatePaths),
+                new RunnerTraceEvent(now, "protocol.review_group_completed", oversized),
+            ]);
+
+        await this._protocols.Received(1).RecordReviewStrategyEventAsync(traceId, "protocol.completed", "{}", "{}", null, Arg.Any<CancellationToken>());
+        await this._protocols.DidNotReceive().RecordReviewStrategyEventAsync(
+            traceId, "protocol.review_group_completed", Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        var call = Assert.Single(
+            this._protocols.ReceivedCalls(), recorded =>
+                recorded.GetMethodInfo().Name == nameof(IProtocolRecorder.RecordReviewStrategyEventAsync)
+                && Equals(recorded.GetArguments()[0], groupId));
+        Assert.Equal(ReviewProtocolEventNames.ReviewGroupStarted, call.GetArguments()[1]);
+        using var membership = JsonDocument.Parse(Assert.IsType<string>(call.GetArguments()[3]));
+        Assert.Equal("Group 2", membership.RootElement.GetProperty("label").GetString());
+        Assert.Equal(new[] { "src/A.cs", "src/B.cs" }, membership.RootElement.GetProperty("filePaths").EnumerateArray().Select(file => file.GetString()));
+        Assert.Equal(2, membership.RootElement.GetProperty("leaseGeneration").GetInt32());
+        Assert.Equal(estimatedInputTokens, membership.RootElement.GetProperty("estimatedInputTokens").GetInt32());
+        await this._protocols.Received(1).SetCompletedAsync(groupId, outcome, 0, 0, 2, 1, 84, Arg.Any<CancellationToken>());
+        await this._protocols.Received(1).SetCompletedAsync(traceId, "Completed", 0, 0, 0, 0, null, Arg.Any<CancellationToken>());
     }
 
     private async Task<string?> WriteAiCallAsync(string details, string eventName = "protocol.ai_call")

@@ -9,7 +9,7 @@ different times, so the two will disagree eventually.
 The contract carries a single integer version covering all operations. A runner reports the version it
 speaks when it asks for a lease, and the control plane validates it before offering any work.
 
-- **Current version**: 3
+- **Current version**: 4
 - **Compatibility window**: one prior version
 
 A runner inside the window is served. One outside it is refused with a diagnostic naming both the version
@@ -21,13 +21,14 @@ upgraded yet.
 
 A field whose meaning or structure moved is a shape change, and tolerance does not cover it. A version that
 changes shapes raises the **manifest floor** (`OldestManifestCompatible`, currently 3). The floor clamps the
-whole served window: a runner below it is refused by the offer, the heartbeat and the execution surface
-alike, with one diagnostic naming the shape change. While the floor equals the current version, as it does
-at 3, no older runner is served at all. The one-prior window resumes at the next additive version.
+whole served window. The offer, heartbeat, and execution operations refuse runners below that floor and
+return a diagnostic naming the manifest change.
 
 Version 3 removed the comment-screening and evidence-verification switches from the review behaviour,
 because the runner judges every finding. A runner of version 2 would still run the removed stages, so a
-version 3 control plane refuses it. Upgrade the runner image together with the control plane.
+control plane refuses it. Version 4 supports grouped file reviews. The control plane offers jobs with
+grouping enabled only to runners that report version 4 or later. A version 3 runner remains eligible for
+jobs with grouping disabled.
 
 The heartbeat carries the runner's version too, so a control-plane deploy mid-review shows up as a refused
 renewal naming the skew. A runner old enough not to send it is gated at its next lease.
@@ -77,6 +78,7 @@ A runner may be offered a job when all of the following hold.
    in the tenant. Nothing a runner sends can widen it.
 3. **Tags.** The runner declares every tag in the client's `required_runner_tags`, a comma-separated
    list on the client. Tags narrow within the stamped scope and never widen it.
+4. **Grouped file reviews.** The runner speaks contract version 4 or later if the job has grouping enabled.
 
 Candidates are ordered fairly across clients: every client's oldest pending job is offered before any
 client's second-oldest.
@@ -85,7 +87,9 @@ Winning a candidate is the same conditional claim the in-process worker uses, so
 same candidate resolve it in the database. A job that cannot be prepared, or whose manifest cannot be
 resolved, is returned to the queue and the next candidate is tried.
 
-A pending job whose client requires a tag no active runner declares is reported as **unroutable**.
+ProPR reports a pending job as **unroutable** when no active runner declares its required tags or when
+the eligible runners need an upgrade to support grouped file reviews. Runner-scoped jobs wait for an
+eligible runner.
 
 ## Model opportunity evidence
 
@@ -203,8 +207,11 @@ checks eligibility. The in-process worker logs a warning for each such job. Shad
 remain eligible for runner dispatch because they do not publish findings.
 
 `behaviour` contains client settings unavailable to a runner without database access: multi-pass union,
-linked-item context, temperature, pipeline profile, and reasoning capture. The field is optional. An
-omitted field uses the runner defaults, including disabled multi-pass union.
+linked-item context, temperature, pipeline profile, reasoning capture, and file review grouping. The field
+is optional. An omitted field uses the runner defaults, including disabled multi-pass union.
+
+`behaviour.groupFileReviews` and `behaviour.groupFileReviewMaxInputTokens` come from the queued job.
+Omitted grouping fields use disabled grouping and an 80,000-token input limit.
 
 `behaviour.captureReasoning` contains the tenant policy combined with the installation setting at dispatch.
 It overrides the runner's `AI_CAPTURE_REASONING_IN_PROTOCOL` environment setting when present. A manifest

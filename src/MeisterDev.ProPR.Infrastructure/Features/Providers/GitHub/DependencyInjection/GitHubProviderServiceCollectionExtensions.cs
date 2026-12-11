@@ -1,6 +1,9 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.Features.PullRequestIndex;
+using MeisterDev.ProPR.Application.Features.PullRequestView;
+using MeisterDev.ProPR.Application.Features.PersonalScmCredentials;
 using System.Net.Http.Headers;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Support;
@@ -69,12 +72,18 @@ internal static class GitHubProviderServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ILinkedItemProvider, GitHubLinkedItemProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IProviderReviewContextToolsFactory, GitHubReviewContextToolsFactory>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IRepositoryDiscoveryProvider, GitHubDiscoveryService>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPersonalScmTokenProbe, GitHubDiscoveryService>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewerIdentityService, GitHubReviewerIdentityService>());
         services.TryAddKeyedScoped<IReviewerIdentityService, GitHubReviewerIdentityService>(MeisterDev.ProPR.Domain.Enums.ScmProvider.GitHub);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ICodeReviewQueryService, GitHubCodeReviewQueryService>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ICodeReviewPublicationService, GitHubCodeReviewPublicationService>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewDiscoveryProvider, GitHubReviewDiscoveryProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewOverviewProvider, GitHubReviewOverviewProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestIndexProvider, GitHubPullRequestIndexProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestViewReader, GitHubPullRequestViewReader>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestReadinessReader, GitHubPullRequestViewReader>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestCommentWriter, GitHubPullRequestCommentWriter>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestActionWriter, GitHubPullRequestActionWriter>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewAssignmentService, GitHubReviewAssignmentProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWebhookIngressService, GitHubWebhookIngressService>());
 

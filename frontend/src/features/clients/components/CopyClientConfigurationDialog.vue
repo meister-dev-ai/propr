@@ -22,6 +22,7 @@ const props = defineProps<{
   budgetAvailable: boolean
   proCursorAvailable: boolean
   codeInsightsAvailable: boolean
+  chatAvailable: boolean
 }>()
 const emit = defineEmits<{
   'update:isOpen': [open: boolean]
@@ -41,6 +42,7 @@ const categories = computed(() => [
   { key: 'budgetSettings', label: 'Budget settings', available: props.budgetAvailable },
   { key: 'proCursorSettings', label: 'ProCursor settings', available: props.proCursorAvailable },
   { key: 'codeInsightsSettings', label: 'Code Insights settings', available: props.codeInsightsAvailable },
+  { key: 'aiDefinitions', label: 'Instructions, skills and agents of the chat', available: props.chatAvailable },
 ] as const)
 type Category = typeof categories.value[number]['key']
 const selected = ref<Category[]>([])
@@ -151,6 +153,7 @@ async function submit(): Promise<void> {
     budgetSettings: isSelected('budgetSettings'),
     proCursorSettings: isSelected('proCursorSettings'),
     codeInsightsSettings: isSelected('codeInsightsSettings'),
+    aiDefinitions: isSelected('aiDefinitions'),
     scmConnections: isSelected('scmConnections'),
     aiConnections: isSelected('aiConnections'),
     scmConnectionIds: isSelected('scmConnections') ? connectionIds.value.scmConnections : [],
@@ -260,6 +263,12 @@ async function submit(): Promise<void> {
           </p>
           <p v-if="isSelected('budgetSettings')">Budget settings replace the destination’s budget caps.</p>
           <p v-if="isSelected('codeInsightsSettings')">Code Insights settings replace the destination’s collection setting and add new custom finding types.</p>
+          <p v-if="isSelected('aiDefinitions')">
+            The instructions, skills and agents are added to those of the destination. ProPR refuses the copy if the
+            destination already has one of the same kind and name. Between clients of one tenant, the destination also takes
+            over which skills and agents of the tenant and of ProPR are switched off. A copied agent has no preferred model
+            if the copy does not include the AI connection of that model.
+          </p>
           <p v-if="isSelected('scmConnections') || isSelected('aiConnections')">
             Copied connections start inactive. Configure any required credentials before activating them.
           </p>

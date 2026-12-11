@@ -5,7 +5,7 @@ namespace MeisterDev.ProPR.Application.Features.ExecutionAuthority;
 
 /// <summary>
 ///     Ambient access to the execution running on the current logical call context. The service that runs a review,
-///     a thread pass or a mention reply opens a scope for its duration, and the AI call decorators read it on each
+///     a thread pass, a mention reply or a chat turn opens a scope for its duration, and the AI call decorators read it on each
 ///     call to attribute usage and to refuse a call after a stop.
 /// </summary>
 public interface IExecutionScopeAccessor

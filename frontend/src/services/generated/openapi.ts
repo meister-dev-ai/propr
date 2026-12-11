@@ -4196,6 +4196,1511 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/clients/{clientId}/chat/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the conversations of the caller in the client.
+         * @description The list holds the conversations whose last message is newest first, each with its title, its kind, the pull
+         *     request of a PR chat, the time of its last message and its totals. `kind` filters by the kind, and
+         *     `provider`, `host`, `repository` and `number` together filter by the pull request of a PR
+         *     chat. `running=true` lists only conversations with a queued or running turn, and `running=false` only
+         *     those without one. Each conversation carries its queued or running turn as `runningTurn`, or null. A page
+         *     holds at most `limit` conversations; the next page takes the `lastMessageAt` and the `id` of the
+         *     last conversation as `before` and `beforeId`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Only conversations of this kind: `general` or `pullRequest`. */
+                    kind?: components["schemas"]["ChatConversationKind"];
+                    /** @description With `host`, `repository` and `number`: only the PR chats of this pull request. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository, as the pull request list returns it in `repositoryId`. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                    /** @description The most conversations of the page, from 1 to 100. Default 50. */
+                    limit?: number;
+                    /** @description The `lastMessageAt` of the last conversation of the previous page. */
+                    before?: string;
+                    /**
+                     * @description The `id` of the last conversation of the previous page, with `before`. The page then continues after that
+                     *     conversation, also among conversations whose last messages have the same time. Without it, the page starts with the
+                     *     conversations whose last message lies before `before`.
+                     */
+                    beforeId?: string;
+                    /** @description `true` for only conversations with a queued or running turn, `false` for only those without one. */
+                    running?: boolean;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The conversations. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatConversationSummary"][];
+                        "application/json": components["schemas"]["ChatConversationSummary"][];
+                        "text/json": components["schemas"]["ChatConversationSummary"][];
+                    };
+                };
+                /**
+                 * @description The limit lies outside 1 to 100, the filter by pull request lacks a part, `beforeId` comes without
+                 *     `before`, or the query cannot be read.
+                 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller has no role in the client, the installation lacks `ai-chat` (`chat_unlicensed`), the tenant
+                 *     forbids chat (`chat_disabled`), the caller has no membership in the client (`membership_required`), or
+                 *     the caller holds the role Client viewer (`chat_role`).
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there are no conversations. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Creates a general chat or a PR chat of the caller in the client.
+         * @description The body `{ "kind": "general" }` creates a general chat. The body
+         *                         `{ "kind": "pullRequest", "pullRequest": { "provider", "host", "repository", "number" } }` creates a PR
+         *                         chat, with `host` and `repository` as the pull request list returns them in `hostBaseUrl` and
+         *                         `repositoryId`. The pull request list of the client has to list the pull request in a repository of the
+         *                         chat scope, and the conversation stores the provider, the host and the repository of the list.
+         *
+         *     Creating a conversation needs the chat to be available: the client needs a chat model that it can use now
+         *                         (`no_chat_model`) and a chat scope with an SCM scope or a ProCursor source (`scope_empty`). The new
+         *                         conversation has no messages and no title.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The kind and the pull request. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateChatConversationRequest"];
+                    "text/json": components["schemas"]["CreateChatConversationRequest"];
+                    "application/*+json": components["schemas"]["CreateChatConversationRequest"];
+                };
+            };
+            responses: {
+                /** @description The new conversation. The Location header holds the address of the conversation. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatConversationSummary"];
+                        "application/json": components["schemas"]["ChatConversationSummary"];
+                        "text/json": components["schemas"]["ChatConversationSummary"];
+                    };
+                };
+                /** @description The kind is missing, a PR chat lacks a part of the pull request, a general chat names a pull request, or the body cannot be read. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller has no role in the client, or one of the codes `chat_unlicensed`, `chat_disabled`,
+                 *     `membership_required` or `chat_role`.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /**
+                 * @description The client has no usable chat model (`no_chat_model`), the chat scope is empty (`scope_empty`), or the
+                 *     pull request list of the client does not list the pull request in a repository of the chat scope
+                 *     (`pull_request_not_in_scope`).
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there are no conversations. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/chat/conversations/{conversationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns a conversation of the caller with its messages.
+         * @description The answer holds the conversation and its stored messages in their order: the texts of the user and of the
+         *     model, the view context of a message of the user, the tool and the description of each tool step, and the model
+         *     and the usage of each answer of the model. The arguments of the tool calls and the results of the tools stay
+         *     out. The queued or running turn of the conversation is `conversation.runningTurn`, with its id, its status
+         *     and the sequence of its newest event in `lastEventSequence`, or null.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The conversation. */
+                    conversationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The conversation with its messages. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatConversationDetail"];
+                        "application/json": components["schemas"]["ChatConversationDetail"];
+                        "text/json": components["schemas"]["ChatConversationDetail"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller has no role in the client, or one of the codes `chat_unlicensed`, `chat_disabled`,
+                 *     `membership_required` or `chat_role`.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client does not exist, or the conversation does not exist or belongs to another user (`conversation_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there are no conversations. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a conversation of the caller with its messages.
+         * @description ProPR deletes the conversation at once and records `user.chat_conversation_deleted` in the audit log.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The conversation. */
+                    conversationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ProPR deleted the conversation. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller has no role in the client, or one of the codes `chat_unlicensed`, `chat_disabled`,
+                 *     `membership_required` or `chat_role`.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client does not exist, or the conversation does not exist or belongs to another user (`conversation_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there are no conversations. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Gives a conversation of the caller a new title.
+         * @description The body `{ "title": "..." }` holds 1 to 200 characters and at most 1,024 UTF-16 code units. ProPR replaces
+         *     every run of white space with one space and keeps the title in place of the title from the first message.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The conversation. */
+                    conversationId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The new title. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RenameChatConversationRequest"];
+                    "text/json": components["schemas"]["RenameChatConversationRequest"];
+                    "application/*+json": components["schemas"]["RenameChatConversationRequest"];
+                };
+            };
+            responses: {
+                /** @description The conversation with the new title. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatConversationSummary"];
+                        "application/json": components["schemas"]["ChatConversationSummary"];
+                        "text/json": components["schemas"]["ChatConversationSummary"];
+                    };
+                };
+                /**
+                 * @description The title is missing, empty, longer than 200 characters or longer than 1,024 UTF-16 code units, or the body cannot
+                 *     be read.
+                 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller has no role in the client, or one of the codes `chat_unlicensed`, `chat_disabled`,
+                 *     `membership_required` or `chat_role`.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client does not exist, or the conversation does not exist or belongs to another user (`conversation_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there are no conversations. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/clients/{clientId}/chat/conversations/{conversationId}/comments/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Discards a comment that the chat prepared and that waits for a decision of the caller.
+         * @description To post a prepared comment, the caller adds it to the review of the pull request with
+         *     `POST /clients/{clientId}/pull-requests/view/review-drafts` and the id of its message as `chatMessageId`,
+         *     and posts the draft or the review. A comment that is in the review, posted or discarded already stays as it is.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The conversation. */
+                    conversationId: string;
+                    /** @description The tool message that holds the comment. */
+                    messageId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What became of the comment. The state is `discarded`, `inReview` or `posted`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatCommentDecision"];
+                        "application/json": components["schemas"]["ChatCommentDecision"];
+                        "text/json": components["schemas"]["ChatCommentDecision"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller has no role in the client, or one of the codes `chat_unlicensed`, `chat_disabled`,
+                 *     `membership_required` or `chat_role`.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client does not exist, or the caller has no conversation with this comment (`conversation_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there are no conversations. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/chat/conversations/{conversationId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends a message of the caller and queues the turn that answers it.
+         * @description The body is <c>{ "text": "...", "modelId": "...", "viewContext": { "tab": "changes", "path": "src/cart.ts",
+         *                         "startLine": 10, "endLine": 20 } }</c>. Without `modelId`, the default chat model of the client answers.
+         *                         ProPR stores the message and the queued turn and answers 202 with the ids of the turn and the message and the
+         *                         path of the event stream of the turn as `eventsUrl`, before the model answers. A worker of the control
+         *                         plane runs the turn in the background, also when no browser follows it, and the conversation read shows the
+         *                         answer when the turn has ended.
+         *
+         *     Sending a message needs the chat to be available (`no_chat_model`, `scope_empty`), a chat model of
+         *                         the client (`model_not_allowed`) and budget below the hard caps of the client and the tenant
+         *                         (`budget_exhausted`). An agent or a skill that the message selects has to apply in the client
+         *                         (`agent_not_available`, `skill_not_available`). The turn uses the versions of the instructions,
+         *                         skills and the agent at the time of the message. A conversation has at most one queued or running turn (`turn_running`).
+         *                         When the host registers an execution authority, the authority also has to admit the turn
+         *                         (`admission_held`, `execution_refused`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The conversation. */
+                    conversationId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The text, the model, the view context, the agent and the skill. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SendChatMessageRequest"];
+                    "text/json": components["schemas"]["SendChatMessageRequest"];
+                    "application/*+json": components["schemas"]["SendChatMessageRequest"];
+                };
+            };
+            responses: {
+                /** @description ProPR stored the message and queued the turn. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatTurnAccepted"];
+                        "application/json": components["schemas"]["ChatTurnAccepted"];
+                        "text/json": components["schemas"]["ChatTurnAccepted"];
+                    };
+                };
+                /**
+                 * @description The text is empty or longer than 16,000 characters, the id of the model, the agent or the skill is no GUID, the
+                 *     view context is malformed, or the body cannot be read (`message_invalid`).
+                 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller has no role in the client, or one of the codes `chat_unlicensed`, `chat_disabled`,
+                 *     `membership_required` or `chat_role`.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client does not exist, or the conversation does not exist or belongs to another user (`conversation_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /**
+                 * @description The client has no usable chat model (`no_chat_model`), the chat scope is empty (`scope_empty`), the
+                 *     model is no chat model of the client (`model_not_allowed`), the agent does not apply in the client
+                 *     (`agent_not_available`), the skill does not apply in the client or the agent does not offer it
+                 *     (`skill_not_available`), a hard cap of the budget is reached (`budget_exhausted`), the conversation is full (`conversation_full`), it has a queued or running
+                 *     turn (`turn_running`), or the execution authority refused the turn (`execution_refused`).
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /**
+                 * @description The execution authority holds the turn (`admission_held`), and the caller sends the message again after the
+                 *     seconds in `Retry-After`. Without a code, the installation has no database, so there are no conversations.
+                 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/chat/conversations/{conversationId}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stops the queued or running turn of a conversation of the caller.
+         * @description ProPR sets the stop flag of the turn on whichever instance receives the request. A queued turn ends at once
+         *     without a model call. A running turn stops within about three seconds. The model call returns no text before its
+         *     answer, so a stop during the call stores a stopped message without text. A stop that arrives after the answer and
+         *     before ProPR stores it stores the answer as a stopped message. Closing the panel or the browser stops no turn.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The conversation. */
+                    conversationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ProPR stopped the queued turn or set the stop flag of the running turn. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatTurnStopAccepted"];
+                        "application/json": components["schemas"]["ChatTurnStopAccepted"];
+                        "text/json": components["schemas"]["ChatTurnStopAccepted"];
+                    };
+                };
+                /** @description The conversation has no queued or running turn. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller has no role in the client, or one of the codes `chat_unlicensed`, `chat_disabled`,
+                 *     `membership_required` or `chat_role`.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client does not exist, or the conversation does not exist or belongs to another user (`conversation_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there are no conversations. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/chat/conversations/{conversationId}/turns/{turnId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Streams the events of a turn of a conversation of the caller.
+         * @description The answer is a stream of server-sent events with `Content-Type: text/event-stream`. Each event carries
+         *                         its sequence in the turn as `id`, its type as `event` and its data as JSON in `data`. The stream
+         *                         starts after the sequence in the header `Last-Event-ID` or, without the header, after the query parameter
+         *                         `after`. It writes the stored events after that sequence and then each new event of the turn, and it ends
+         *                         after the final event `turn.completed`, `turn.stopped` or `turn.failed`. After 15 seconds
+         *                         without an event, the stream writes the comment line `: keep-alive`. When the instance stops, the stream
+         *                         ends without a final event, and the client reconnects with `Last-Event-ID`. When the turn has ended and
+         *                         the sequence is the one of its final event or a later one, ProPR answers `204`, which ends the reconnects
+         *                         of a browser.
+         *
+         *     The purge of the chat deletes the events of a turn from 15 minutes after its end. For such a turn, the stream
+         *                         writes one final event built from the turn with the sequence of the deleted final event, and the conversation
+         *                         read returns the stored answer.
+         *
+         *     With `Accept: application/json` and without `text/event-stream`, ProPR returns the stored events
+         *                         after the sequence as `{ "events": [...], "ended": true|false }` without waiting for further events.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The sequence of the last event that the caller received; without a value, 0 for every event. */
+                    after?: number;
+                };
+                header?: {
+                    /** @description The sequence of the last event that a reconnecting client received. It takes precedence over `after`. */
+                    "Last-Event-ID"?: string;
+                };
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The conversation. */
+                    conversationId: string;
+                    /** @description The turn. */
+                    turnId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The event stream, or the stored events as JSON. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChatTurnEventPage"];
+                        "text/event-stream": string;
+                    };
+                };
+                /** @description The turn has ended, and the caller already received its final event. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `after` or `Last-Event-ID` is no whole number of 0 or more, or the query cannot be read. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller has no role in the client, or one of the codes `chat_unlicensed`, `chat_disabled`,
+                 *     `membership_required` or `chat_role`.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /**
+                 * @description The client does not exist, the conversation does not exist or belongs to another user
+                 *     (`conversation_not_found`), or the turn does not exist in the conversation (`turn_not_found`).
+                 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there are no conversations. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/chat/definitions/{definitionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reads an instruction, a skill or an agent that applies to the chat in the client.
+         * @description The availability of the chat lists the definitions with their ids. A definition that is disabled or switched off
+         *     for the client does not apply, and ProPR answers 404 for it. The checks of the caller are the ones of the
+         *     conversations.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The definition with the content of its newest version. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinition"];
+                        "application/json": components["schemas"]["AiDefinition"];
+                        "text/json": components["schemas"]["AiDefinition"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller has no role in the client, or one of the codes `chat_unlicensed`, `chat_disabled`,
+                 *     `membership_required` or `chat_role`.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client does not exist, or no such definition applies in the client. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/chat/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tells whether the caller can chat in the client.
+         * @description ProPR checks in this order and answers with the code of the first check that fails: the licensed capability
+         *                         `ai-chat` (`chat_unlicensed`, with the message of the capability), the chat policy of the tenant
+         *                         (`chat_disabled`), a membership of the caller in the client (`membership_required`), the role Client
+         *                         user or Client administrator of that membership (`chat_role`), a chat model that the client can use now
+         *                         (`no_chat_model`), and a chat scope with at least one SCM scope or ProCursor source
+         *                         (`scope_empty`).
+         *
+         *     A platform administrator and a tenant administrator chat only through an own membership of the client. The
+         *                         answer lists the models, the extent of the scope and the instructions, skills and agents that apply once the
+         *                         caller passes the role checks. It lists agents only with the licensed capability `ai-tasks`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Whether the caller can chat, with the code and message when not. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatAvailability"];
+                        "application/json": components["schemas"]["ChatAvailability"];
+                        "text/json": components["schemas"]["ChatAvailability"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there are no chat settings. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/chat/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reads the chat models and the chat scope of the client.
+         * @description The answer lists the chat models of the client's AI connections and of the tenant's AI connections, each with
+         *     whether a client administrator can select it and the reason when not, and the SCM scopes, repositories and
+         *     ProCursor sources that the chat scope can contain. While the tenant forbids chat, the answer holds the policy
+         *     and no models and no scope. The read needs no licensed capability, so an installation without `ai-chat`
+         *     shows the stored settings.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The chat settings of the client. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatSettings"];
+                        "application/json": components["schemas"]["ChatSettings"];
+                        "text/json": components["schemas"]["ChatSettings"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Client administrator of the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there are no chat settings. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        /**
+         * Replaces the chat models and the chat scope of the client.
+         * @description The body replaces the chat models and leaves the models of other uses. Each model meets the rules of chat
+         *                         models: the operation kind Chat, tool calls, a verified connection that is an active connection of the
+         *                         client or a tenant connection with chat allowed, and the tenant's provider list. A reasoning level is one of
+         *                         the levels of the model. Exactly one model is the default when the list is not empty.
+         *
+         *     The scope states both `scmScopeMode` and `proCursorSourceMode`. It lists SCM scopes only with
+         *                         `scmScopeMode``selected`, repositories only for an organization scope and only as the pull request
+         *                         index lists them under the scope, and ProCursor sources only with `proCursorSourceMode``selected`. ProPR writes `client.chat_settings.updated` into the audit history of the tenant.
+         *
+         *     Every invalid request, including a body that cannot be read, is answered with `400` and an
+         *                         `error` that states what to correct. Without the licensed capability `ai-chat`, ProPR answers
+         *                         `409` with `premium_feature_unavailable` before it checks the content of the body.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The new chat models and chat scope. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ReplaceChatSettingsRequest"];
+                    "text/json": components["schemas"]["ReplaceChatSettingsRequest"];
+                    "application/*+json": components["schemas"]["ReplaceChatSettingsRequest"];
+                };
+            };
+            responses: {
+                /** @description The chat settings after the replacement. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatSettings"];
+                        "application/json": components["schemas"]["ChatSettings"];
+                        "text/json": components["schemas"]["ChatSettings"];
+                    };
+                };
+                /** @description The body breaks a rule; the answer names it. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller is no Client administrator of the client, or the tenant forbids chat (`chat_disabled`), also
+                 *     when the tenant forbade it while ProPR checked the settings.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation lacks the licensed capability `ai-chat` (`premium_feature_unavailable`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database, so there are no chat settings. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenantId}/ai-connections/{connectionId}/chat-use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Allows or forbids chat on a tenant AI connection.
+         * @description The clients of the tenant can mark a model of the connection as a chat model only while chat is allowed on it.
+         *     A model that a client marked before stays stored and is refused until chat is allowed again. ProPR writes
+         *     `ai.connection.chat_use_updated` into the audit history of the tenant when the value changes. Without the
+         *     licensed capability `ai-chat`, ProPR answers `409` with `premium_feature_unavailable` before it
+         *     checks the content of the body, and the connection keeps its value.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The tenant. */
+                    tenantId: string;
+                    /** @description The tenant connection. */
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            /** @description Whether chat is allowed on the connection. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["SetConnectionChatUseRequest"];
+                    "text/json": components["schemas"]["SetConnectionChatUseRequest"];
+                    "application/*+json": components["schemas"]["SetConnectionChatUseRequest"];
+                };
+            };
+            responses: {
+                /** @description The chat permission of the connection. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ConnectionChatUse"];
+                        "application/json": components["schemas"]["ConnectionChatUse"];
+                        "text/json": components["schemas"]["ConnectionChatUse"];
+                    };
+                };
+                /** @description `allowed` is missing, or the body cannot be read. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Tenant administrator of the tenant. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The tenant owns no AI connection with this identifier. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation lacks the licensed capability `ai-chat` (`premium_feature_unavailable`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database, so there are no chat settings. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clients/{clientId}/ai-connections": {
         parameters: {
             query?: never;
@@ -5259,6 +6764,854 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/ai-definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the instructions, skills and agents of the client and those of its tenant.
+         * @description Within a kind, the definitions of the tenant come first, then those of the client, then the built-in skills.
+         *     `owner` states who owns a definition, and `available` is false for a built-in skill, or a skill or an agent of
+         *     the tenant, that is switched off for the client.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The definitions without their texts. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinitionList"];
+                        "application/json": components["schemas"]["AiDefinitionList"];
+                        "text/json": components["schemas"]["AiDefinitionList"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Client administrator of the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Creates an instruction, a skill or an agent.
+         * @description ProPR stores the definition as the last of its kind and writes `ai.definition.created` into the audit history of the
+         *     tenant. The text must not contain secrets, because the model can repeat it in an answer.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The kind and the content. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateAiDefinitionRequest"];
+                    "text/json": components["schemas"]["CreateAiDefinitionRequest"];
+                    "application/*+json": components["schemas"]["CreateAiDefinitionRequest"];
+                };
+            };
+            responses: {
+                /** @description The stored definition. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinition"];
+                        "application/json": components["schemas"]["AiDefinition"];
+                        "text/json": components["schemas"]["AiDefinition"];
+                    };
+                };
+                /** @description The body breaks a rule, or another definition of the kind has the name (`definition_name_taken`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Client administrator of the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation lacks the licensed capability `ai-chat`, or `ai-tasks` for an agent (`premium_feature_unavailable`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/ai-definitions/{definitionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reads an instruction, a skill or an agent with the content of its newest version.
+         * @description A client administrator also reads the definitions of the tenant.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The definition. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinition"];
+                        "application/json": components["schemas"]["AiDefinition"];
+                        "text/json": components["schemas"]["AiDefinition"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Client administrator of the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client or the definition does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        /**
+         * Replaces an instruction, a skill or an agent.
+         * @description A changed content becomes a new version, and the earlier versions stay readable. A change of `enabled` alone adds no
+         *     version. ProPR writes `ai.definition.updated` into the audit history of the tenant.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The version that the caller read and the new content. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReplaceAiDefinitionRequest"];
+                    "text/json": components["schemas"]["ReplaceAiDefinitionRequest"];
+                    "application/*+json": components["schemas"]["ReplaceAiDefinitionRequest"];
+                };
+            };
+            responses: {
+                /** @description The stored definition. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinition"];
+                        "application/json": components["schemas"]["AiDefinition"];
+                        "text/json": components["schemas"]["AiDefinition"];
+                    };
+                };
+                /** @description The body breaks a rule, or another definition of the kind has the name (`definition_name_taken`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Client administrator of the client, or the definition belongs to the tenant or to ProPR. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client or the definition does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description A newer version exists (`definition_changed`), or the installation lacks the licensed capability `ai-chat`, or `ai-tasks` for an agent. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Deletes an instruction, a skill or an agent with its versions.
+         * @description ProPR writes `ai.definition.deleted` into the audit history of the tenant.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ProPR deleted the definition. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Client administrator of the client, or the definition belongs to the tenant or to ProPR. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The client or the definition does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation lacks the licensed capability `ai-chat` (`premium_feature_unavailable`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/ai-definitions/{definitionId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the saved versions of a definition, the newest first. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The versions. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinitionVersionList"];
+                        "application/json": components["schemas"]["AiDefinitionVersionList"];
+                        "text/json": components["schemas"]["AiDefinitionVersionList"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Client administrator of the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client or the definition does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/ai-definitions/{definitionId}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reads the content of a saved version.
+         * @description A replacement with this content saves it as the newest version.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                    /** @description The number of the version. */
+                    version: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The content. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinitionContent"];
+                        "application/json": components["schemas"]["AiDefinitionContent"];
+                        "text/json": components["schemas"]["AiDefinitionContent"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Client administrator of the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client, the definition or the version does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/ai-definitions/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Sets the order of the instructions, the skills or the agents.
+         * @description The list holds every definition of the kind that the client owns. ProPR writes `ai.definition.order_updated` into the
+         *     audit history of the tenant when the order changes.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The kind and the definitions in their new order. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetAiDefinitionOrderRequest"];
+                    "text/json": components["schemas"]["SetAiDefinitionOrderRequest"];
+                    "application/*+json": components["schemas"]["SetAiDefinitionOrderRequest"];
+                };
+            };
+            responses: {
+                /** @description The definitions in their new order. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinitionList"];
+                        "application/json": components["schemas"]["AiDefinitionList"];
+                        "text/json": components["schemas"]["AiDefinitionList"];
+                    };
+                };
+                /** @description The body breaks a rule. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Client administrator of the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The list is not the stored list of the kind (`definition_changed`), or the installation lacks the licensed capability `ai-chat`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/ai-definitions/{definitionId}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switches a built-in skill, or a skill or an agent of the tenant, on or off for the client.
+         * @description The instructions of the tenant apply to every client and cannot be switched off. ProPR writes
+         *     `ai.definition.availability_updated` into the audit history of the tenant when the value changes.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                };
+                cookie?: never;
+            };
+            /** @description Whether the client can use the definition. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetAiDefinitionAvailabilityRequest"];
+                    "text/json": components["schemas"]["SetAiDefinitionAvailabilityRequest"];
+                    "application/*+json": components["schemas"]["SetAiDefinitionAvailabilityRequest"];
+                };
+            };
+            responses: {
+                /** @description The definition. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinition"];
+                        "application/json": components["schemas"]["AiDefinition"];
+                        "text/json": components["schemas"]["AiDefinition"];
+                    };
+                };
+                /** @description The body breaks a rule, the client owns the definition, or the definition is an instruction. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Client administrator of the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client or the definition does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation lacks the licensed capability `ai-chat` (`premium_feature_unavailable`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9952,7 +12305,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Updates one or more fields of a client (display name, active status, review settings, custom system message).
+         * Updates a client's settings, including the grouped file review toggle and input token limit.
          *     Requires a global admin JWT or `X-User-Pat`.
          */
         patch: {
@@ -15787,6 +18140,283 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pull-requests/filter-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the filter sets of the signed-in user, ordered by name. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The filter sets. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestFilterSetResponse"][];
+                        "application/json": components["schemas"]["PullRequestFilterSetResponse"][];
+                        "text/json": components["schemas"]["PullRequestFilterSetResponse"][];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Saves a new filter set of the signed-in user.
+         * @description A user holds at most 50 filter sets, and two sets of a user differ in their names, ignoring case.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description The name and the filters. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestFilterSetRequest"];
+                    "text/json": components["schemas"]["PullRequestFilterSetRequest"];
+                    "application/*+json": components["schemas"]["PullRequestFilterSetRequest"];
+                };
+            };
+            responses: {
+                /** @description The saved filter set. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestFilterSetResponse"];
+                        "application/json": components["schemas"]["PullRequestFilterSetResponse"];
+                        "text/json": components["schemas"]["PullRequestFilterSetResponse"];
+                    };
+                };
+                /** @description The name or a filter is invalid, the client is not one the user can list, or the user holds 50 sets. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Another filter set of the user has the same name. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pull-requests/filter-sets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Changes the name and the filters of a filter set of the signed-in user. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The filter set. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description The name and the filters. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestFilterSetRequest"];
+                    "text/json": components["schemas"]["PullRequestFilterSetRequest"];
+                    "application/*+json": components["schemas"]["PullRequestFilterSetRequest"];
+                };
+            };
+            responses: {
+                /** @description The changed filter set. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestFilterSetResponse"];
+                        "application/json": components["schemas"]["PullRequestFilterSetResponse"];
+                        "text/json": components["schemas"]["PullRequestFilterSetResponse"];
+                    };
+                };
+                /** @description The name or a filter is invalid, or the client is not one the user can list. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The user has no filter set with this identifier. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                    };
+                };
+                /** @description Another filter set of the user has the same name. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /** Deletes a filter set of the signed-in user. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The filter set. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The filter set was deleted. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The user has no filter set with this identifier. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestFilterSetErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/pull-requests/resolve": {
         parameters: {
             query?: never;
@@ -15867,6 +18497,4362 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pull-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the pull requests that match the filter, newest change first. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The client whose pull requests are listed; all reachable clients when omitted. */
+                    clientId?: string;
+                    /** @description The states to list; repeat the parameter for several. */
+                    state?: components["schemas"]["CodeReviewState"][];
+                    /** @description The provider families to list; repeat the parameter for several. */
+                    provider?: components["schemas"]["ScmProvider"][];
+                    /** @description The owner, namespace or project of the repository. */
+                    owner?: string;
+                    /** @description The paths of the repositories to list; repeat the parameter for several. */
+                    repository?: string[];
+                    /** @description The logins of the authors to list; repeat the parameter for several. */
+                    author?: string[];
+                    /** @description The combined votes to list; repeat the parameter for several. */
+                    vote?: components["schemas"]["PullRequestVoteSummary"][];
+                    /** @description Text in the title, repository, author or source branch, or the number. */
+                    search?: string;
+                    /** @description The most pull requests to return, from 1 to 1000; 200 when omitted. */
+                    limit?: number;
+                    /** @description An Azure DevOps area path; lists the pull requests whose linked work items lie in this path or below it. */
+                    areaPath?: string;
+                    /** @description The identifier of an Azure DevOps team; lists the pull requests whose area paths the team owns. */
+                    team?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The pull requests, the state of the index of each client, and the filter choices. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestHubListResponse"];
+                        "application/json": components["schemas"]["PullRequestHubListResponse"];
+                        "text/json": components["schemas"]["PullRequestHubListResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description A platform administrator asked for a client that no elevation covers. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ElevationRequiredResponse"];
+                        "application/json": components["schemas"]["ElevationRequiredResponse"];
+                        "text/json": components["schemas"]["ElevationRequiredResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no index. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pull-requests/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refreshes the repositories and pull requests of one client, or of every client the user reaches, now.
+         * @description A client is refreshed this way at most once every 30 seconds. The list shows the result once the refresh
+         *     has completed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description The client, or none for every client. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestHubRefreshRequest"];
+                    "text/json": components["schemas"]["PullRequestHubRefreshRequest"];
+                    "application/*+json": components["schemas"]["PullRequestHubRefreshRequest"];
+                };
+            };
+            responses: {
+                /** @description Per client, whether the refresh was started or when it is possible again. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestHubRefreshResponse"][];
+                        "application/json": components["schemas"]["PullRequestHubRefreshResponse"][];
+                        "text/json": components["schemas"]["PullRequestHubRefreshResponse"][];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description A platform administrator asked for a client that no elevation covers. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ElevationRequiredResponse"];
+                        "application/json": components["schemas"]["ElevationRequiredResponse"];
+                        "text/json": components["schemas"]["ElevationRequiredResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no index. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pull-requests/view/clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the clients the caller reaches that reach the pull request.
+         * @description A client reaches a pull request when its pull request list lists the pull request or when it has a review job
+         *     of it. A user reaches the clients of their roles. A platform administrator reaches every client, and the answer
+         *     marks the clients whose content the administrator may read.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The clients ordered by name, and the client the PR view opens when the link names none. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewClientsResponse"];
+                        "application/json": components["schemas"]["PullRequestViewClientsResponse"];
+                        "text/json": components["schemas"]["PullRequestViewClientsResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Maps the coordinates that a review job of the client records to the identity of the pull request.
+         * @description Old links to the PR view name a pull request by the coordinates of a review job. The newest review job of the
+         *     client at these coordinates gives the host: the host the job recorded, or the host of its scope coordinate when
+         *     it recorded none. Without such a job, the pull request list of the client gives the host when exactly one host
+         *     lists the repository with a pull request of that number. Scope, project and repository are compared without
+         *     case.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The scope coordinate, such as the organization address. */
+                    scope?: string;
+                    /** @description The project coordinate. */
+                    project?: string;
+                    /** @description The repository coordinate. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The identity of the pull request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestIdentityResponse"];
+                        "application/json": components["schemas"]["PullRequestIdentityResponse"];
+                        "text/json": components["schemas"]["PullRequestIdentityResponse"];
+                    };
+                };
+                /** @description The repository or the number is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description No review job of the client has these coordinates, and the pull request list of the client lists the pull
+                 *     request on no host or on more than one.
+                 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the overview of the pull request in the client.
+         * @description When the client covers the repository, ProPR reads the title, the description, the state, the author, the
+         *     branches, the revision and the linked work items or issues live with the source control connection of the
+         *     client, or takes them from the temporary copy of a read within the last minute. The build status and the votes
+         *     come from the pull request list of the client. The overview also holds the latest review job, the block and the
+         *     pause of automatic reviews, and the revision that waits for a review. Without a live read, the description and
+         *     the linked items are empty, and the title, the state, the author, the branches and the head commit are fallback
+         *     values: those of the pull request list of the client, or, when the list does not contain the pull request, those
+         *     of the newest review job of the client, which holds no state.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The overview. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewResponse"];
+                        "application/json": components["schemas"]["PullRequestViewResponse"];
+                        "text/json": components["schemas"]["PullRequestViewResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client, or a platform administrator has no elevation that covers it. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ElevationRequiredResponse"];
+                        "application/json": components["schemas"]["ElevationRequiredResponse"];
+                        "text/json": components["schemas"]["ElevationRequiredResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the state of the pull request in the client without content, for polling.
+         * @description The state holds the revision, the number of threads and comments, the newest activity, the read times and a
+         *     stamp that changes whenever the overview, a value of the pull request list or the review jobs, the revision or
+         *     the conversation changes. It reads the provider when the temporary copy is older than one minute and counts as a
+         *     view of the copy. For a platform administrator who may not read the content of
+         *     the client, ProPR reads no provider and returns the state of the copy as it is.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The state. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewStateResponse"];
+                        "application/json": components["schemas"]["PullRequestViewStateResponse"];
+                        "text/json": components["schemas"]["PullRequestViewStateResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list and no copy. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the conversation of the pull request in the client.
+         * @description When the client covers the repository, ProPR reads the threads, the general comments, the review summaries and
+         *     the activity entries live with the source control connection of the client, or takes them from the temporary
+         *     copy of a read within the last minute. When ProPR cannot read live, the threads come from the data it retained
+         *     for the client, and `liveFailure` contains the reason.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The conversation. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewThreadsResponse"];
+                        "application/json": components["schemas"]["PullRequestViewThreadsResponse"];
+                        "text/json": components["schemas"]["PullRequestViewThreadsResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client, or a platform administrator has no elevation that covers it. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ElevationRequiredResponse"];
+                        "application/json": components["schemas"]["ElevationRequiredResponse"];
+                        "text/json": components["schemas"]["ElevationRequiredResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list and no copy. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the changed files of the pull request in the client at its current revision.
+         * @description When the client covers the repository, ProPR reads the file list live with the source control connection of the
+         *     client, or takes it from the temporary copy, where it stays until the pull request has a new revision. Each file
+         *     carries its change type, the old path of a renamed file and, except on Azure DevOps, its line counts. With
+         *     `compareTo`, the list holds the files that changed since that commit, which must be the head commit of a
+         *     completed ProPR review of the pull request in the client. With `commit`, the list holds the files that one
+         *     commit of the pull request changes against its first parent; Forgejo lists no line counts and no renames for a
+         *     commit. When ProPR cannot read live, the list is empty and `liveFailure` contains the reason.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                    /**
+                     * @description The commit to compare with: the head commit of a completed ProPR review or a revision of the pull request;
+                     *     omitted for every change.
+                     */
+                    compareTo?: string;
+                    /**
+                     * @description A commit of the commit list of the pull request, as a full hash, to list the changes of that commit; omitted for the
+                     *     changes of the pull request. It cannot be combined with `compareTo`.
+                     */
+                    commit?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The file list. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewFilesResponse"];
+                        "application/json": components["schemas"]["PullRequestViewFilesResponse"];
+                        "text/json": components["schemas"]["PullRequestViewFilesResponse"];
+                    };
+                };
+                /**
+                 * @description A part of the identity is missing, or `compareTo` is no commit hash, or neither a reviewed head commit nor a
+                 *     revision of the pull request, or `commit` is no commit hash or not in the commit list of the pull request, or
+                 *     the request names both `commit` and `compareTo`.
+                 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client, or a platform administrator has no elevation that covers it. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ElevationRequiredResponse"];
+                        "application/json": components["schemas"]["ElevationRequiredResponse"];
+                        "text/json": components["schemas"]["ElevationRequiredResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list and no copy. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/file-diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the diff of one changed file of the pull request in the client.
+         * @description The request names the revision of the file list it holds. When the pull request has a new revision, ProPR
+         *     answers 409 with the code `revision_changed` and the current revision, and the caller loads the file list
+         *     again. The diff of a renamed file compares the old path with the new one. ProPR keeps a diff of up to 2 MiB in
+         *     the temporary copy and reads a larger one live on every request. When ProPR cannot read live, the answer has
+         *     the availability `ProviderUnavailable`, and `liveFailure` contains the reason.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                    /** @description The key of the revision of the file list, as the file list returns it in `revisionKey`. */
+                    revision?: string;
+                    /** @description The path of the file, as the file list returns it in `filePath`. */
+                    path?: string;
+                    /** @description The commit to compare with, as for the file list. */
+                    compareTo?: string;
+                    /**
+                     * @description The commit of the pull request whose change of the file the diff shows against its first parent, as for the file
+                     *     list; omitted for the diff of the pull request. `revision` stays the key of the revision of the pull request.
+                     */
+                    commit?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The diff. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewFileDiffResponse"];
+                        "application/json": components["schemas"]["PullRequestViewFileDiffResponse"];
+                        "text/json": components["schemas"]["PullRequestViewFileDiffResponse"];
+                    };
+                };
+                /**
+                 * @description A part of the identity, the revision or the path is missing, or `compareTo` is no commit hash or no reviewed
+                 *     head commit, or `commit` is no commit hash or not in the commit list of the pull request, or the request names
+                 *     both `commit` and `compareTo`.
+                 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client, or a platform administrator has no elevation that covers it. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ElevationRequiredResponse"];
+                        "application/json": components["schemas"]["ElevationRequiredResponse"];
+                        "text/json": components["schemas"]["ElevationRequiredResponse"];
+                    };
+                };
+                /**
+                 * @description The client does not reach the pull request, or the pull request or the commit does not change the file in this
+                 *     revision.
+                 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The pull request has a new revision; the answer holds it. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewRevisionChangedResponse"];
+                        "application/json": components["schemas"]["PullRequestViewRevisionChangedResponse"];
+                        "text/json": components["schemas"]["PullRequestViewRevisionChangedResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list and no copy. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reads the overview and the conversation of the pull request from the provider again.
+         * @description A refresh makes the temporary copy stale and reads the provider at once. ProPR accepts one refresh per copy every
+         *     10 seconds. A platform administrator refreshes only a client whose content the administrator may read, because
+         *     a refresh reads content from the provider.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The state after the refresh. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewStateResponse"];
+                        "application/json": components["schemas"]["PullRequestViewStateResponse"];
+                        "text/json": components["schemas"]["PullRequestViewStateResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client, or a platform administrator has no elevation that covers it. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ElevationRequiredResponse"];
+                        "application/json": components["schemas"]["ElevationRequiredResponse"];
+                        "text/json": components["schemas"]["ElevationRequiredResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The copy was refreshed less than 10 seconds ago; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewRefreshRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestViewRefreshRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestViewRefreshRefusedResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list and no copy. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the iterations or commits of the pull request in the client, newest first.
+         * @description ProPR reads the iterations of an Azure DevOps pull request and the commits of a GitHub, GitLab or Forgejo pull
+         *     request live with the source control connection of the client, at most 250, and keeps the list in the temporary
+         *     copy until the pull request has a new revision. The file list accepts the head commit of each revision in
+         *     `compareTo`. When ProPR cannot read live, the list is empty, and `liveFailure` contains the reason.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The revisions. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewRevisionsResponse"];
+                        "application/json": components["schemas"]["PullRequestViewRevisionsResponse"];
+                        "text/json": components["schemas"]["PullRequestViewRevisionsResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client, or a platform administrator has no elevation that covers it. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ElevationRequiredResponse"];
+                        "application/json": components["schemas"]["ElevationRequiredResponse"];
+                        "text/json": components["schemas"]["ElevationRequiredResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list and no copy. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/commits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the commits of the pull request in the client, in the order of the provider.
+         * @description ProPR reads the commits live with the source control connection of the client, or takes them from the temporary
+         *     copy until the pull request has a new revision. Each commit carries its message, its author and, where the
+         *     provider lists them, its parents. The list holds at most 250 commits; `truncated` is set when the pull request
+         *     has more. The file list and the diff accept each commit in `commit` and then show the changes of that commit
+         *     against its first parent. The retained data of past reviews holds no commits, so when ProPR cannot read live, the
+         *     list is empty and `liveFailure` contains the reason.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The commits. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewCommitsResponse"];
+                        "application/json": components["schemas"]["PullRequestViewCommitsResponse"];
+                        "text/json": components["schemas"]["PullRequestViewCommitsResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client, or a platform administrator has no elevation that covers it. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ElevationRequiredResponse"];
+                        "application/json": components["schemas"]["ElevationRequiredResponse"];
+                        "text/json": components["schemas"]["ElevationRequiredResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list and no copy. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/review-marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the files that the calling user marked as reviewed on the pull request in the client.
+         * @description Each user reads only their own marks. A mark at the current head is valid. A mark at an earlier head commit with
+         *     a diff version stays valid while the file list of the pull request gives the file the same diff version, also
+         *     after a rebase or a force push. Azure DevOps, GitHub and GitLab list diff versions; Forgejo does not. A mark
+         *     without a diff version stays valid while the file did not change since its head commit, which ProPR reads as the
+         *     comparison of the file list, for the 10 newest such head commits. Otherwise, and when ProPR cannot read the file
+         *     list or the comparison, the mark is outdated. For a platform administrator, ProPR reads no provider, also during
+         *     an elevation, and the marks at earlier head commits are outdated. ProPR deletes the marks of a pull request 30
+         *     days after it was merged or closed.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The marks of the caller. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestReviewMarksResponse"];
+                        "application/json": components["schemas"]["PullRequestReviewMarksResponse"];
+                        "text/json": components["schemas"]["PullRequestReviewMarksResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        /**
+         * Marks files of the pull request in the client as reviewed by the calling user, or removes their marks.
+         * @description The request names the head commit of the file list that the user marked the files in, which has to be the current
+         *     head or a revision in the revision list of the pull request. When it is the current head, ProPR stores the diff
+         *     version of each file from the file list of the pull request with the mark, so the mark stays valid while the pull
+         *     request changes the file in the same way, also after a rebase or a force push. A mark at an earlier head commit
+         *     has no diff version and stays valid while the file does not change after that commit. Marking a file again moves
+         *     its mark to the new head commit. A request that only removes marks needs no head commit check. For a platform
+         *     administrator, ProPR reads no provider and accepts only the head commit of the temporary copy.
+         */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The head commit and the files to mark or unmark. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestReviewMarksRequest"];
+                    "text/json": components["schemas"]["PullRequestReviewMarksRequest"];
+                    "application/*+json": components["schemas"]["PullRequestReviewMarksRequest"];
+                };
+            };
+            responses: {
+                /** @description ProPR stored the change. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /**
+                 * @description A part of the identity is missing, the head commit is no commit hash or neither the current head nor a revision of
+                 *     the pull request, ProPR could not read the revisions to check it, the request lists no file, more than 3,000
+                 *     files, a file twice or an invalid path, or the user would hold more than 10,000 marks on the pull request.
+                 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pull-requests/view/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the review jobs and thread passes of the pull request in every client the caller may read.
+         * @description A user reads the clients of their roles, and a platform administrator the clients of the System tenant and
+         *     the clients an elevation covers. A job or a thread pass counts when its provider family, repository, number and
+         *     host agree; its scope and project coordinates are not compared. A job or a pass without a stored host counts
+         *     for the host of its scope coordinate. The totals cover every job and every thread pass. The jobs come in pages,
+         *     newest first, and the answer lists the newest 50 thread passes.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                    /** @description The client whose memory records the answer holds. */
+                    clientId?: string;
+                    /** @description The page of review jobs, from 1; 1 when omitted. */
+                    page?: number;
+                    /** @description The size of a page, from 1 to 100; 20 when omitted. */
+                    pageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The review jobs and thread passes. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewReviewsResponse"];
+                        "application/json": components["schemas"]["PullRequestViewReviewsResponse"];
+                        "text/json": components["schemas"]["PullRequestViewReviewsResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller may not read the requested client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ElevationRequiredResponse"];
+                        "application/json": components["schemas"]["ElevationRequiredResponse"];
+                        "text/json": components["schemas"]["ElevationRequiredResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/action-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tells which votes the caller can cast and which actions the caller can take on the pull request in the client, and
+         *     returns the readiness of the pull request.
+         * @description The answer lists the votes of the provider in the order of the vote menu, each with its availability and the
+         *                         reason when it is unavailable, the personal token ProPR would use, the current vote of the account of that
+         *                         token, and the readiness: the reviewers and their votes, whether the provider can merge the pull request now
+         *                         and what blocks it, and the merge options of the repository. ProPR offers only the votes that the provider
+         *                         has, and no reset on GitHub and Forgejo.
+         *
+         *     `actions` lists merge, close, reopen, ready and draft under the labels of the provider, each with
+         *                         its availability: the state of the pull request decides, and a merge also needs no queued completion, no
+         *                         conflicts and no blockers. On Azure DevOps, `bypass` holds whether ProPR offers the caller a
+         *                         completion despite blocking branch policies: a blocking policy keeps the completion back, and the caller
+         *                         holds a membership in the client with the role Client administrator. A completion that only blocking
+         *                         policies keep back stays available to such a caller.
+         *
+         *     ProPR reads the readiness with the connection of the client and keeps it in the temporary copy for one
+         *                         minute. With `fresh=true`, ProPR reads it again when it is older than ten seconds, as the vote menu
+         *                         needs it.
+         *
+         *     An installation without the capability `pull-request-actions` answers with the readiness and with
+         *                         `unlicensed` in `code`, in every vote, in every action and in `bypass`, with the message of
+         *                         the capability.
+         *
+         *     The readiness is content of the tenant, because it can hold text of the provider such as a merge failure
+         *                         message. A platform administrator without an elevation that covers the client gets `elevation_required`
+         *                         and no readiness, and ProPR reads no provider. Under an elevation, ProPR records the read in the audit history
+         *                         of the tenant before it answers, and answers 503 without the readiness when it cannot write the record.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                    /** @description Whether the readiness has to be at most ten seconds old. */
+                    fresh?: boolean;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The votes of the caller and the readiness of the pull request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionAccessResponse"];
+                        "application/json": components["schemas"]["PullRequestActionAccessResponse"];
+                        "text/json": components["schemas"]["PullRequestActionAccessResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /**
+                 * @description The installation has no database, so there is no pull request list, or ProPR could not record the read of a
+                 *     platform administrator under an elevation.
+                 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Casts or withdraws the caller's vote on the pull request with the caller's personal token.
+         * @description ProPR checks the request before it looks for a token: an unknown vote, a vote other than `reset`
+         *                         without the full head commit in `headSha`, a text of more than 8,000 characters, a missing text where
+         *                         the provider requires one (a change request on GitHub and Forgejo), and a text where the provider takes none
+         *                         answer 400. The token is the one that `action-access` names. ProPR then applies the rules of the vote
+         *                         menu to a readiness that is at most ten seconds old, and for a vote other than `reset` it reads the head
+         *                         commit from the provider and answers 409 with `revision_changed` and the current revision when it is not
+         *                         `headSha`.
+         *
+         *     After the vote, ProPR reads the state of the PR view and the readiness again, writes the reviewers into the
+         *                         pull request list of the client, and answers with both. When a read after the vote fails, the answer is still
+         *                         200, without the state or the access. A platform administrator votes only under an elevation that covers the
+         *                         client; ProPR records the write before it calls the provider, and the read of the readiness in the answer
+         *                         after it. When the elevation ends during the vote, the access carries `elevation_required` and no
+         *                         readiness, and when ProPR cannot record the read, it answers 503 although the provider recorded the vote.
+         *
+         *     GitHub and Forgejo bind the vote to `headSha`, and so does GitLab for an approval. Azure DevOps votes and
+         *                         GitLab change requests carry no commit, so a commit that arrives between the check of the head and the write
+         *                         can still be covered by the vote. After an answer that leaves open whether the provider recorded the vote,
+         *                         the caller reads the current vote from `action-access` before it votes again.
+         */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The vote, the head commit that the caller saw and the text. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestVoteCastRequest"];
+                    "text/json": components["schemas"]["PullRequestVoteCastRequest"];
+                    "application/*+json": components["schemas"]["PullRequestVoteCastRequest"];
+                };
+            };
+            responses: {
+                /** @description The provider recorded the vote. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionResultResponse"];
+                        "application/json": components["schemas"]["PullRequestActionResultResponse"];
+                        "text/json": components["schemas"]["PullRequestActionResultResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing, or the vote, the head commit or the text is not valid for the provider. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller may not vote: the role in the client, the tenant switch for personal tokens, a missing or refused
+                 *     token, a token without the permission, or a token of the connection's account. A platform administrator has no
+                 *     elevation that covers the client.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, the head commit changed, the pull request is not open, the provider
+                 *     refuses the vote to the author, or the provider has no such vote. An installation without the capability
+                 *     `pull-request-actions` answers `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the vote, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description The installation has no database, or ProPR could not record the write or the read of a platform administrator. A
+                 *     failed record of the read follows the vote, so the provider recorded the vote.
+                 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merges or completes the pull request with the caller's personal token.
+         * @description ProPR checks the request before it looks for a token: a missing or shortened `headSha`, a strategy that
+         *                         the provider does not have, `squash` outside GitLab, `transitionWorkItems` outside Azure DevOps, a
+         *                         message of more than 8,000 characters, and a bypass without a reason of 1 to 500 characters answer 400. An
+         *                         option that the request leaves out takes the default of the repository from the merge options of
+         *                         `action-access`.
+         *
+         *     The token is the one that `action-access` names. ProPR then reads the readiness again when it is older
+         *                         than ten seconds, refuses a pull request that is not open with `state_changed`, a queued Azure DevOps
+         *                         completion with `completion_queued`, and options that the repository does not allow with
+         *                         `strategy_not_allowed`. It reads the head commit from the provider and answers `revision_changed`
+         *                         with the current revision when it is not `headSha`, and passes `headSha` to the provider, which
+         *                         refuses the merge when a push arrives after the check.
+         *
+         *     A bypass of Azure DevOps branch policies needs a membership of the caller in the client with the role Client
+         *                         administrator. A client user, a tenant administrator without such a membership and a platform administrator,
+         *                         also with a membership and under an elevation, receive `bypass_role`, and a bypass on another provider
+         *                         receives `action_unsupported`. ProPR records the
+         *                         bypass with its reason in the audit history of the tenant before it sends the completion, and answers 503 with
+         *                         `audit_unavailable` and sends nothing when it cannot write the record.
+         *
+         *     The answer is 200 with `merged`, or 202 with `queued` when Azure DevOps completes the pull request
+         *                         later. After a merge, ProPR writes the state into the pull request list of the client. A refusal of the
+         *                         provider because of a policy, an approval, a check or a discussion answers `merge_blocked` with the
+         *                         reasons of a new readiness read, and conflicts answer `merge_conflict`. For a platform administrator these
+         *                         reasons are a content read: ProPR checks the elevation again and records the read before it answers, and
+         *                         leaves the reasons out when the elevation ended during the merge or the record fails.
+         *
+         *     GitLab takes no strategy at the merge and merges with the merge method of the project. A strategy for
+         *                         GitLab other than the method that ProPR read, or any strategy when ProPR could not read the method, answers
+         *                         `strategy_not_allowed`.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The head commit that the caller saw and the options of the merge. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestMergeActionRequest"];
+                    "text/json": components["schemas"]["PullRequestMergeActionRequest"];
+                    "application/*+json": components["schemas"]["PullRequestMergeActionRequest"];
+                };
+            };
+            responses: {
+                /** @description The provider merged the pull request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionResultResponse"];
+                        "application/json": components["schemas"]["PullRequestActionResultResponse"];
+                        "text/json": components["schemas"]["PullRequestActionResultResponse"];
+                    };
+                };
+                /** @description Azure DevOps queued the completion and completes the pull request later. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionResultResponse"];
+                        "application/json": components["schemas"]["PullRequestActionResultResponse"];
+                        "text/json": components["schemas"]["PullRequestActionResultResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing, or an option of the merge is not valid for the provider. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller may not merge: the role in the client, the role for a bypass, the tenant switch for personal tokens,
+                 *     a missing or refused token, a token without the permission, or a token of the connection's account. A platform
+                 *     administrator has no elevation that covers the client.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, the provider has no bypass of branch policies, the head commit
+                 *     changed, the pull request is not open, a completion is queued, the repository does not allow the options, or
+                 *     the provider refused the merge because of a policy or conflicts. An installation without the capability
+                 *     `pull-request-actions` answers `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the merge for another reason, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description The installation has no database, or ProPR could not record the bypass, the write or the read of a platform
+                 *     administrator. A failed record of the read follows the merge, so the provider merged the pull request.
+                 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Closes the pull request without a merge, or abandons it on Azure DevOps, with the caller's personal token.
+         * @description The token is the one that `action-access` names. ProPR reads the pull request from the provider and
+         *                         answers `state_changed` with the current state when it is merged or already closed. A close carries no
+         *                         head commit, because it does not depend on the code. After the close, ProPR writes the state and the closing
+         *                         time into the pull request list of the client, and answers with the state of the PR view and the access.
+         *
+         *     A platform administrator closes only under an elevation that covers the client; ProPR records the write
+         *                         before it calls the provider, and the read of the readiness in the answer after it.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The provider closed the pull request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionResultResponse"];
+                        "application/json": components["schemas"]["PullRequestActionResultResponse"];
+                        "text/json": components["schemas"]["PullRequestActionResultResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller may not close the pull request: the role in the client, the tenant switch for personal tokens, a
+                 *     missing or refused token, a token without the permission, or a token of the connection's account. A platform
+                 *     administrator has no elevation that covers the client.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, the pull request is merged or already closed, or ProPR does not
+                 *     close pull requests on the provider. An installation without the capability `pull-request-actions` answers
+                 *     `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the close, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description The installation has no database, or ProPR could not record the write or the read of a platform administrator. A
+                 *     failed record of the read follows the close, so the provider closed the pull request.
+                 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopens a closed pull request, or reactivates it on Azure DevOps, with the caller's personal token.
+         * @description The token is the one that `action-access` names. ProPR reads the pull request from the provider and
+         *                         answers `state_changed` with the current state when it is open or merged, because no provider reopens a
+         *                         merged pull request. After the reopening, ProPR writes the state into the pull request list of the client,
+         *                         and answers with the state of the PR view and the access.
+         *
+         *     A platform administrator reopens only under an elevation that covers the client; ProPR records the write
+         *                         before it calls the provider, and the read of the readiness in the answer after it.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The provider reopened the pull request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionResultResponse"];
+                        "application/json": components["schemas"]["PullRequestActionResultResponse"];
+                        "text/json": components["schemas"]["PullRequestActionResultResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller may not reopen the pull request: the role in the client, the tenant switch for personal tokens, a
+                 *     missing or refused token, a token without the permission, or a token of the connection's account. A platform
+                 *     administrator has no elevation that covers the client.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, the pull request is open or merged, the provider refuses to reopen
+                 *     it, or ProPR does not reopen pull requests on the provider. An installation without the capability
+                 *     `pull-request-actions` answers `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the reopening, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description The installation has no database, or ProPR could not record the write or the read of a platform administrator. A
+                 *     failed record of the read follows the reopening, so the provider reopened the pull request.
+                 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publishes a draft, or marks it as ready for review, with the caller's personal token.
+         * @description The token is the one that `action-access` names. ProPR reads the pull request from the provider and
+         *                         answers `state_changed` with the current state when it is not a draft. Forgejo marks a draft by the
+         *                         prefix `WIP:` or `[WIP]` of its title, so ProPR removes the prefix there, and answers
+         *                         `action_unsupported` for a draft whose title starts with another prefix. After the publishing, ProPR
+         *                         writes the open state into the pull request list of the client, and answers with the state of the PR view
+         *                         and the access.
+         *
+         *     A platform administrator publishes only under an elevation that covers the client; ProPR records the write
+         *                         before it calls the provider, and the read of the readiness in the answer after it.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The provider published the pull request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionResultResponse"];
+                        "application/json": components["schemas"]["PullRequestActionResultResponse"];
+                        "text/json": components["schemas"]["PullRequestActionResultResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller may not publish the pull request: the role in the client, the tenant switch for personal tokens, a
+                 *     missing or refused token, a token without the permission, or a token of the connection's account. A platform
+                 *     administrator has no elevation that covers the client.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, the pull request is not a draft, or ProPR cannot publish it on the
+                 *     provider, such as a Forgejo draft with a title prefix that ProPR does not know. An installation without the
+                 *     capability `pull-request-actions` answers `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the publishing, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description The installation has no database, or ProPR could not record the write or the read of a platform administrator. A
+                 *     failed record of the read follows the publishing, so the provider published the pull request.
+                 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Converts an open pull request to a draft with the caller's personal token.
+         * @description The token is the one that `action-access` names. ProPR reads the pull request from the provider and
+         *                         answers `state_changed` with the current state when it is a draft, closed or merged. Azure DevOps removes
+         *                         all votes of the pull request with the conversion. On Forgejo, ProPR puts the prefix `WIP:` before the
+         *                         title, and when the instance does not treat that prefix as a draft, ProPR changes the title back and answers
+         *                         `action_unsupported`. After the conversion, ProPR writes the draft state into the pull request list of
+         *                         the client, and answers with the state of the PR view and the access.
+         *
+         *     A platform administrator converts a pull request only under an elevation that covers the client; ProPR
+         *                         records the write before it calls the provider, and the read of the readiness in the answer after it.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The provider converted the pull request to a draft. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionResultResponse"];
+                        "application/json": components["schemas"]["PullRequestActionResultResponse"];
+                        "text/json": components["schemas"]["PullRequestActionResultResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller may not convert the pull request: the role in the client, the tenant switch for personal tokens, a
+                 *     missing or refused token, a token without the permission, or a token of the connection's account. A platform
+                 *     administrator has no elevation that covers the client.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, the pull request is a draft, closed or merged, or ProPR cannot
+                 *     convert it on the provider, such as on a Forgejo instance that does not treat the prefix WIP: as a draft. An
+                 *     installation without the capability `pull-request-actions` answers `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the conversion, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestActionRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description The installation has no database, or ProPR could not record the write or the read of a platform administrator. A
+                 *     failed record of the read follows the conversion, so the provider converted the pull request.
+                 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/comment-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tells whether the caller can comment on the pull request in the client, and with which personal token.
+         * @description The answer contains the reason when the caller cannot comment, the label and account of the token ProPR would use,
+         *     and the thread statuses the provider accepts. A platform administrator without an elevation that covers the
+         *     client gets `elevation_required`. An installation without the capability `pull-request-actions`
+         *     answers `unlicensed` for every caller, with the message of the capability.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The comment access of the caller. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentAccessResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentAccessResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentAccessResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database, so there is no pull request list. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Posts a general comment, or a new thread on lines of a changed file, with the caller's personal token.
+         * @description Without an anchor, the comment has no file and no line: an issue comment on GitHub and Forgejo, a discussion
+         *                         on GitLab and a thread without a file on Azure DevOps. ProPR posts the text unchanged, reads the conversation
+         *                         again and returns the new state of the PR view.
+         *
+         *     With an anchor, the comment starts a thread on lines of a file: a review comment on GitHub and Forgejo, a
+         *                         discussion with a position on GitLab and a thread with a file context on Azure DevOps. Before the write,
+         *                         ProPR reads the revision of the pull request from the provider and answers 409 with
+         *                         `revision_changed` and the current revision when it differs from `anchor.revisionKey`, and 409
+         *                         with `line_outside_diff` when the revision does not change the file, ProPR has no diff of it, or the
+         *                         lines do not lie in one hunk of the diff on their side. A provider that refuses the position answers 409
+         *                         with `anchor_refused`. GitLab and Forgejo have no ranges, so a range is a comment on its last line.
+         *                         ProPR appends the quote to the text as a quoted fence. The key of a new thread on GitHub and Forgejo comes
+         *                         from the conversation that ProPR reads after the write, and it is null when that read does not list the
+         *                         comment yet.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The text of the comment and, for a thread on lines, its anchor. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestCommentRequest"];
+                    "text/json": components["schemas"]["PullRequestCommentRequest"];
+                    "application/*+json": components["schemas"]["PullRequestCommentRequest"];
+                };
+            };
+            responses: {
+                /** @description The provider created the comment. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                    };
+                };
+                /**
+                 * @description A part of the identity is missing, the text is empty or longer than 8,000 characters, or a field of the anchor is
+                 *     missing or out of range.
+                 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller may not comment: the role in the client, the tenant switch for personal tokens, a missing or refused
+                 *     token, a token without the permission, or a token of the connection's account. A platform administrator has no
+                 *     elevation that covers the client.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, or for a comment on lines the revision changed, the lines are not
+                 *     part of the diff, or the provider refused the position. An installation without the capability
+                 *     `pull-request-actions` answers `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the comment, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The installation has no database, or ProPR could not record the write of a platform administrator. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/comments/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Posts a reply to a thread of the pull request with the caller's personal token.
+         * @description The reply joins the thread on Azure DevOps and GitLab and the review thread on GitHub. On Forgejo, a reply to a
+         *     thread on a line is a new review comment on the same path, side and line, which the conversation lists in the
+         *     same thread. A GitHub issue comment, a GitHub review summary and a Forgejo comment without a line have no
+         *     thread, so the reply there is a new comment or review that opens with a quote of the answered comment.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The thread and the text of the reply. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestCommentReplyRequest"];
+                    "text/json": components["schemas"]["PullRequestCommentReplyRequest"];
+                    "application/*+json": components["schemas"]["PullRequestCommentReplyRequest"];
+                };
+            };
+            responses: {
+                /** @description The provider created the reply. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing, the thread key is missing, or the text is empty or too long. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller may not comment, as for a general comment. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request, or the thread no longer exists. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, or the thread is an entry that takes no reply. An installation
+                 *     without the capability `pull-request-actions` answers `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the reply, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The installation has no database, or ProPR could not record the write of a platform administrator. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/comments/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Changes the status of a thread of the pull request with the caller's personal token.
+         * @description Azure DevOps accepts every status. GitHub and GitLab resolve a thread for `fixed`, `wontFix`,
+         *     `closed` and `byDesign`, and reopen it for `active` and `pending`; a GitHub issue comment, a
+         *     review summary and a GitLab comment without a resolvable discussion have no status. Forgejo offers no status
+         *     change through its API.
+         */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The thread and the new status. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestThreadStatusRequest"];
+                    "text/json": components["schemas"]["PullRequestThreadStatusRequest"];
+                    "application/*+json": components["schemas"]["PullRequestThreadStatusRequest"];
+                };
+            };
+            responses: {
+                /** @description The provider changed the status. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing, the thread key is missing, or the status name is unknown. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller may not comment, as for a general comment. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request, or the thread no longer exists. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, or the thread or the provider has no status to change. An
+                 *     installation without the capability `pull-request-actions` answers `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the change, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The installation has no database, or ProPR could not record the write of a platform administrator. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/comments/own": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replaces the text of a comment of the account of the caller's personal token.
+         * @description ProPR looks up the thread and the comment in the conversation that it reads with the connection of the client,
+         *     and edits the comment only when its author is the account of the covering token at the last verification of the
+         *     token, compared without case. The kinds of thread in which the provider allows the edit are listed in
+         *     `editableThreadKinds` of the comment access: general comments and comments in threads on files on every
+         *     provider, and review summaries on GitHub. ProPR sends the text unchanged, reads the conversation again and
+         *     answers with the new state.
+         */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The thread, the comment and the new text. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestOwnCommentEditRequest"];
+                    "text/json": components["schemas"]["PullRequestOwnCommentEditRequest"];
+                    "application/*+json": components["schemas"]["PullRequestOwnCommentEditRequest"];
+                };
+            };
+            responses: {
+                /** @description The provider changed the comment. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                    };
+                };
+                /** @description A part of the identity, the thread key or the comment id is missing, or the text is empty or too long. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller may not comment, as for a general comment, or the comment belongs to another account
+                 *     (`not_own_comment`).
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request, or the thread or the comment no longer exists. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, or the provider cannot edit this kind of comment
+                 *     (`action_unsupported`). An installation without the capability `pull-request-actions` answers
+                 *     `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the change, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The installation has no database, or ProPR could not record the write of a platform administrator. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Deletes a comment of the account of the caller's personal token.
+         * @description The thread key and the comment id come in the query, because a request body on a DELETE has no defined meaning.
+         *     ProPR checks the comment as for an edit; the kinds of thread in which the provider allows the deletion are listed
+         *     in `deletableThreadKinds` of the comment access, and no provider deletes a review summary. After the
+         *     deletion, ProPR reads the conversation again and answers with the key of the thread that holds the other
+         *     comments of the thread. On Forgejo the key of a thread on a line holds its first comment, so the key changes
+         *     when the first comment is deleted.
+         */
+        delete: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                    /** @description The key of the thread of the comment, as the conversation returns it in `threadId`. */
+                    threadKey?: string;
+                    /** @description The identifier of the comment, as the conversation returns it in `commentId`. */
+                    commentId?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The provider deleted the comment. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                    };
+                };
+                /** @description A part of the identity, the thread key or the comment id is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The caller may not comment, as for a general comment, or the comment belongs to another account
+                 *     (`not_own_comment`).
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request, or the thread or the comment no longer exists. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, or the provider cannot delete this kind of comment
+                 *     (`action_unsupported`). An installation without the capability `pull-request-actions` answers
+                 *     `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the deletion, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The installation has no database, or ProPR could not record the write of a platform administrator. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/review-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the drafts of the caller's review of a pull request.
+         * @description Only the user who wrote a draft reads it. The answer lists drafts of no other user, also for an administrator.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The drafts in the order in which the caller wrote them. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestReviewDraftsResponse"];
+                        "application/json": components["schemas"]["PullRequestReviewDraftsResponse"];
+                        "text/json": components["schemas"]["PullRequestReviewDraftsResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client, or a platform administrator has no elevation that covers the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Adds a comment, a reply or a status change to the caller's review without sending it to the provider.
+         * @description ProPR checks the thread or the lines of the draft against the pull request as it is now. The personal token is
+         *     checked when the caller posts the draft. ProPR stores the draft encrypted until the caller posts or deletes it, and
+         *     deletes it at the latest 30 days after the pull request was merged or closed.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description What the draft writes. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestReviewDraftRequest"];
+                    "text/json": components["schemas"]["PullRequestReviewDraftRequest"];
+                    "application/*+json": components["schemas"]["PullRequestReviewDraftRequest"];
+                };
+            };
+            responses: {
+                /** @description The stored draft. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestReviewDraftResponse"];
+                        "application/json": components["schemas"]["PullRequestReviewDraftResponse"];
+                        "text/json": components["schemas"]["PullRequestReviewDraftResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing, or the fields of the draft do not fit together or are out of range. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The role of the caller does not allow comments, or a platform administrator has no elevation that covers the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The client does not reach the pull request, or the thread no longer exists. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR cannot read the pull request live now, the thread takes no reply or no status, the revision changed, or the
+                 *     lines are not part of the diff. An installation without the capability `pull-request-actions` answers
+                 *     `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The provider could not be reached for the check. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The installation has no database, or ProPR could not record the write of a platform administrator. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        /** Deletes every draft of the caller's review. A draft that a request posts now stays. */
+        delete: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The drafts were deleted. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/review-drafts/{draftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Changes the text or the status of a draft, or makes a comment on lines a general comment.
+         * @description A change removes the reason of the last refusal. An unconfirmed draft stays unconfirmed.
+         */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The draft. */
+                    draftId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The change. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestReviewDraftChangeRequest"];
+                    "text/json": components["schemas"]["PullRequestReviewDraftChangeRequest"];
+                    "application/*+json": components["schemas"]["PullRequestReviewDraftChangeRequest"];
+                };
+            };
+            responses: {
+                /** @description The changed draft. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestReviewDraftResponse"];
+                        "application/json": components["schemas"]["PullRequestReviewDraftResponse"];
+                        "text/json": components["schemas"]["PullRequestReviewDraftResponse"];
+                    };
+                };
+                /**
+                 * @description A part of the identity is missing, the text is empty or too long, the status is unknown, or the change does not fit
+                 *     the draft, such as a text for a status change.
+                 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client, or a platform administrator has no elevation that covers the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The draft does not exist any more, a request posts it now, or another request changed it at the same time
+                 *     (`draft_unavailable`). An installation without the
+                 *     capability `pull-request-actions` answers `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database, or ProPR could not record the write of a platform administrator. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /** Deletes a draft. A draft that a request posts now stays. */
+        delete: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The draft. */
+                    draftId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The draft is not part of the review any more. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/review-drafts/{draftId}/post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Posts one draft now with the caller's personal token.
+         * @description ProPR also posts a draft whose earlier write the provider did not confirm, so the caller looks at the conversation
+         *     first. A comment on lines follows its lines when the pull request has a new revision that contains the lines with
+         *     the same text once. A posted draft leaves the review. A refused draft stays in the review with the reason.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                    /** @description The draft. */
+                    draftId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The provider confirmed the write. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentWrittenResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller may not comment, as for a comment without a draft. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The thread no longer exists, or the client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /**
+                 * @description ProPR refused the draft for the reasons of a comment without a draft, the draft does not exist any more, or another
+                 *     request posts it now (`draft_unavailable`). An installation without the capability `pull-request-actions`
+                 *     answers `premium_feature_unavailable`.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The provider limits the requests of the caller's account; the Retry-After header gives the seconds to wait. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The provider refused the comment, did not confirm it, or could not be reached. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "application/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                        "text/json": components["schemas"]["PullRequestCommentRefusedResponse"];
+                    };
+                };
+                /** @description The installation has no database, or ProPR could not record the write of a platform administrator. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/pull-requests/view/review-drafts/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Posts the given drafts of the caller's review one after the other with the caller's personal token.
+         * @description Each draft has its own result. A draft that the request does not list stays in the review. ProPR leaves out unconfirmed drafts, because their comments can exist already. A
+         *     refused draft stays in the review with the reason, and ProPR goes on with the next one. After a refusal that
+         *     concerns every draft, ProPR stops, and the other drafts stay in the review.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The provider family. */
+                    provider?: components["schemas"]["ScmProvider"];
+                    /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+                    host?: string;
+                    /** @description The provider identifier of the repository. */
+                    repository?: string;
+                    /** @description The number of the pull request. */
+                    number?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The client. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The drafts to post. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestReviewSubmitRequest"];
+                    "text/json": components["schemas"]["PullRequestReviewSubmitRequest"];
+                    "application/*+json": components["schemas"]["PullRequestReviewSubmitRequest"];
+                };
+            };
+            responses: {
+                /** @description The result of every draft that ProPR tried to post, also when ProPR or the provider refused some or all of them. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestReviewSubmissionResponse"];
+                        "application/json": components["schemas"]["PullRequestReviewSubmissionResponse"];
+                        "text/json": components["schemas"]["PullRequestReviewSubmissionResponse"];
+                    };
+                };
+                /** @description A part of the identity is missing, or the request lists no draft. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated, or it does not come from a user. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller has no role in the client, or a platform administrator has no elevation that covers the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The client does not reach the pull request. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestViewErrorResponse"];
+                        "application/json": components["schemas"]["PullRequestViewErrorResponse"];
+                        "text/json": components["schemas"]["PullRequestViewErrorResponse"];
+                    };
+                };
+                /** @description An installation without the capability `pull-request-actions` answers `premium_feature_unavailable`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PremiumFeatureUnavailablePayload"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PremiumFeatureUnavailablePayload"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PremiumFeatureUnavailablePayload"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database, or ProPR could not record the write of a platform administrator. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -17774,6 +24760,13 @@ export interface paths {
          *         client's source-control credential at a repository the client never configured. Any user with
          *         at least MeisterDev.ProPR.Domain.Enums.ClientRole.ClientUser for the client may trigger a review, matching
          *         restart, which also spends money and is deliberately not administrator-gated.
+         *     When no configuration covers the coordinates, a repository that the pull request list found in
+         *         an enabled scope of an active connection of this client covers them. Such a review runs with
+         *         the client's defaults: the client's review strategy, every code-knowledge source of the client,
+         *         the model's own temperature, and the exclusions and instructions of the repository. A review
+         *         requested here also ends a pause of automatic reviews that a stop recorded for the pull request.
+         *         A request with a tenant machine credential gets no such coverage, because the repository limit of
+         *         the hosted platform counts enabled review targets only.
          */
         post: {
             parameters: {
@@ -17805,15 +24798,15 @@ export interface paths {
                         "text/json": components["schemas"]["ReviewByCoordinatesResponse"];
                     };
                 };
-                /** @description One of the coordinates is missing or empty. */
+                /** @description The body cannot be read, or one of the coordinates is missing, empty or too long. */
                 400: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "text/plain": components["schemas"]["ProblemDetails"];
-                        "application/json": components["schemas"]["ProblemDetails"];
-                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ReviewCoordinatesErrorResponse"];
+                        "application/json": components["schemas"]["ReviewCoordinatesErrorResponse"];
+                        "text/json": components["schemas"]["ReviewCoordinatesErrorResponse"];
                     };
                 };
                 /** @description Missing or invalid credentials. */
@@ -17827,7 +24820,7 @@ export interface paths {
                         "text/json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Caller lacks `ClientUser` for the client, or no configuration covers the coordinates. */
+                /** @description Caller lacks `ClientUser` for the client, or neither a configuration nor an enabled scope covers the coordinates. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -17880,6 +24873,95 @@ export interface paths {
                         "text/plain": components["schemas"]["ReviewByCoordinatesResponse"];
                         "application/json": components["schemas"]["ReviewByCoordinatesResponse"];
                         "text/json": components["schemas"]["ReviewByCoordinatesResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/reviewing/jobs/by-coordinates/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the reviews of a pull request identified by its coordinates and pause its automatic reviews.
+         * @description ProPR stops every running, queued, budget-held and admission-held review job of the pull request in this
+         *     client and records the head commit of the pull request. The crawl and the webhooks of the client create no
+         *     review of the pull request while its head commit stays the same. A new head commit ends the pause, and so
+         *     does a review that a user starts. ProPR removes the pause when the pull request is merged or closed. A
+         *     blocked pull request stays blocked; blocking is a separate action that lasts until an administrator lifts it. Any user with at least `ClientUser` for the client may stop reviews this way,
+         *     because a user with that role can also start them.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The client whose review jobs are stopped. */
+                    clientId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The pull request's coordinates. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["SubmitReviewByCoordinatesRequest"];
+                    "text/json": components["schemas"]["SubmitReviewByCoordinatesRequest"];
+                    "application/*+json": components["schemas"]["SubmitReviewByCoordinatesRequest"];
+                };
+            };
+            responses: {
+                /** @description The jobs were stopped and the pause was recorded. The list of stopped jobs can be empty. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ReviewsStoppedByCoordinatesResponse"];
+                        "application/json": components["schemas"]["ReviewsStoppedByCoordinatesResponse"];
+                        "text/json": components["schemas"]["ReviewsStoppedByCoordinatesResponse"];
+                    };
+                };
+                /** @description The body cannot be read, or one of the coordinates is missing, empty or too long. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ReviewCoordinatesErrorResponse"];
+                        "application/json": components["schemas"]["ReviewCoordinatesErrorResponse"];
+                        "text/json": components["schemas"]["ReviewCoordinatesErrorResponse"];
+                    };
+                };
+                /** @description Missing or invalid credentials. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Caller lacks `ClientUser` for the client. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
                     };
                 };
             };
@@ -19604,6 +26686,733 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenantId}/ai-definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the instructions, skills and agents of the tenant.
+         * @description The list is ordered by kind and, within a kind, by the order that decides the order of the instructions in the chat.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The tenant. */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The definitions without their texts. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinitionList"];
+                        "application/json": components["schemas"]["AiDefinitionList"];
+                        "text/json": components["schemas"]["AiDefinitionList"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Tenant administrator of the tenant. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The tenant does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Creates an instruction, a skill or an agent.
+         * @description ProPR stores the definition as the last of its kind and writes `ai.definition.created` into the audit history of the
+         *     tenant. The text must not contain secrets, because the model can repeat it in an answer.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The tenant. */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The kind and the content. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateAiDefinitionRequest"];
+                    "text/json": components["schemas"]["CreateAiDefinitionRequest"];
+                    "application/*+json": components["schemas"]["CreateAiDefinitionRequest"];
+                };
+            };
+            responses: {
+                /** @description The stored definition. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinition"];
+                        "application/json": components["schemas"]["AiDefinition"];
+                        "text/json": components["schemas"]["AiDefinition"];
+                    };
+                };
+                /** @description The body breaks a rule, or another definition of the kind has the name (`definition_name_taken`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Tenant administrator of the tenant. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The tenant does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation lacks the licensed capability `ai-chat`, or `ai-tasks` for an agent (`premium_feature_unavailable`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenantId}/ai-definitions/{definitionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads an instruction, a skill or an agent with the content of its newest version. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The tenant. */
+                    tenantId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The definition. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinition"];
+                        "application/json": components["schemas"]["AiDefinition"];
+                        "text/json": components["schemas"]["AiDefinition"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Tenant administrator of the tenant. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The tenant or the definition does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        /**
+         * Replaces an instruction, a skill or an agent.
+         * @description A changed content becomes a new version, and the earlier versions stay readable. A change of `enabled` alone adds no
+         *     version. ProPR writes `ai.definition.updated` into the audit history of the tenant.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The tenant. */
+                    tenantId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The version that the caller read and the new content. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReplaceAiDefinitionRequest"];
+                    "text/json": components["schemas"]["ReplaceAiDefinitionRequest"];
+                    "application/*+json": components["schemas"]["ReplaceAiDefinitionRequest"];
+                };
+            };
+            responses: {
+                /** @description The stored definition. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinition"];
+                        "application/json": components["schemas"]["AiDefinition"];
+                        "text/json": components["schemas"]["AiDefinition"];
+                    };
+                };
+                /** @description The body breaks a rule, or another definition of the kind has the name (`definition_name_taken`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Tenant administrator of the tenant. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The tenant or the definition does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description A newer version exists (`definition_changed`), or the installation lacks the licensed capability `ai-chat`, or `ai-tasks` for an agent. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Deletes an instruction, a skill or an agent with its versions.
+         * @description ProPR writes `ai.definition.deleted` into the audit history of the tenant.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The tenant. */
+                    tenantId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ProPR deleted the definition. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Tenant administrator of the tenant. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The tenant or the definition does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation lacks the licensed capability `ai-chat` (`premium_feature_unavailable`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenantId}/ai-definitions/{definitionId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the saved versions of a definition, the newest first. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The tenant. */
+                    tenantId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The versions. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinitionVersionList"];
+                        "application/json": components["schemas"]["AiDefinitionVersionList"];
+                        "text/json": components["schemas"]["AiDefinitionVersionList"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Tenant administrator of the tenant. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The tenant or the definition does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenantId}/ai-definitions/{definitionId}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reads the content of a saved version.
+         * @description A replacement with this content saves it as the newest version.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The tenant. */
+                    tenantId: string;
+                    /** @description The definition. */
+                    definitionId: string;
+                    /** @description The number of the version. */
+                    version: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The content. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinitionContent"];
+                        "application/json": components["schemas"]["AiDefinitionContent"];
+                        "text/json": components["schemas"]["AiDefinitionContent"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Tenant administrator of the tenant. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The tenant, the definition or the version does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenantId}/ai-definitions/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Sets the order of the instructions, the skills or the agents.
+         * @description The list holds every definition of the kind that the tenant owns. ProPR writes `ai.definition.order_updated` into the
+         *     audit history of the tenant when the order changes.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The tenant. */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The kind and the definitions in their new order. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetAiDefinitionOrderRequest"];
+                    "text/json": components["schemas"]["SetAiDefinitionOrderRequest"];
+                    "application/*+json": components["schemas"]["SetAiDefinitionOrderRequest"];
+                };
+            };
+            responses: {
+                /** @description The definitions in their new order. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AiDefinitionList"];
+                        "application/json": components["schemas"]["AiDefinitionList"];
+                        "text/json": components["schemas"]["AiDefinitionList"];
+                    };
+                };
+                /** @description The body breaks a rule. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The caller is no Tenant administrator of the tenant. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The tenant does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"];
+                        "application/json": components["schemas"]["ChatErrorResponse"];
+                        "text/json": components["schemas"]["ChatErrorResponse"];
+                    };
+                };
+                /** @description The list is not the stored list of the kind (`definition_changed`), or the installation lacks the licensed capability `ai-chat`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["ChatErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants/{tenantId}/audit-entries": {
         parameters: {
             query?: never;
@@ -20585,7 +28394,13 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        /** Applies partial tenant policy updates. */
+        /**
+         * Applies partial tenant policy updates.
+         * @description A patch that sets `chatPolicy` or `chatRetentionDays` needs the licensed capability `ai-chat`,
+         *     and a patch that sets `budget` or `reviewLimits` needs `budgeting`. Without the capability,
+         *     ProPR answers 409 with `premium_feature_unavailable` and changes nothing. A patch of other fields needs
+         *     neither capability.
+         */
         patch: {
             parameters: {
                 query?: never;
@@ -20656,6 +28471,20 @@ export interface paths {
                         "text/plain": components["schemas"]["ProblemDetails"];
                         "application/json": components["schemas"]["ProblemDetails"];
                         "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /**
+                 * @description The tenant is the System tenant, which ProPR does not change, or the patch sets a field of a licensed
+                 *     capability that the installation lacks (`premium_feature_unavailable`).
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["TenantErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "application/json": components["schemas"]["TenantErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
+                        "text/json": components["schemas"]["TenantErrorResponse"] | components["schemas"]["PremiumFeatureUnavailablePayload"];
                     };
                 };
             };
@@ -23639,6 +31468,503 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/me/scm-credentials/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the hosts and organizations for which the user may store a personal token. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Whether a tenant permits personal tokens, and the hosts and organizations of the user's clients. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonalScmCredentialOptionsResponse"];
+                        "application/json": components["schemas"]["PersonalScmCredentialOptionsResponse"];
+                        "text/json": components["schemas"]["PersonalScmCredentialOptionsResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/scm-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the personal tokens of the user, without the tokens. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stored tokens, newest first. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonalScmCredentialResponse"][];
+                        "application/json": components["schemas"]["PersonalScmCredentialResponse"][];
+                        "text/json": components["schemas"]["PersonalScmCredentialResponse"][];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        /** Checks a token and stores it when the provider accepts it. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description The token, its label, host, organization and repository selection. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["CreatePersonalScmCredentialRequest"];
+                    "text/json": components["schemas"]["CreatePersonalScmCredentialRequest"];
+                    "application/*+json": components["schemas"]["CreatePersonalScmCredentialRequest"];
+                };
+            };
+            responses: {
+                /** @description The stored token, without the token itself. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonalScmCredentialResponse"];
+                        "application/json": components["schemas"]["PersonalScmCredentialResponse"];
+                        "text/json": components["schemas"]["PersonalScmCredentialResponse"];
+                    };
+                };
+                /** @description The request is incomplete, the provider refused the token, or a selected repository is out of reach. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No client of the user covers the organization in a tenant that permits personal tokens. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description ProPR could not reach the host, so the host did not check the token. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/scm-credentials/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Checks a token against a host and organization without storing it. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description The host, organization and token. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["CheckPersonalScmTokenRequest"];
+                    "text/json": components["schemas"]["CheckPersonalScmTokenRequest"];
+                    "application/*+json": components["schemas"]["CheckPersonalScmTokenRequest"];
+                };
+            };
+            responses: {
+                /** @description The account of the token and the repositories of the organization that it reaches. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonalScmTokenCheckResponse"];
+                        "application/json": components["schemas"]["PersonalScmTokenCheckResponse"];
+                        "text/json": components["schemas"]["PersonalScmTokenCheckResponse"];
+                    };
+                };
+                /** @description The request is incomplete, or the provider refused the token. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No client of the user covers the organization in a tenant that permits personal tokens. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description ProPR could not reach the host, so the host did not check the token. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/scm-credentials/{credentialId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Changes the label and repository selection of a stored token, and replaces the token when one is sent. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The stored token. */
+                    credentialId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The new label, selection and optional replacement token. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["UpdatePersonalScmCredentialRequest"];
+                    "text/json": components["schemas"]["UpdatePersonalScmCredentialRequest"];
+                    "application/*+json": components["schemas"]["UpdatePersonalScmCredentialRequest"];
+                };
+            };
+            responses: {
+                /** @description The changed token, without the token itself. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonalScmCredentialResponse"];
+                        "application/json": components["schemas"]["PersonalScmCredentialResponse"];
+                        "text/json": components["schemas"]["PersonalScmCredentialResponse"];
+                    };
+                };
+                /** @description The request is incomplete, the provider refused the token, or a selected repository is out of reach. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description None of the user's clients still permits a personal token for the organization of the token. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The user has no such token. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The token was replaced while ProPR checked it, so the change was not saved. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description ProPR could not reach the host, so the host did not check the token. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /** Deletes a stored token. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The stored token. */
+                    credentialId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The token is deleted. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The user has no such token. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/scm-credentials/{credentialId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Asks the provider again whether it accepts a stored token, and records the answer. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The stored token. */
+                    credentialId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The token with the result of the verification in its verification fields. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonalScmCredentialResponse"];
+                        "application/json": components["schemas"]["PersonalScmCredentialResponse"];
+                        "text/json": components["schemas"]["PersonalScmCredentialResponse"];
+                    };
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description None of the user's clients still permits a personal token for the organization of the token. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The user has no such token. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description ProPR could not reach the host, so the host did not check the token. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/scm-credentials/{credentialId}/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the repositories of the organization that a stored token reaches. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The stored token. */
+                    credentialId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The account of the token and the repositories it reaches. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonalScmTokenCheckResponse"];
+                        "application/json": components["schemas"]["PersonalScmTokenCheckResponse"];
+                        "text/json": components["schemas"]["PersonalScmTokenCheckResponse"];
+                    };
+                };
+                /** @description The provider refused the token. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request is not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description None of the user's clients still permits a personal token for the organization of the token. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The user has no such token. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description ProPR could not reach the host, so the host did not check the token. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/identity/users/me/password": {
         parameters: {
             query?: never;
@@ -23811,6 +32137,41 @@ export interface components {
              */
             token: string | null;
         };
+        /** @description The settings of an agent. */
+        AiAgentSettings: {
+            /** @description The tool groups that the agent can use; empty for an agent without tools. */
+            toolGroups?: components["schemas"]["ChatToolGroup"][] | null;
+            skillMode?: components["schemas"]["AiAgentSkillMode"];
+            /** @description The listed skills; empty unless SkillMode is MeisterDev.ProPR.Application.Features.Chat.Definitions.AiAgentSkillMode.Selected. */
+            skillIds?: string[] | null;
+            /**
+             * Format: uuid
+             * @description The chat model that the panel preselects for the agent, or null.
+             */
+            configuredModelId?: string | null;
+            /** @description The reasoning level that the panel preselects with the model, or null. */
+            reasoningLevel?: string | null;
+        };
+        /** @description The settings of an agent in a request. A missing required field is refused and never read as a wider setting. */
+        AiAgentSettingsRequest: {
+            /** @description The tool groups that the agent can use. Required; an empty list makes an agent without tools. */
+            toolGroups: components["schemas"]["ChatToolGroup"][];
+            skillMode: components["schemas"]["AiAgentSkillMode"];
+            /** @description The listed skills; only with the skill mode `selected`. */
+            skillIds?: string[] | null;
+            /**
+             * Format: uuid
+             * @description The chat model that the panel preselects, or null.
+             */
+            configuredModelId?: string | null;
+            /** @description The reasoning level that the panel preselects, only together with a model. */
+            reasoningLevel?: string | null;
+        };
+        /**
+         * @description Which skills an agent offers to the model.
+         * @enum {string}
+         */
+        AiAgentSkillMode: "all" | "selected";
         /** @description One authentication mode a provider family authenticates with, with what an operator sees where it is offered. */
         AiAuthModeOptionDto: {
             /** @description The shape, as it is submitted and stored. */
@@ -24052,6 +32413,11 @@ export interface components {
              *     ProPR renewing a credential on its own leaves it unchanged.
              */
             configurationRevision?: number;
+            /**
+             * @description Whether the clients of the owning tenant can use the models of this connection for chat. ProPR reads it for
+             *     a tenant connection only; a client connection is always available for the chat of its client.
+             */
+            chatUseAllowed?: boolean;
             availability?: components["schemas"]["AiConnectionAvailabilityDto"];
             /**
              * @description The non-secret configuration values this connection's provider family declared, by declared field name,
@@ -24166,6 +32532,142 @@ export interface components {
             fieldName?: string | null;
             /** @description The value that makes the dependent field visible. */
             equalsValue?: string | null;
+        };
+        /** @description A definition with the content of its newest version. */
+        AiDefinition: {
+            definition?: components["schemas"]["AiDefinitionSummary"];
+            content?: components["schemas"]["AiDefinitionContent"];
+        };
+        /** @description The content of one version of a definition. */
+        AiDefinitionContent: {
+            /** @description The name. */
+            name?: string | null;
+            /** @description The description. The model selects a skill by it. */
+            description?: string | null;
+            /** @description The text that the model receives. */
+            text?: string | null;
+            /** @description The repositories to which an instruction of a client is bound; empty when it applies everywhere. */
+            repositories?: components["schemas"]["ChatRepository"][] | null;
+            agent?: components["schemas"]["AiAgentSettings"] | null;
+            /** @description The text files of a skill, ordered by path. */
+            files?: components["schemas"]["AiDefinitionFile"][] | null;
+        };
+        /** @description The content of a definition in a request that creates or replaces it. */
+        AiDefinitionContentRequest: {
+            /** @description The name. Required. */
+            name: string;
+            /** @description The description. Required for a skill. */
+            description?: string | null;
+            /** @description The text. Required for an instruction and for a skill. */
+            text?: string | null;
+            /** @description The repositories to which an instruction of a client is bound. */
+            repositories?: components["schemas"]["ChatRepository"][] | null;
+            agent?: components["schemas"]["AiAgentSettingsRequest"] | null;
+            /** @description The text files of a skill. */
+            files?: components["schemas"]["AiDefinitionFile"][] | null;
+        };
+        /** @description A text file of a skill. */
+        AiDefinitionFile: {
+            /** @description The relative path of the file with forward slashes, such as `checklists/migration.md`. */
+            path: string;
+            /** @description The text of the file. */
+            text: string;
+        };
+        /**
+         * @description The kinds of text that an administrator defines for the chat.
+         * @enum {string}
+         */
+        AiDefinitionKind: "instruction" | "skill" | "agent";
+        /** @description The definitions of a tenant, or of a client together with those of its tenant, and the built-in skills. */
+        AiDefinitionList: {
+            /**
+             * @description The definitions by kind: those of the tenant first, then those of the client, then the built-in ones, each group in
+             *     its order.
+             */
+            definitions?: components["schemas"]["AiDefinitionSummary"][] | null;
+        };
+        /**
+         * @description Who owns a definition.
+         * @enum {string}
+         */
+        AiDefinitionOwnerKind: "tenant" | "client" | "builtIn";
+        /** @description A definition in a list. */
+        AiDefinitionSummary: {
+            /**
+             * Format: uuid
+             * @description The definition.
+             */
+            id?: string;
+            owner?: components["schemas"]["AiDefinitionOwnerKind"];
+            kind?: components["schemas"]["AiDefinitionKind"];
+            /** @description The name. */
+            name?: string | null;
+            /** @description The description. */
+            description?: string | null;
+            /** @description Whether its owner enabled it. Always true for a built-in skill. */
+            enabled?: boolean;
+            /**
+             * @description False when a client administrator switched the built-in skill, or the skill or the agent of the tenant, off for the
+             *     client. True in every other case, also in the list of a tenant.
+             */
+            available?: boolean;
+            /**
+             * Format: int32
+             * @description The newest version.
+             */
+            version?: number;
+            /**
+             * Format: int32
+             * @description The estimated tokens of the text.
+             */
+            estimatedTokens?: number;
+            /**
+             * Format: int32
+             * @description The number of files of a skill.
+             */
+            fileCount?: number;
+            /**
+             * Format: date-time
+             * @description The time of the last change, or null for a built-in skill.
+             */
+            updatedAt?: string | null;
+            /**
+             * Format: uuid
+             * @description The user of the last change, or null.
+             */
+            updatedByUserId?: string | null;
+        };
+        /** @description The saved versions of a definition. */
+        AiDefinitionVersionList: {
+            /** @description The versions, the newest first. */
+            versions?: components["schemas"]["AiDefinitionVersionSummary"][] | null;
+        };
+        /** @description A saved version of a definition in a list. */
+        AiDefinitionVersionSummary: {
+            /**
+             * Format: int32
+             * @description The number of the version, counted from 1.
+             */
+            version?: number;
+            /** @description The name that the version gave the definition. */
+            name?: string | null;
+            /**
+             * Format: int32
+             * @description The estimated tokens of the text.
+             */
+            estimatedTokens?: number;
+            /**
+             * Format: date-time
+             * @description When the version was saved.
+             */
+            savedAt?: string;
+            /**
+             * Format: uuid
+             * @description The user who saved it, or null.
+             */
+            savedByUserId?: string | null;
+            /** @description The name of that user, or null when the account does not exist any more. */
+            savedByName?: string | null;
         };
         /**
          * @description Controls whether operators rely on provider discovery or manual model entry.
@@ -24837,7 +33339,10 @@ export interface components {
              *     months). Unpriced usage is omitted, not coerced to zero.
              */
             spentUsd?: number;
-            /** @description True when some usage in the month lacked pricing, so the total is a lower bound. */
+            /**
+             * @description True when some usage in the month had no price, estimated tokens or a rate that stands in for a missing one, so the
+             *     total is approximate. Usage without a price adds nothing to the total.
+             */
             spendIsApproximate?: boolean;
             /**
              * Format: double
@@ -24970,6 +33475,205 @@ export interface components {
             currentPassword?: string | null;
             newPassword?: string | null;
         };
+        /** @description The queued or running turn of a conversation. */
+        ChatActiveTurn: {
+            /**
+             * Format: uuid
+             * @description The turn.
+             */
+            id?: string;
+            status?: components["schemas"]["ChatTurnStatus"];
+            /**
+             * Format: date-time
+             * @description When ProPR stored the message of the user and queued the turn.
+             */
+            createdAt?: string;
+            /**
+             * Format: date-time
+             * @description When a worker first claimed the turn, or null while no worker has claimed it.
+             */
+            startedAt?: string | null;
+            /**
+             * Format: int32
+             * @description The sequence of the newest event of the turn.
+             */
+            lastEventSequence?: number;
+        };
+        /** @description Whether a caller can chat in a client, with the chat models and the extent of the chat scope. */
+        ChatAvailability: {
+            /** @description Whether the caller can chat in the client now. */
+            available?: boolean;
+            /** @description The reason when the caller cannot chat, as one of MeisterDev.ProPR.Application.Features.Chat.ChatCodes, or null. */
+            code?: string | null;
+            /** @description What the caller needs to know when the caller cannot chat, or null. */
+            message?: string | null;
+            /** @description The chat models that the caller can use. Empty unless the caller passes the role checks. */
+            models?: components["schemas"]["ChatAvailableModel"][] | null;
+            scope?: components["schemas"]["ChatScopeSummary"] | null;
+            /**
+             * Format: int32
+             * @description The most characters that one message can hold.
+             */
+            maxMessageCharacters?: number;
+            /**
+             * Format: int32
+             * @description The days after the last message after which ProPR deletes a conversation.
+             */
+            retentionDays?: number;
+            definitions?: components["schemas"]["ChatAvailableDefinitions"];
+        };
+        /** @description An agent that a user can select. */
+        ChatAvailableAgent: {
+            /**
+             * Format: uuid
+             * @description The agent.
+             */
+            id?: string;
+            owner?: components["schemas"]["AiDefinitionOwnerKind"];
+            /** @description The name. */
+            name?: string | null;
+            /** @description The description. */
+            description?: string | null;
+            /**
+             * Format: uuid
+             * @description The chat model that the panel preselects with the agent, or null.
+             */
+            configuredModelId?: string | null;
+            /** @description The reasoning level that belongs to the preselected model, or null. */
+            reasoningLevel?: string | null;
+            /** @description The skills that the agent offers, or null when it offers every skill. */
+            skillIds?: string[] | null;
+        };
+        /** @description The instructions, skills and agents that apply to the chat in a client. */
+        ChatAvailableDefinitions: {
+            /** @description The instructions. */
+            instructions?: components["schemas"]["ChatAvailableInstruction"][] | null;
+            /** @description The skills. */
+            skills?: components["schemas"]["ChatAvailableSkill"][] | null;
+            /** @description The agents; empty without the licensed capability `ai-tasks`. */
+            agents?: components["schemas"]["ChatAvailableAgent"][] | null;
+        };
+        /** @description An instruction that applies to the chat in the client. */
+        ChatAvailableInstruction: {
+            /**
+             * Format: uuid
+             * @description The instruction.
+             */
+            id?: string;
+            owner?: components["schemas"]["AiDefinitionOwnerKind"];
+            /** @description The name. */
+            name?: string | null;
+            /** @description The paths of the repositories to which the instruction is bound; empty when it applies everywhere. */
+            repositories?: string[] | null;
+        };
+        /** @description A chat model that a caller can use. */
+        ChatAvailableModel: {
+            /**
+             * Format: uuid
+             * @description The configured model.
+             */
+            id?: string;
+            /** @description The name of the model. */
+            name?: string | null;
+            /** @description The provider family of the connection. */
+            providerFamily?: string | null;
+            /** @description Whether the model is the default chat model of the client. */
+            isDefault?: boolean;
+            /**
+             * Format: uuid
+             * @description The AI connection of the model.
+             */
+            connectionId?: string;
+            /** @description The name of the AI connection. */
+            connectionName?: string | null;
+        };
+        /** @description A skill that a user can select for a message, and that the model can load. */
+        ChatAvailableSkill: {
+            /**
+             * Format: uuid
+             * @description The skill.
+             */
+            id?: string;
+            owner?: components["schemas"]["AiDefinitionOwnerKind"];
+            /** @description The name. */
+            name?: string | null;
+            /** @description The description. */
+            description?: string | null;
+        };
+        /** @description What became of a comment that the chat prepared. */
+        ChatCommentDecision: {
+            state?: components["schemas"]["ChatPreparedCommentState"];
+        };
+        /** @description A conversation with its messages as the panel shows them. */
+        ChatConversationDetail: {
+            conversation?: components["schemas"]["ChatConversationSummary"];
+            /** @description The messages in their order. */
+            messages?: components["schemas"]["ChatMessageView"][] | null;
+        };
+        /**
+         * @description The kind of a conversation.
+         * @enum {string}
+         */
+        ChatConversationKind: "general" | "pullRequest";
+        /** @description A conversation of a user in a client, without its messages. */
+        ChatConversationSummary: {
+            /**
+             * Format: uuid
+             * @description The conversation.
+             */
+            id?: string;
+            kind?: components["schemas"]["ChatConversationKind"];
+            pullRequest?: components["schemas"]["ChatPullRequest"] | null;
+            /**
+             * @description The first 60 characters of the first message, or the title that the user gave the conversation. Null until the
+             *     conversation has a message or a title.
+             */
+            title?: string | null;
+            /**
+             * Format: date-time
+             * @description When the user created the conversation.
+             */
+            createdAt?: string;
+            /**
+             * Format: date-time
+             * @description When ProPR stored the last message, or the creation time while the conversation has no message.
+             */
+            lastMessageAt?: string;
+            /**
+             * Format: int32
+             * @description The number of stored messages.
+             */
+            messageCount?: number;
+            /**
+             * Format: int64
+             * @description The input tokens of every model call of the conversation.
+             */
+            inputTokens?: number;
+            /**
+             * Format: int64
+             * @description The output tokens of every model call of the conversation.
+             */
+            outputTokens?: number;
+            /**
+             * Format: double
+             * @description The estimated cost of the model calls in US dollars, or null when no call had a price.
+             */
+            estimatedCostUsd?: number | null;
+            lastModel?: components["schemas"]["ChatModelReference"] | null;
+            runningTurn?: components["schemas"]["ChatActiveTurn"] | null;
+            /**
+             * Format: uuid
+             * @description The agent of the last message of the user, or null for "General". The agent can be deleted since.
+             */
+            lastAgentId?: string | null;
+        };
+        /** @description The answer when ProPR refuses a chat request. */
+        ChatErrorResponse: {
+            /** @description What the caller needs to know or correct. */
+            error?: string | null;
+            /** @description The code of the refusal, such as `chat_disabled`, or null for a refusal without a code, such as an invalid request. */
+            code?: string | null;
+        };
         ChatMessage: {
             authorName?: string | null;
             /** Format: date-time */
@@ -24981,8 +33685,460 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** @description The agent or the skill that the user selected for a message, as the conversation shows it later. */
+        ChatMessageDefinition: {
+            /**
+             * Format: uuid
+             * @description The agent or the skill.
+             */
+            id?: string;
+            /**
+             * Format: int32
+             * @description The version that the turn uses.
+             */
+            version?: number;
+            /** @description The name at the time of the message. */
+            name?: string | null;
+        };
+        /**
+         * @description Who wrote a message of a conversation.
+         * @enum {string}
+         */
+        ChatMessageRole: "user" | "assistant" | "tool";
+        /**
+         * @description How a message of a conversation ended.
+         * @enum {string}
+         */
+        ChatMessageStatus: "completed" | "stopped" | "failed";
+        /** @description The model and the usage of the model call that wrote an assistant message. */
+        ChatMessageUsage: {
+            model?: components["schemas"]["ChatModelReference"] | null;
+            /**
+             * Format: int64
+             * @description The input tokens of the call.
+             */
+            inputTokens?: number;
+            /**
+             * Format: int64
+             * @description The output tokens of the call.
+             */
+            outputTokens?: number;
+            /**
+             * Format: double
+             * @description The estimated cost in US dollars, or null when the call had no price.
+             */
+            estimatedCostUsd?: number | null;
+        };
+        /** @description A message of a conversation as the panel shows it: the texts, the step of a tool call and the usage. */
+        ChatMessageView: {
+            /**
+             * Format: uuid
+             * @description The message.
+             */
+            id?: string;
+            /**
+             * Format: int32
+             * @description The position of the message in the conversation, from 1.
+             */
+            sequence?: number;
+            /**
+             * Format: uuid
+             * @description The turn that wrote the message, or null.
+             */
+            turnId?: string | null;
+            role?: components["schemas"]["ChatMessageRole"];
+            status?: components["schemas"]["ChatMessageStatus"];
+            /** @description The text of a user message or an assistant message, or null. */
+            text?: string | null;
+            viewContext?: components["schemas"]["ChatViewContext"] | null;
+            /** @description The tool of a tool message, or null. */
+            toolName?: string | null;
+            /** @description The description of the step of a tool message, or null. */
+            toolSummary?: string | null;
+            toolOutcome?: components["schemas"]["ChatToolOutcome"] | null;
+            /**
+             * Format: int64
+             * @description How long the tool call of a tool message took in milliseconds, or null.
+             */
+            toolDurationMs?: number | null;
+            /**
+             * Format: int32
+             * @description The number of characters of the result of a tool message, or null.
+             */
+            toolCharacters?: number | null;
+            usage?: components["schemas"]["ChatMessageUsage"] | null;
+            /** @description The code of the failure of a failed assistant message, or null. */
+            errorCode?: string | null;
+            /**
+             * Format: date-time
+             * @description When ProPR stored the message.
+             */
+            createdAt?: string;
+            agent?: components["schemas"]["ChatMessageDefinition"] | null;
+            skill?: components["schemas"]["ChatMessageDefinition"] | null;
+            comment?: components["schemas"]["ChatPreparedCommentView"] | null;
+        };
+        /** @description A configured model that a client administrator can consider as a chat model. */
+        ChatModelCandidate: {
+            /**
+             * Format: uuid
+             * @description The configured model.
+             */
+            configuredModelId?: string;
+            /** @description The name of the model. */
+            name?: string | null;
+            /** @description The identifier of the model at the provider. */
+            remoteModelId?: string | null;
+            /**
+             * Format: uuid
+             * @description The AI connection of the model.
+             */
+            connectionId?: string;
+            /** @description The name of the AI connection. */
+            connectionName?: string | null;
+            /** @description The provider family of the connection. */
+            providerFamily?: string | null;
+            /** @description Whether the tenant owns the connection. */
+            tenantConnection?: boolean;
+            /** @description Whether a client administrator can select the model for chat now. */
+            selectable?: boolean;
+            /** @description Why the model cannot be selected, or null. */
+            reason?: string | null;
+            /** @description Whether the model is a stored chat model of the client. */
+            selected?: boolean;
+            /** @description Whether the model is the stored default chat model of the client. */
+            isDefault?: boolean;
+            /** @description The stored reasoning level for chat, or null. */
+            reasoningLevel?: string | null;
+            /** @description The default reasoning level of the model, or null. */
+            defaultReasoningLevel?: string | null;
+            /** @description The reasoning levels that the model accepts, or null when no source knows them. */
+            reasoningLevels?: string[] | null;
+            /**
+             * Format: int32
+             * @description The tokens that a chat turn can send to the model.
+             */
+            contextTokens?: number;
+        };
+        /** @description A configured model of an AI connection that answered in a conversation. */
+        ChatModelReference: {
+            /**
+             * Format: uuid
+             * @description The AI connection.
+             */
+            connectionId?: string;
+            /**
+             * Format: uuid
+             * @description The configured model.
+             */
+            configuredModelId?: string;
+        };
+        /** @description A chat model that a client administrator selects. */
+        ChatModelSelection: {
+            /**
+             * Format: uuid
+             * @description The configured model.
+             */
+            configuredModelId?: string;
+            /** @description Whether the model is the default chat model. Exactly one selected model is the default. */
+            isDefault?: boolean;
+            /** @description The reasoning level for chat, or null for the default level of the model. */
+            reasoningLevel?: string | null;
+        };
+        /**
+         * @description Whether the users of a tenant's clients can chat about pull requests and repositories. A chat sends repository
+         *     content to an AI provider and spends the client's budget, so a tenant administrator decides it for the tenant.
+         * @enum {string}
+         */
+        ChatPolicy: "installationDefault" | "allowed" | "forbidden";
+        /**
+         * @description What the user did with a comment that the chat prepared.
+         * @enum {string}
+         */
+        ChatPreparedCommentState: "open" | "inReview" | "posted" | "discarded";
+        /** @description A comment that the chat prepared, as the panel shows it. */
+        ChatPreparedCommentView: {
+            pullRequest?: components["schemas"]["ChatPullRequest"];
+            /** @description The path of the repository. */
+            repositoryPath?: string | null;
+            /** @description `comment`, `line`, `reply` or `status`, as a draft of a review names it. */
+            kind?: string | null;
+            /** @description The text, or null for a status. */
+            text?: string | null;
+            /** @description The thread of a reply or a status, or null. */
+            threadKey?: string | null;
+            /** @description The new status of the thread, or null. */
+            status?: string | null;
+            anchor?: components["schemas"]["PullRequestLineCommentRequest"] | null;
+            state?: components["schemas"]["ChatPreparedCommentState"];
+            /** @description For a reply or a status, the author and the beginning of the thread, or null. */
+            threadText?: string | null;
+        };
+        /** @description An enabled ProCursor source of the client. */
+        ChatProCursorSourceCandidate: {
+            /**
+             * Format: uuid
+             * @description The source.
+             */
+            sourceId?: string;
+            /** @description The name of the source. */
+            displayName?: string | null;
+            sourceKind?: components["schemas"]["ProCursorSourceKind"];
+        };
+        /**
+         * @description Which ProCursor sources of the client the chat reaches.
+         * @enum {string}
+         */
+        ChatProCursorSourceMode: "all" | "selected" | "none";
+        /** @description The pull request of a PR chat, as the pull request list of the client stores it. */
+        ChatPullRequest: {
+            provider?: components["schemas"]["ScmProvider"];
+            /** @description The base address of the host. */
+            hostBaseUrl?: string | null;
+            /** @description The provider identifier of the repository. */
+            repositoryId?: string | null;
+            /**
+             * Format: int32
+             * @description The number of the pull request.
+             */
+            number?: number;
+        };
+        /** @description A pull request in a request: the PR of a new PR chat, or the PR by which the list of conversations is filtered. */
+        ChatPullRequestReference: {
+            provider: components["schemas"]["ScmProvider"];
+            /** @description The base address of the host, as the pull request list returns it in `hostBaseUrl`. */
+            host: string;
+            /** @description The provider identifier of the repository, as the pull request list returns it in `repositoryId`. */
+            repository: string;
+            /**
+             * Format: int32
+             * @description The number of the pull request.
+             */
+            number: number;
+            /** @description Whether the reference names none of the four parts. */
+            readonly isEmpty?: boolean;
+        };
+        /** @description A repository in an organization scope, with the coordinates that the pull request index records. */
+        ChatRepository: {
+            /** @description The scope path of the repository at the provider. */
+            providerScopePath?: string | null;
+            /** @description The project of the repository at the provider. */
+            providerProjectKey?: string | null;
+            /** @description The identifier of the repository at the provider. */
+            repositoryId?: string | null;
+            /** @description The path of the repository for display. ProPR takes it from the index and ignores it in a request. */
+            displayPath?: string | null;
+        };
         ChatRole: {
             value?: string | null;
+        };
+        /**
+         * @description Which SCM scopes of the client the chat reaches.
+         * @enum {string}
+         */
+        ChatScmScopeMode: "all" | "selected";
+        /** @description An SCM scope in the chat scope of a client. */
+        ChatScmScopeSelection: {
+            /**
+             * Format: uuid
+             * @description The SCM scope of the client.
+             */
+            scopeId?: string;
+            /**
+             * @description For an organization scope, the repositories that the chat reaches; empty means every repository that the index
+             *     lists under the scope. A repository scope takes no repositories.
+             */
+            repositories?: components["schemas"]["ChatRepository"][] | null;
+        };
+        /** @description An enabled SCM scope of an active connection of the client, which a client administrator can put into the chat scope. */
+        ChatScopeCandidate: {
+            /**
+             * Format: uuid
+             * @description The SCM scope.
+             */
+            scopeId?: string;
+            /**
+             * Format: uuid
+             * @description The SCM connection of the scope.
+             */
+            connectionId?: string;
+            /** @description The name of the SCM connection. */
+            connectionDisplayName?: string | null;
+            provider?: components["schemas"]["ScmProvider"];
+            /** @description The type of the scope: `organization` or `repository`. */
+            scopeType?: string | null;
+            /** @description The path of the scope at the provider. */
+            scopePath?: string | null;
+            /** @description The name of the scope. */
+            displayName?: string | null;
+            /** @description The repositories that the pull request index lists under the scope. */
+            repositories?: components["schemas"]["ChatRepository"][] | null;
+        };
+        /** @description The chat scope in a request that replaces the chat settings of a client. */
+        ChatScopeRequest: {
+            scmScopeMode: components["schemas"]["ChatScmScopeMode"];
+            /** @description The listed SCM scopes; only with the SCM scope mode `selected`. */
+            scmScopes?: components["schemas"]["ChatScmScopeSelection"][] | null;
+            proCursorSourceMode: components["schemas"]["ChatProCursorSourceMode"];
+            /** @description The listed ProCursor sources; only with the ProCursor source mode `selected`. */
+            proCursorSourceIds?: string[] | null;
+        };
+        /** @description The chat scope of a client: the SCM scopes, the repositories in them and the ProCursor sources that the chat reaches. */
+        ChatScopeSelection: {
+            scmScopeMode?: components["schemas"]["ChatScmScopeMode"];
+            /** @description The listed SCM scopes; empty unless ScmScopeMode is MeisterDev.ProPR.Application.Features.Chat.ChatScmScopeMode.Selected. */
+            scmScopes?: components["schemas"]["ChatScmScopeSelection"][] | null;
+            proCursorSourceMode?: components["schemas"]["ChatProCursorSourceMode"];
+            /**
+             * @description The listed ProCursor sources; empty unless ProCursorSourceMode is
+             *     MeisterDev.ProPR.Application.Features.Chat.ChatProCursorSourceMode.Selected.
+             */
+            proCursorSourceIds?: string[] | null;
+        };
+        /** @description The extent of the chat scope of a client at the time of the request. */
+        ChatScopeSummary: {
+            /**
+             * Format: int32
+             * @description The number of enabled SCM scopes in the chat scope.
+             */
+            scmScopes?: number;
+            /**
+             * Format: int32
+             * @description The number of repositories that the pull request index lists in those scopes.
+             */
+            repositories?: number;
+            /**
+             * Format: int32
+             * @description The number of enabled ProCursor sources in the chat scope; zero without ProCursor.
+             */
+            proCursorSources?: number;
+        };
+        /** @description The chat settings of a client for its client administrators. */
+        ChatSettings: {
+            /** @description Whether the tenant allows chat, after the installation default is applied. */
+            chatAllowed?: boolean;
+            tenantPolicy?: components["schemas"]["ChatPolicy"];
+            /** @description The value of `CHAT_ALLOWED_BY_DEFAULT`. */
+            installationDefaultAllowsChat?: boolean;
+            /**
+             * Format: int32
+             * @description The days after the last message after which ProPR deletes a conversation.
+             */
+            retentionDays?: number;
+            /**
+             * @description The chat models of the client's connections and of the tenant's connections, and every stored chat model.
+             *     Empty when the tenant forbids chat.
+             */
+            models?: components["schemas"]["ChatModelCandidate"][] | null;
+            scope?: components["schemas"]["ChatScopeSelection"] | null;
+            /** @description The SCM scopes that the chat scope can contain. Empty when the tenant forbids chat. */
+            scopeCandidates?: components["schemas"]["ChatScopeCandidate"][] | null;
+            /** @description Whether the installation runs with ProCursor. */
+            proCursorAvailable?: boolean;
+            /** @description The ProCursor sources that the chat scope can contain. Empty without ProCursor. */
+            proCursorSources?: components["schemas"]["ChatProCursorSourceCandidate"][] | null;
+            /**
+             * Format: date-time
+             * @description When a client administrator last replaced the settings, or null.
+             */
+            updatedAt?: string | null;
+            /**
+             * Format: uuid
+             * @description The user who last replaced the settings, or null.
+             */
+            updatedByUserId?: string | null;
+        };
+        /**
+         * @description The groups of read tools that an agent can use.
+         * @enum {string}
+         */
+        ChatToolGroup: "pullRequests" | "repositories" | "proCursor" | "comments";
+        /**
+         * @description How a tool call ended.
+         * @enum {string}
+         */
+        ChatToolOutcome: "ok" | "refused" | "failed";
+        /** @description The answer to a message that ProPR queued as a turn. */
+        ChatTurnAccepted: {
+            /**
+             * Format: uuid
+             * @description The new turn.
+             */
+            turnId?: string;
+            /**
+             * Format: uuid
+             * @description The stored message of the user.
+             */
+            userMessageId?: string;
+            /**
+             * @description The path of the event stream of the turn, which the client appends to the base URL of the API, such as
+             *     `/clients/{clientId}/chat/conversations/{conversationId}/turns/{turnId}/events`.
+             */
+            eventsUrl?: string | null;
+        };
+        /** @description An event of a turn. */
+        ChatTurnEventItem: {
+            /**
+             * Format: int32
+             * @description The position of the event in the turn, from 1. The stream sends it as the `id` of the event.
+             */
+            sequence?: number;
+            /** @description The type of the event, such as `text.delta` or `turn.completed`. */
+            type?: string | null;
+            /** @description The data of the event, an object whose fields depend on the type. */
+            data?: unknown;
+            /**
+             * Format: date-time
+             * @description When ProPR stored the event.
+             */
+            createdAt?: string;
+        };
+        /** @description The stored events of a turn after a sequence, for a client that reads the events without a stream. */
+        ChatTurnEventPage: {
+            /** @description The events in order. */
+            events?: components["schemas"]["ChatTurnEventItem"][] | null;
+            /** @description Whether the turn ended, so no further event follows. */
+            ended?: boolean;
+        };
+        /**
+         * @description The state of a turn: one message of the user and the work that answers it.
+         * @enum {string}
+         */
+        ChatTurnStatus: "queued" | "running" | "completed" | "stopped" | "failed";
+        /** @description The answer to a request to stop the active turn of a conversation. */
+        ChatTurnStopAccepted: {
+            /**
+             * Format: uuid
+             * @description The turn that ProPR stopped or flagged to stop.
+             */
+            turnId?: string;
+        };
+        /** @description The context of the view in which the user wrote a message, such as a file and a line range of a PR chat. */
+        ChatViewContext: {
+            /** @description The tab of the PR view, such as `changes`. */
+            tab: string;
+            /** @description The path of the file that the user looked at. */
+            path?: string | null;
+            /**
+             * Format: int32
+             * @description The first line of the range that the user selected.
+             */
+            startLine?: number | null;
+            /**
+             * Format: int32
+             * @description The last line of the range that the user selected.
+             */
+            endLine?: number | null;
+        };
+        /** @description Request to check a token without storing it. */
+        CheckPersonalScmTokenRequest: {
+            provider?: components["schemas"]["ScmProvider"];
+            /** @description The address of the host. */
+            hostBaseUrl?: string | null;
+            /** @description The organization. */
+            scopePath?: string | null;
+            /** @description The token. */
+            token?: string | null;
         };
         /**
          * @description Response DTO for `GET /admin/clients/{clientId}/budget/consumption`: the client's spend against its
@@ -25020,7 +34176,10 @@ export interface components {
              * @description Estimated USD spent in the period up to and including AsOf.
              */
             spentToDateUsd?: number;
-            /** @description True when some usage in the period lacked pricing, so the total is a lower bound. */
+            /**
+             * @description True when some usage in the period had no price, estimated tokens or a rate that stands in for a missing one, so
+             *     the total is approximate. Usage without a price adds nothing to the total.
+             */
             spendIsApproximate?: boolean;
             /**
              * Format: double
@@ -25096,6 +34255,7 @@ export interface components {
             codeInsightsSettings?: boolean;
             scmConnectionIds?: string[] | null;
             aiConnectionIds?: string[] | null;
+            aiDefinitions?: boolean;
         };
         ClientConfigurationSource: {
             /** Format: uuid */
@@ -25272,6 +34432,9 @@ export interface components {
             } | null;
             /** Format: int32 */
             maximumFindingsToPost?: number | null;
+            groupFileReviews?: boolean;
+            /** Format: int32 */
+            groupFileReviewMaxInputTokens?: number;
         };
         /** @description Client-scoped review profile response. */
         ClientReviewProfileResponse: {
@@ -25455,6 +34618,8 @@ export interface components {
              * @description Sum of estimated USD cost across all samples; null when no sample has a priced cost.
              */
             totalEstimatedCostUsd?: number | null;
+            /** @description Whether the cost of at least one sample is approximate. */
+            totalCostIsApproximate?: boolean;
         };
         /** @description A single (model, day) token usage data point returned by the token-usage dashboard endpoint. */
         ClientTokenUsageSampleDto: {
@@ -25499,6 +34664,11 @@ export interface components {
             logicalModelName?: string | null;
             /** @description The provider family the tokens were spent against, or the empty string when it could not be determined. */
             providerKind?: string | null;
+            /**
+             * @description Whether part of the usage had no price, an estimated token count or a rate that stands in for a missing one, so the cost
+             *     is approximate.
+             */
+            costIsApproximate?: boolean;
         };
         /**
          * @description Where one finding stands in the classification pipeline. The three states are distinguished because a
@@ -26380,6 +35550,11 @@ export interface components {
          */
         CodeReviewPlatformKind: "pullRequest" | "mergeRequest";
         /**
+         * @description Normalized lifecycle state for a provider-native review request.
+         * @enum {string}
+         */
+        CodeReviewState: "open" | "draft" | "merged" | "closed";
+        /**
          * @description Specifies how the automated reviewer behaves when automatically resolving a comment thread.
          * @enum {string}
          */
@@ -26420,6 +35595,16 @@ export interface components {
             items?: components["schemas"]["CompletedReviewUsageFact"][] | null;
             /** Format: int64 */
             nextCursor?: number | null;
+        };
+        /** @description Whether the clients of a tenant can use a tenant AI connection for chat. */
+        ConnectionChatUse: {
+            /**
+             * Format: uuid
+             * @description The tenant connection.
+             */
+            connectionId?: string;
+            /** @description Whether the clients can use its models for chat. */
+            allowed?: boolean;
         };
         /** @description Describes the native hierarchy and the operations registered for a connection. */
         ConnectionDiscoveryDescriptor: {
@@ -26576,6 +35761,18 @@ export interface components {
              */
             creationRequestId?: string | null;
         };
+        /** @description A new instruction, skill or agent. */
+        CreateAiDefinitionRequest: {
+            kind: components["schemas"]["AiDefinitionKind"];
+            content: components["schemas"]["AiDefinitionContentRequest"];
+            /** @description Whether the definition is in use. Left out, it is. */
+            enabled?: boolean;
+        };
+        /** @description A new conversation. */
+        CreateChatConversationRequest: {
+            kind: components["schemas"]["ChatConversationKind"];
+            pullRequest?: components["schemas"]["ChatPullRequestReference"];
+        };
         /** @description Request body for creating a client-scoped provider connection. */
         CreateClientProviderConnectionRequest: {
             providerFamily: components["schemas"]["ScmProvider"];
@@ -26654,6 +35851,21 @@ export interface components {
             label?: string | null;
             /** Format: date-time */
             expiresAt?: string | null;
+        };
+        /** @description Request to store a token. */
+        CreatePersonalScmCredentialRequest: {
+            provider?: components["schemas"]["ScmProvider"];
+            /** @description The address of the host. */
+            hostBaseUrl?: string | null;
+            /** @description The organization. */
+            scopePath?: string | null;
+            /** @description The label of the token. */
+            displayName?: string | null;
+            /** @description The token. */
+            token?: string | null;
+            repositorySelection?: components["schemas"]["PersonalScmRepositorySelection"];
+            /** @description The provider identifiers of the selected repositories. */
+            repositoryIds?: string[] | null;
         };
         /** @description Request to create a prompt override. */
         CreatePromptOverrideRequest: {
@@ -26788,6 +36000,23 @@ export interface components {
             addInKey?: string | null;
             /** @description The action, as that family declared it. */
             actionId?: string | null;
+        };
+        /** @description The answer when a platform administrator asks for content without an elevation that covers it. */
+        ElevationRequiredResponse: {
+            /** @description What the administrator needs to do. */
+            error?: string | null;
+            /** @description Always `elevation_required`. */
+            code?: string | null;
+            /**
+             * Format: uuid
+             * @description The tenant of the client whose content was requested.
+             */
+            tenantId?: string;
+            /**
+             * Format: uuid
+             * @description The client whose content was requested.
+             */
+            clientId?: string;
         };
         ExtensionAuthFailureDto: {
             error?: string | null;
@@ -26951,6 +36180,12 @@ export interface components {
              * @description Protocol events of the affected executions, which were deleted because their prompts can name the author.
              */
             protocolEvents?: number;
+            /**
+             * Format: int32
+             * @description Temporary copies of pull requests that the PR view read live, which were deleted for every client of the tenant
+             *     because they can hold the name and the comments of the author.
+             */
+            pullRequestViewCopies?: number;
         };
         /** @description Resolved ADO identity. */
         IdentityResponse: {
@@ -27088,6 +36323,12 @@ export interface components {
             costIsApproximate?: boolean;
             budgetSoftCapped?: boolean;
             contentWithheld?: boolean;
+            /**
+             * @description Whether the job page can show a protocol of the job: the job recorded protocol rows, or it took over reviewed
+             *     files of an earlier attempt, whose protocol the job page shows as inherited. A job that ended before it reached
+             *     its first file has none, so the review history links no protocol for it.
+             */
+            hasProtocol?: boolean;
         };
         /** @description Response for the job list endpoint. */
         JobListResponse: {
@@ -27777,6 +37018,8 @@ export interface components {
          *     MeisterDev.ProPR.Api.Controllers.PatchClientRequest.OutputLanguage is an IETF BCP 47 language tag; a blank value resets it to the default.
          *     MeisterDev.ProPR.Api.Controllers.PatchClientRequest.EnableEvidenceBackedVerification and MeisterDev.ProPR.Api.Controllers.PatchClientRequest.EnableLanguageRobustScreening are removed settings:
          *     a request that sets either of them is refused with 400 Bad Request, which states why the setting was removed.
+         *     MeisterDev.ProPR.Api.Controllers.PatchClientRequest.GroupFileReviews enables experimental grouping for file-based reviews.
+         *     MeisterDev.ProPR.Api.Controllers.PatchClientRequest.GroupFileReviewMaxInputTokens accepts whole numbers from 1,000 to 100,000.
          */
         PatchClientRequest: {
             isActive?: boolean | null;
@@ -27804,6 +37047,9 @@ export interface components {
             findingTypeDestinations?: {
                 [key: string]: components["schemas"]["FindingPostDestination"];
             } | null;
+            groupFileReviews?: boolean | null;
+            /** Format: int32 */
+            groupFileReviewMaxInputTokens?: number | null;
             /**
              * Format: int32
              * @description The largest number of findings posted as comments on one pull request. When more findings remain after the
@@ -27905,6 +37151,57 @@ export interface components {
             providers?: components["schemas"]["PermittedProviderDescriptor"][] | null;
             /** @description Whether the tenant has stated a provider policy at all. */
             isRestricted?: boolean;
+        };
+        /** @description Whether the user may store personal tokens, and for which hosts and organizations. */
+        PersonalScmCredentialOptionsResponse: {
+            personalTokensPermitted?: boolean;
+            targets?: components["schemas"]["PersonalScmTargetResponse"][] | null;
+        };
+        /** @description A stored personal token, without the token. */
+        PersonalScmCredentialResponse: {
+            /** Format: uuid */
+            id?: string;
+            provider?: components["schemas"]["ScmProvider"];
+            hostBaseUrl?: string | null;
+            scopePath?: string | null;
+            displayName?: string | null;
+            accountLogin?: string | null;
+            repositorySelection?: components["schemas"]["PersonalScmRepositorySelection"];
+            repositories?: components["schemas"]["PersonalScmRepositoryResponse"][] | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            /** Format: date-time */
+            lastVerifiedAt?: string | null;
+            lastVerificationError?: string | null;
+        };
+        /** @description One repository a personal token reaches or covers. */
+        PersonalScmRepositoryResponse: {
+            externalRepositoryId?: string | null;
+            projectPath?: string | null;
+            displayName?: string | null;
+        };
+        /**
+         * @description Which repositories of its organization a personal source-control token covers.
+         * @enum {string}
+         */
+        PersonalScmRepositorySelection: "all" | "selected";
+        /** @description A host that one of the user's clients connects to, with the organizations it covers. */
+        PersonalScmTargetResponse: {
+            provider?: components["schemas"]["ScmProvider"];
+            hostBaseUrl?: string | null;
+            scopes?: components["schemas"]["PersonalScmTargetScopeResponse"][] | null;
+        };
+        /** @description An organization for which the user may store a personal token. */
+        PersonalScmTargetScopeResponse: {
+            scopePath?: string | null;
+            displayName?: string | null;
+        };
+        /** @description The account of a token and the repositories of its organization that it reaches. */
+        PersonalScmTokenCheckResponse: {
+            accountLogin?: string | null;
+            repositories?: components["schemas"]["PersonalScmRepositoryResponse"][] | null;
         };
         /**
          * @description A time-bound grant with which a platform administrator reads the content of one tenant, or of one client of a
@@ -28854,6 +38151,23 @@ export interface components {
             originSymbolKind?: string | null;
             riskAssessment?: components["schemas"]["FindingRiskAssessment"];
         };
+        /** @description Files reviewed together in one execution pass. */
+        ProtocolReviewGroupDto: {
+            /** @description Display label for the group in this attempt. */
+            label?: string | null;
+            /** @description Repository-relative paths in the group. */
+            filePaths?: string[] | null;
+            /**
+             * Format: int32
+             * @description Estimated input tokens for the initial review prompt.
+             */
+            estimatedInputTokens?: number;
+            /**
+             * Format: int32
+             * @description Effective input token limit for this review pass.
+             */
+            inputTokenBudget?: number;
+        };
         /** @description Visibility for one tool-result evidence bounding or refresh action. */
         ProtocolToolEvidenceDto: {
             sourceToolName?: string | null;
@@ -29099,6 +38413,368 @@ export interface components {
             /** @description The name of the provider on the sign-in page. */
             displayName?: string | null;
         };
+        /**
+         * @description Which votes the caller can cast and which actions the caller can take on the pull request in the client, and the
+         *     readiness of the pull request.
+         */
+        PullRequestActionAccessResponse: {
+            provider?: components["schemas"]["ScmProvider"];
+            token?: components["schemas"]["PullRequestCommentTokenResponse"] | null;
+            /**
+             * @description Why the caller can take no action on the pull request: `unlicensed` when the installation has no license for
+             *     pull request actions, `action_role`, `elevation_required`, `not_live`,
+             *     `personal_tokens_disabled`, `no_covering_token` or `token_refused`; null when the rules of the
+             *     provider decide each vote.
+             */
+            code?: string | null;
+            /** @description What the caller needs to know or do, when `code` is set. */
+            message?: string | null;
+            /** @description Whether the account of `token` wrote the pull request. */
+            isAuthor?: boolean;
+            /** @description The current vote of the account of `token`, or null. */
+            currentVote?: string | null;
+            /** @description The votes of the provider in the order of the vote menu, each with its availability. */
+            votes?: components["schemas"]["PullRequestVoteResponse"][] | null;
+            readiness?: components["schemas"]["PullRequestReadinessResponse"] | null;
+            /**
+             * Format: date-time
+             * @description When the read of the readiness began, or null.
+             */
+            readinessReadAt?: string | null;
+            readinessFailure?: components["schemas"]["PullRequestViewLiveFailure"] | null;
+            /** @description The actions of the provider in the order of the header, each with its availability. */
+            actions?: components["schemas"]["PullRequestActionEntryResponse"][] | null;
+            bypass?: components["schemas"]["PullRequestBypassResponse"] | null;
+        };
+        /** @description An action of the header of the PR view. */
+        PullRequestActionEntryResponse: {
+            /** @description The action: `merge`, `close`, `reopen`, `ready` or `draft`. */
+            name?: string | null;
+            /**
+             * @description The label of the provider for the action, such as Complete, Abandon, Reactivate, Publish and Mark as draft on Azure
+             *     DevOps.
+             */
+            label?: string | null;
+            /** @description Whether the caller can take the action now. */
+            available?: boolean;
+            /**
+             * @description Why the caller cannot take the action: a code of the access, `action_unsupported` for an action that ProPR
+             *     does not take on the provider, `state_changed` for a state that does not allow the action, and for a merge
+             *     `completion_queued`, `merge_conflict` or `merge_blocked`. Null when the action is available.
+             */
+            code?: string | null;
+            /**
+             * @description Why the caller cannot take the action, or for an available action a note, such as a bypass of branch policies that
+             *     a blocked completion needs, the votes that Azure DevOps removes from a new draft, or the title that ProPR changes on
+             *     Forgejo. Null otherwise.
+             */
+            message?: string | null;
+        };
+        /** @description The answer when ProPR did not cast the vote or take the action, or the provider did not confirm it. */
+        PullRequestActionRefusedResponse: {
+            /** @description What the caller needs to know or do. */
+            error?: string | null;
+            /**
+             * @description `action_role`, `bypass_role`, `personal_tokens_disabled`, `no_covering_token`,
+             *                     `token_refused`, `token_permission`, `same_account_as_connection`, `not_live`,
+             *                     `revision_changed`, `state_changed`, `own_pull_request`, `action_unsupported`,
+             *                     `merge_blocked`, `merge_conflict`, `strategy_not_allowed`, `completion_queued`,
+             *                     `throttled`, `write_refused`, `write_unconfirmed`, `provider_unavailable` or
+             *                     `audit_unavailable`.
+             */
+            code?: string | null;
+            /**
+             * Format: int32
+             * @description For `throttled`, the seconds after which the caller tries again, as in the Retry-After header.
+             */
+            retryAfterSeconds?: number | null;
+            /**
+             * Format: int32
+             * @description The HTTP status of the provider's answer, when the provider answered.
+             */
+            providerStatus?: number | null;
+            revision?: components["schemas"]["PullRequestViewRevisionResponse"] | null;
+            state?: components["schemas"]["CodeReviewState"] | null;
+            /**
+             * @description For `merge_blocked` and `merge_conflict`, the reasons that block the merge in a readiness read after the
+             *     refusal; null when ProPR could not read them and for every other code.
+             */
+            blockers?: components["schemas"]["PullRequestReadinessBlockerResponse"][] | null;
+        };
+        /** @description The answer to a vote or an action that the provider carried out. */
+        PullRequestActionResultResponse: {
+            /**
+             * @description `voted`, `merged`, `queued` for an Azure DevOps completion that runs later, `closed`,
+             *                     `reopened`, `ready` or `drafted`.
+             */
+            outcome?: string | null;
+            state?: components["schemas"]["PullRequestViewStateResponse"] | null;
+            access?: components["schemas"]["PullRequestActionAccessResponse"] | null;
+            /** @description A note on the merge, such as a source branch that the provider did not delete, or null. */
+            note?: string | null;
+        };
+        /** @description The deletion of the source branch after a merge. */
+        PullRequestBranchDeletionResponse: {
+            /** @description Whether ProPR can delete the source branch; false for a pull request from a fork. */
+            available?: boolean;
+            /** @description Whether the merge deletes the source branch when the user does not decide. */
+            default?: boolean;
+            /** @description Whether the repository deletes merged branches itself, so the user cannot keep the branch. */
+            fixed?: boolean;
+        };
+        /**
+         * @description The combined state of the builds and checks that run for the head of a pull request.
+         * @enum {string}
+         */
+        PullRequestBuildStatus: "none" | "pending" | "succeeded" | "failed";
+        /** @description Whether ProPR offers the caller a completion despite blocking Azure DevOps branch policies. */
+        PullRequestBypassResponse: {
+            /** @description Whether the caller can complete the pull request with a bypass and a reason. */
+            available?: boolean;
+            /**
+             * @description Why the bypass is not offered: a code of the access or of the merge, `no_blocking_policy` when no blocking
+             *     branch policy keeps the completion back, or `bypass_role` without a membership in the client with the role
+             *     Client administrator. Null when the bypass is offered.
+             */
+            code?: string | null;
+            /** @description Why the bypass is not offered, or null. */
+            message?: string | null;
+        };
+        /** @description A client that reaches a pull request. */
+        PullRequestClientResponse: {
+            /**
+             * Format: uuid
+             * @description The client.
+             */
+            clientId?: string;
+            /** @description The display name of the client. */
+            clientName?: string | null;
+            role?: components["schemas"]["ClientRole"] | null;
+            /** @description The scope coordinate of the client's review jobs. */
+            providerScopePath?: string | null;
+            /** @description The project coordinate of the client's review jobs. */
+            providerProjectKey?: string | null;
+            /** @description The repository coordinate of the client's review jobs. */
+            repositoryId?: string | null;
+            latestReview?: components["schemas"]["PullRequestLatestReviewResponse"] | null;
+            /**
+             * @description Whether automatic reviews of the pull request are paused in this client until the next push, because a user
+             *     stopped its review.
+             */
+            automaticReviewsSuppressed?: boolean;
+            /**
+             * @description Whether a review job of the pull request in this client is queued, running, or held for budget or admission. The
+             *     stop of the reviews of the pull request stops every such job. The latest review can have finished while an older
+             *     review still runs, so the list offers the stop from this value.
+             */
+            hasActiveReview?: boolean;
+            /**
+             * @description Whether one of these jobs is queued, running or waiting for admission, so its status changes without an action of
+             *     a user and the list reads the pull requests again.
+             */
+            hasRunningReview?: boolean;
+        };
+        /** @description Whether the caller can comment on the pull request in the client, and with which personal token. */
+        PullRequestCommentAccessResponse: {
+            /** @description True when ProPR would accept a comment of the caller now. */
+            canComment?: boolean;
+            /**
+             * @description Why the caller cannot comment: `unlicensed` when the installation has no license for pull request actions,
+             *     `comment_role`, `elevation_required`, `not_live`, `personal_tokens_disabled`,
+             *     `no_covering_token` or `token_refused`; null when the caller can comment.
+             */
+            code?: string | null;
+            /** @description What the caller needs to know or do, when the caller cannot comment. */
+            message?: string | null;
+            provider?: components["schemas"]["ScmProvider"];
+            token?: components["schemas"]["PullRequestCommentTokenResponse"];
+            /**
+             * @description The thread statuses the caller can set on this provider: every Azure DevOps status, `active` and `fixed`
+             *     on GitHub and GitLab for a thread that has a status, and none on Forgejo.
+             */
+            statuses?: string[] | null;
+            /** @description Why the caller cannot set a status on this provider, when the provider offers none. */
+            statusNote?: string | null;
+            /**
+             * @description The kinds of thread in which the caller can edit the comments of the account of `token`: `general` and
+             *     `file` on every provider, and `reviewSummary` on GitHub.
+             */
+            editableThreadKinds?: components["schemas"]["PullRequestViewThreadKind"][] | null;
+            /**
+             * @description The kinds of thread in which the caller can delete the comments of the account of `token`: `general` and
+             *     `file` on every provider. No provider deletes a review summary.
+             */
+            deletableThreadKinds?: components["schemas"]["PullRequestViewThreadKind"][] | null;
+        };
+        /** @description The lines of a changed file on which a comment starts a thread. */
+        PullRequestCommentAnchorRequest: {
+            /** @description The key of the revision whose diff the user saw, as the file list gives it in `revisionKey`. */
+            revisionKey?: string | null;
+            /** @description The path of the file as the file list gives it in `filePath`. */
+            path?: string | null;
+            /**
+             * @description `new` for a line of the file at the head, an added line or a context line, and `old` for a line of the
+             *                     file at the base, a removed line or a context line.
+             */
+            side?: string | null;
+            /**
+             * Format: int32
+             * @description The line on that side, from 1; for a range of lines, its last line.
+             */
+            line?: number | null;
+            /**
+             * Format: int32
+             * @description The first line of a range on the same side, or null for one line.
+             */
+            startLine?: number | null;
+            /**
+             * Format: int32
+             * @description For a context line on the side `new`, its line on the old side, or null. GitLab anchors a context line on both lines.
+             */
+            oldLine?: number | null;
+            /**
+             * Format: int32
+             * @description The column of the first selected character, from 1, or null. Azure DevOps anchors the thread on the selection.
+             */
+            startColumn?: number | null;
+            /**
+             * Format: int32
+             * @description The column after the last selected character, from 1, or null.
+             */
+            endColumn?: number | null;
+            /** @description The selected text, at most 1,500 characters, which ProPR appends to the text as a quote, or null. */
+            quote?: string | null;
+        };
+        /** @description The answer when ProPR did not write, or the provider did not confirm the write. */
+        PullRequestCommentRefusedResponse: {
+            /** @description What the caller needs to know or do. */
+            error?: string | null;
+            /**
+             * @description `comment_role`, `personal_tokens_disabled`, `no_covering_token`, `token_refused`,
+             *                     `token_permission`, `same_account_as_connection`, `not_live`, `thread_not_found`,
+             *                     `action_unsupported`, `throttled`, `write_refused`, `write_unconfirmed`,
+             *                     `provider_unavailable`, for a comment on lines `revision_changed`, `line_outside_diff` or
+             *                     `anchor_refused`, and for an edit or a deletion `comment_not_found` or `not_own_comment`.
+             */
+            code?: string | null;
+            /**
+             * Format: int32
+             * @description For `throttled`, the seconds after which the caller tries again, as in the Retry-After header.
+             */
+            retryAfterSeconds?: number | null;
+            /**
+             * Format: int32
+             * @description The HTTP status of the provider's answer, when the provider answered.
+             */
+            providerStatus?: number | null;
+            revision?: components["schemas"]["PullRequestViewRevisionResponse"];
+        };
+        /** @description A reply to a thread of a pull request. */
+        PullRequestCommentReplyRequest: {
+            /** @description The key of the thread, as the conversation returns it in `threadId`. */
+            threadKey?: string | null;
+            /** @description The text, 1 to 8,000 characters, which ProPR posts unchanged. */
+            text?: string | null;
+        };
+        /** @description A comment to post on a pull request: a general comment, or with `anchor` a new thread on lines of a changed file. */
+        PullRequestCommentRequest: {
+            /**
+             * @description The text, 1 to 8,000 characters, which ProPR posts unchanged. With a quote, the text and the quote together hold
+             *     at most 8,000 characters.
+             */
+            text?: string | null;
+            anchor?: components["schemas"]["PullRequestCommentAnchorRequest"];
+        };
+        /** @description The personal token ProPR uses for the caller's comments on a pull request. */
+        PullRequestCommentTokenResponse: {
+            /**
+             * Format: uuid
+             * @description The identifier of the stored token.
+             */
+            credentialId?: string;
+            /** @description The label the user gave the token. */
+            displayName?: string | null;
+            /** @description The account of the token at the provider, under which the comments appear. */
+            accountLogin?: string | null;
+        };
+        /** @description The result of a write on a pull request. */
+        PullRequestCommentWrittenResponse: {
+            /** @description The provider identifier of the created, edited or deleted comment; null for a status change. */
+            commentId?: string | null;
+            /**
+             * @description The key of the thread that holds the comment or whose status changed. After a deletion, the key of the thread that
+             *     holds the other comments of the thread, which differs on Forgejo when the first comment was deleted, or null when no
+             *     comment of the thread remains or the conversation could not be read again.
+             */
+            threadKey?: string | null;
+            state?: components["schemas"]["PullRequestViewStateResponse"];
+        };
+        /**
+         * @description The side of the diff of a file that a comment on lines refers to.
+         * @enum {string}
+         */
+        PullRequestDiffSide: "new" | "old";
+        /** @description The answer when a filter set cannot be saved, changed or deleted. */
+        PullRequestFilterSetErrorResponse: {
+            /** @description What went wrong, and what the user needs to do. */
+            error?: string | null;
+        };
+        /** @description The filters of a filter set. Null members do not filter. */
+        PullRequestFilterSetFiltersDto: {
+            /**
+             * Format: uuid
+             * @description The client whose pull requests the list shows.
+             */
+            clientId?: string | null;
+            /** @description The search text. */
+            search?: string | null;
+            /** @description The states to list; null lists the open and draft pull requests. */
+            states?: components["schemas"]["CodeReviewState"][] | null;
+            provider?: components["schemas"]["ScmProvider"];
+            /** @description The owner, namespace or project of the repository. */
+            owner?: string | null;
+            /** @description The paths of the repositories. */
+            repositories?: string[] | null;
+            /** @description The logins of the authors. */
+            authors?: string[] | null;
+            vote?: components["schemas"]["PullRequestVoteSummary"];
+            /** @description The Azure DevOps area path. */
+            areaPath?: string | null;
+            /** @description The identifier of the Azure DevOps team. */
+            team?: string | null;
+        };
+        /** @description The request to save or change a filter set. */
+        PullRequestFilterSetRequest: {
+            /** @description The name of the set, 1 to 100 characters. */
+            name?: string | null;
+            filters?: components["schemas"]["PullRequestFilterSetFiltersDto"];
+        };
+        /** @description A filter set of the signed-in user. */
+        PullRequestFilterSetResponse: {
+            /**
+             * Format: uuid
+             * @description The identifier of the set.
+             */
+            id?: string;
+            /** @description The name of the set. */
+            name?: string | null;
+            filters?: components["schemas"]["PullRequestFilterSetFiltersDto"];
+            /**
+             * @description False when the set names a client whose pull requests the user can no longer list; the list then shows no pull
+             *     request for the set.
+             */
+            clientAvailable?: boolean;
+            /**
+             * Format: date-time
+             * @description When the user saved the set.
+             */
+            createdAt?: string;
+            /**
+             * Format: date-time
+             * @description When the user last changed the set.
+             */
+            updatedAt?: string;
+        };
         /** @description One pull request in the grouped review history, with every review run against it. */
         PullRequestHistoryItem: {
             /** @description Provider scope (organization or host) the pull request belongs to. */
@@ -29170,6 +38846,1340 @@ export interface components {
             /** @description The pull requests on this page. */
             items?: components["schemas"]["PullRequestHistoryItem"][] | null;
         };
+        /** @description The state of the index of one client. */
+        PullRequestHubClientStatusResponse: {
+            /**
+             * Format: uuid
+             * @description The client.
+             */
+            clientId?: string;
+            /** @description The display name of the client. */
+            clientName?: string | null;
+            /**
+             * Format: int32
+             * @description How many repositories the index lists pull requests for.
+             */
+            repositories?: number;
+            /**
+             * Format: date-time
+             * @description When the oldest of the repositories read at least once was last refreshed; for a client without repositories, when
+             *     its repositories were last listed; null while neither happened.
+             */
+            refreshedAt?: string | null;
+            /** @description Whether a refresh of the client or of one of its repositories is queued or runs on any ProPR instance. */
+            refreshing?: boolean;
+            /** @description The failures of the last refreshes, at most five. */
+            failures?: string[] | null;
+            /**
+             * Format: int32
+             * @description How many distinct failures the client has, including those beyond `failures`.
+             */
+            failureCount?: number;
+        };
+        /** @description The filter choices. */
+        PullRequestHubFacetsResponse: {
+            /** @description The owners, namespaces and projects. */
+            owners?: string[] | null;
+            /** @description The repository paths. */
+            repositories?: string[] | null;
+            /** @description The authors. */
+            authors?: components["schemas"]["PullRequestPersonResponse"][] | null;
+            /** @description The Azure DevOps area paths of the linked work items, with the paths above them. */
+            areaPaths?: string[] | null;
+            /** @description The Azure DevOps teams that own these area paths. */
+            teams?: components["schemas"]["PullRequestTeamResponse"][] | null;
+        };
+        /** @description One pull request of the list. */
+        PullRequestHubItemResponse: {
+            /** @description The identity of the pull request: provider, host, repository and number. */
+            key?: string | null;
+            provider?: components["schemas"]["ScmProvider"];
+            /** @description The base address of the host. */
+            hostBaseUrl?: string | null;
+            /** @description The owner, namespace or project of the repository. */
+            owner?: string | null;
+            /** @description The path of the repository. */
+            repositoryPath?: string | null;
+            /** @description The name of the repository. */
+            repositoryName?: string | null;
+            /**
+             * Format: int32
+             * @description The number of the pull request.
+             */
+            number?: number;
+            /** @description The title. */
+            title?: string | null;
+            state?: components["schemas"]["CodeReviewState"];
+            author?: components["schemas"]["PullRequestPersonResponse"] | null;
+            /**
+             * Format: date-time
+             * @description When the pull request was opened.
+             */
+            createdAt?: string;
+            /**
+             * Format: date-time
+             * @description When the provider last recorded a change.
+             */
+            updatedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the pull request was merged or closed.
+             */
+            closedAt?: string | null;
+            /** @description The source branch. */
+            sourceBranch?: string | null;
+            /** @description The target branch. */
+            targetBranch?: string | null;
+            /** @description The head commit. */
+            headSha?: string | null;
+            /** @description The address of the pull request at the provider. */
+            webUrl?: string | null;
+            buildStatus?: components["schemas"]["PullRequestBuildStatus"];
+            /** @description The reviewers with their votes. */
+            reviewers?: components["schemas"]["PullRequestReviewerResponse"][] | null;
+            votes?: components["schemas"]["PullRequestVoteSummary"];
+            /** @description The clients that reach the pull request. */
+            clients?: components["schemas"]["PullRequestClientResponse"][] | null;
+            latestReview?: components["schemas"]["PullRequestLatestReviewResponse"] | null;
+            /**
+             * @description The area paths of the work items linked to an Azure DevOps pull request; empty for the other providers and until
+             *     ProPR has read the linked work items.
+             */
+            areaPaths?: string[] | null;
+            /** @description The Azure DevOps teams that own these area paths. */
+            teams?: components["schemas"]["PullRequestTeamResponse"][] | null;
+        };
+        /** @description The pull request list. */
+        PullRequestHubListResponse: {
+            /** @description The pull requests that match the filter, newest change first. */
+            items?: components["schemas"]["PullRequestHubItemResponse"][] | null;
+            /**
+             * Format: int32
+             * @description How many pull requests match the filter.
+             */
+            total?: number;
+            /** @description The state of the index of each client that was read. */
+            clients?: components["schemas"]["PullRequestHubClientStatusResponse"][] | null;
+            facets?: components["schemas"]["PullRequestHubFacetsResponse"];
+        };
+        /** @description The request to refresh the pull requests of one client or of every client the user reaches. */
+        PullRequestHubRefreshRequest: {
+            /**
+             * Format: uuid
+             * @description The client, or null for every client.
+             */
+            clientId?: string | null;
+        };
+        /** @description The result of a forced refresh of one client. */
+        PullRequestHubRefreshResponse: {
+            /**
+             * Format: uuid
+             * @description The client.
+             */
+            clientId?: string;
+            /** @description Whether the refresh was forced. */
+            forced?: boolean;
+            /**
+             * Format: date-time
+             * @description When a forced refresh is possible again, when it was refused.
+             */
+            retryAt?: string | null;
+        };
+        /** @description The identity of a pull request. */
+        PullRequestIdentityResponse: {
+            provider?: components["schemas"]["ScmProvider"];
+            /** @description The base address of the host. */
+            hostBaseUrl?: string | null;
+            /** @description The provider identifier of the repository. */
+            repositoryId?: string | null;
+            /**
+             * Format: int32
+             * @description The number of the pull request.
+             */
+            number?: number;
+        };
+        /** @description The latest review job of a pull request. */
+        PullRequestLatestReviewResponse: {
+            /**
+             * Format: uuid
+             * @description The review job.
+             */
+            jobId?: string;
+            /**
+             * Format: uuid
+             * @description The client of the job.
+             */
+            clientId?: string;
+            status?: components["schemas"]["JobStatus"];
+            /**
+             * Format: date-time
+             * @description When the job was submitted.
+             */
+            submittedAt?: string;
+            /** @description The head commit the job reviews. */
+            headSha?: string | null;
+        };
+        /** @description The lines of a changed file on which a user starts a thread, as the Changes tab of the PR view sends them. */
+        PullRequestLineCommentRequest: {
+            /** @description The MeisterDev.ProPR.Application.Features.PullRequestView.PullRequestViewRevision.Key of the revision whose diff the user saw. */
+            revisionKey?: string | null;
+            /** @description The path of the file as the file list gives it: the path at the head, and for a deleted file the path at the base. */
+            path?: string | null;
+            side?: components["schemas"]["PullRequestDiffSide"];
+            /**
+             * Format: int32
+             * @description The line on that side, from 1; for a range of lines, its last line.
+             */
+            line?: number;
+            /**
+             * Format: int32
+             * @description The first line of a range on the same side, or null for one line.
+             */
+            startLine?: number | null;
+            /**
+             * Format: int32
+             * @description For a context line on the new side, its line on the old side, or null. Only GitLab uses it.
+             */
+            oldLine?: number | null;
+            /**
+             * Format: int32
+             * @description The column of the first selected character, from 1, or null. Only Azure DevOps uses it.
+             */
+            startColumn?: number | null;
+            /**
+             * Format: int32
+             * @description The column after the last selected character, from 1, or null. Only Azure DevOps uses it.
+             */
+            endColumn?: number | null;
+            /** @description The selected text, which ProPR appends to the comment as a quote, or null. */
+            quote?: string | null;
+        };
+        /** @description A merge or completion that the caller asks for. */
+        PullRequestMergeActionRequest: {
+            /** @description The full head commit of the revision that the caller saw; required. */
+            headSha?: string | null;
+            /**
+             * @description The merge strategy under the name of the provider's API, as `mergeOptions.strategies` of `action-access`
+             *     lists it; the default of the repository when left out.
+             */
+            strategy?: string | null;
+            /** @description Whether a GitLab merge squashes; the default of the project when left out. Not accepted on other providers. */
+            squash?: boolean | null;
+            /** @description Whether the provider deletes the source branch after the merge; the default of the repository when left out. */
+            deleteSourceBranch?: boolean | null;
+            /** @description The message of the merge commit, at most 8,000 characters; the default message of the provider when left out. */
+            message?: string | null;
+            /** @description Whether Azure DevOps completes the linked work items; off when left out. Not accepted on other providers. */
+            transitionWorkItems?: boolean | null;
+            /** @description Whether Azure DevOps completes the pull request despite blocking branch policies. */
+            bypassPolicies?: boolean | null;
+            /** @description The reason of the bypass, 1 to 500 characters; required with `bypassPolicies`. */
+            bypassReason?: string | null;
+        };
+        /** @description The merge options of the repository of a pull request. */
+        PullRequestMergeOptionsResponse: {
+            /** @description The strategies that the repository allows, under the names of the provider's API. */
+            strategies?: components["schemas"]["PullRequestMergeStrategyResponse"][] | null;
+            /** @description The strategy that the merge uses when the user does not choose one, or null. */
+            defaultStrategy?: string | null;
+            squash?: components["schemas"]["PullRequestSquashOptionResponse"] | null;
+            deleteSourceBranch?: components["schemas"]["PullRequestBranchDeletionResponse"];
+            /** @description Whether the provider takes a message for the merge commit. */
+            takesMessage?: boolean;
+            /** @description Whether the provider can complete the linked work items with the merge; Azure DevOps only. */
+            transitionWorkItems?: boolean;
+            /** @description A note on the options, such as merge types that ProPR could not read, or null. */
+            note?: string | null;
+        };
+        /** @description A merge strategy that the repository allows. */
+        PullRequestMergeStrategyResponse: {
+            /** @description The name of the provider's API, such as `squash` or `rebase-merge`. */
+            name?: string | null;
+            /** @description The label that the provider shows. */
+            label?: string | null;
+        };
+        /**
+         * @description Whether the provider can merge a pull request now.
+         * @enum {string}
+         */
+        PullRequestMergeability: "unknown" | "mergeable" | "blocked" | "conflicts" | "checking";
+        /** @description A new text for a comment of the account of the caller's personal token. */
+        PullRequestOwnCommentEditRequest: {
+            /** @description The key of the thread of the comment, as the conversation returns it in `threadId`. */
+            threadKey?: string | null;
+            /** @description The identifier of the comment, as the conversation returns it in `commentId`. */
+            commentId?: string | null;
+            /** @description The new text, 1 to 8,000 characters, which ProPR sends unchanged. */
+            text?: string | null;
+        };
+        /** @description A person at the provider. */
+        PullRequestPersonResponse: {
+            /** @description The login or user name. */
+            login?: string | null;
+            /** @description The name the provider shows. */
+            displayName?: string | null;
+        };
+        /** @description A reason why the provider does not merge a pull request now. */
+        PullRequestReadinessBlockerResponse: {
+            /**
+             * @description `policy`, `approvals`, `changesRequested`, `checks`, `discussions`, `behind`,
+             *                     `conflicts`, `draft` or `other`.
+             */
+            kind?: string | null;
+            /** @description The reason as the readiness line shows it. */
+            name?: string | null;
+            /**
+             * @description The status that the provider reports, such as `rejected` or `running`, `expected` for a required
+             *     check that has not reported, or null.
+             */
+            status?: string | null;
+        };
+        /** @description The readiness of a pull request: the reviewers and their votes, the mergeability with its blockers, and the merge options. */
+        PullRequestReadinessResponse: {
+            state?: components["schemas"]["CodeReviewState"];
+            revision?: components["schemas"]["PullRequestViewRevisionResponse"];
+            /** @description The login of the author at the provider, or null. */
+            authorLogin?: string | null;
+            /** @description The reviewers with their current votes. */
+            reviewers?: components["schemas"]["PullRequestReadinessReviewerResponse"][] | null;
+            mergeability?: components["schemas"]["PullRequestMergeability"];
+            /** @description The reasons why the provider does not merge the pull request now. */
+            blockers?: components["schemas"]["PullRequestReadinessBlockerResponse"][] | null;
+            mergeOptions?: components["schemas"]["PullRequestMergeOptionsResponse"];
+            /** @description Whether the source branch lies in a fork. */
+            sourceIsFork?: boolean;
+            /** @description Whether an Azure DevOps completion of the pull request is queued. */
+            completionQueued?: boolean;
+            /** @description Who set auto-complete on an Azure DevOps pull request, or null. */
+            autoCompleteSetBy?: string | null;
+            /** @description The message of a failed Azure DevOps merge, or null. */
+            mergeFailureMessage?: string | null;
+            /**
+             * @description Whether an approval of the author counts on Azure DevOps or GitLab, or null when the repository has no such setting
+             *     or ProPR cannot read it.
+             */
+            authorApprovalCounts?: boolean | null;
+            /**
+             * @description The combined state of every check of the head commit on GitHub and Forgejo, such as `success`, `pending`
+             *     or `failure`, or null. The state also covers checks that the branch does not require; the checks that block
+             *     the merge appear among `blockers`.
+             */
+            checksState?: string | null;
+        };
+        /** @description A reviewer of a pull request with the current vote. */
+        PullRequestReadinessReviewerResponse: {
+            /** @description The login, user name or unique name at the provider. */
+            login?: string | null;
+            /** @description The name that the provider shows, or null. */
+            displayName?: string | null;
+            /** @description The vote as in `votes[].name` other than `reset`, or null without a vote. */
+            vote?: string | null;
+            /** @description Whether the provider marks the reviewer as required. */
+            isRequired?: boolean;
+        };
+        /** @description A change of a draft. */
+        PullRequestReviewDraftChangeRequest: {
+            /** @description The new text of a comment or a reply, 1 to 8,000 characters, or null to keep it. */
+            text?: string | null;
+            /** @description The new status of a status change, or null to keep it. */
+            status?: string | null;
+            /**
+             * @description Whether a comment on lines becomes a general comment, for example because the lines no longer exist. It has no effect
+             *     on other drafts.
+             */
+            general?: boolean;
+        };
+        /** @description A new draft of the caller's review. The given fields decide what the draft writes. */
+        PullRequestReviewDraftRequest: {
+            /**
+             * @description The text, 1 to 8,000 characters. Alone, it is a general comment, with ThreadKey a reply, and with
+             *     Anchor a comment on lines.
+             */
+            text?: string | null;
+            /** @description The key of the thread of a reply or a status change, as the conversation returns it in `threadId`. */
+            threadKey?: string | null;
+            /**
+             * @description The new status of the thread ThreadKey, one of the statuses of the comment access. A draft holds a
+             *     text or a status.
+             */
+            status?: string | null;
+            anchor?: components["schemas"]["PullRequestCommentAnchorRequest"];
+            /**
+             * Format: uuid
+             * @description For a comment that the chat prepared, the id of its message. The draft gets this id, and the conversation then shows
+             *     whether the comment is in the review, posted or discarded. Null for a comment that the user wrote.
+             */
+            chatMessageId?: string | null;
+        };
+        /** @description A draft of the caller's review. */
+        PullRequestReviewDraftResponse: {
+            /**
+             * Format: uuid
+             * @description The draft.
+             */
+            id?: string;
+            /** @description What the draft writes: `comment`, `line`, `reply` or `status`. */
+            kind?: string | null;
+            /**
+             * @description `in_review` until the caller submits the review, `posting` while a request posts the draft, or
+             *                     `unconfirmed` when the provider did not confirm the write, so the comment can exist already.
+             */
+            state?: string | null;
+            /** @description The text of a comment or a reply, or null for a status change. */
+            text?: string | null;
+            /** @description The key of the thread of a reply or a status change, or null. */
+            threadKey?: string | null;
+            /** @description The new status of a status change, or null. */
+            status?: string | null;
+            anchor?: components["schemas"]["PullRequestCommentAnchorRequest"];
+            /** @description The code of the last refusal, as in the answers of the comment endpoints, or null. */
+            refusalCode?: string | null;
+            /** @description What the caller needs to know or do after the last refusal, or null. */
+            refusalMessage?: string | null;
+            /**
+             * Format: date-time
+             * @description When the caller wrote the draft.
+             */
+            createdAt?: string;
+            /**
+             * Format: date-time
+             * @description When the caller last changed the draft.
+             */
+            updatedAt?: string;
+        };
+        /** @description The result of one draft of a submitted review. */
+        PullRequestReviewDraftResultResponse: {
+            /**
+             * Format: uuid
+             * @description The draft.
+             */
+            draftId?: string;
+            written?: components["schemas"]["PullRequestCommentWrittenResponse"];
+            refused?: components["schemas"]["PullRequestCommentRefusedResponse"];
+        };
+        /** @description The drafts of the caller's review of a pull request. */
+        PullRequestReviewDraftsResponse: {
+            /** @description The drafts in the order in which the caller wrote them. */
+            drafts?: components["schemas"]["PullRequestReviewDraftResponse"][] | null;
+        };
+        /** @description A file to mark as reviewed or to unmark. */
+        PullRequestReviewMarkChangeRequest: {
+            /** @description The path of the file, as the file list gives it in `filePath`. */
+            path?: string | null;
+            /** @description True to mark the file as reviewed, false to remove its mark. */
+            reviewed?: boolean;
+        };
+        /** @description A file that the calling user marked as reviewed. */
+        PullRequestReviewMarkResponse: {
+            /** @description The path of the file at the head commit of the mark. */
+            filePath?: string | null;
+            /** @description The head commit of the revision at which the user marked the file. */
+            headSha?: string | null;
+            /**
+             * Format: date-time
+             * @description When the user marked the file.
+             */
+            markedAt?: string;
+            status?: components["schemas"]["PullRequestReviewMarkStatus"];
+        };
+        /**
+         * @description Whether a reviewed mark still applies to the file at the current head.
+         * @enum {string}
+         */
+        PullRequestReviewMarkStatus: "valid" | "outdated";
+        /** @description A change of the reviewed marks of the calling user on a pull request. */
+        PullRequestReviewMarksRequest: {
+            /** @description The head commit of the file list that the user marked the files in, as its `revision.headSha`. */
+            headSha?: string | null;
+            /** @description The files to mark or unmark, each once. */
+            files?: components["schemas"]["PullRequestReviewMarkChangeRequest"][] | null;
+        };
+        /** @description The files that the calling user marked as reviewed on a pull request in one client. */
+        PullRequestReviewMarksResponse: {
+            revision?: components["schemas"]["PullRequestViewRevisionResponse"];
+            /**
+             * @description The head commit of the newest mark that is not at the current head, which the file list takes in
+             *     `compareTo` to show the changes since the last review of the user, or null.
+             */
+            lastMarkedHeadSha?: string | null;
+            liveFailure?: components["schemas"]["PullRequestViewLiveFailure"];
+            /** @description What failed in the live read, or null. */
+            liveFailureMessage?: string | null;
+            /** @description The marks, ordered by path. */
+            marks?: components["schemas"]["PullRequestReviewMarkResponse"][] | null;
+        };
+        /** @description The result of submitting a review. */
+        PullRequestReviewSubmissionResponse: {
+            /**
+             * @description The drafts that ProPR tried to post, in their order. After a refusal that concerns every draft, such as
+             *     `token_refused` or `throttled`, ProPR tries no further draft.
+             */
+            results?: components["schemas"]["PullRequestReviewDraftResultResponse"][] | null;
+            /** @description The drafts that remain in the review: refused, unconfirmed and not tried ones. */
+            drafts?: components["schemas"]["PullRequestReviewDraftResponse"][] | null;
+            state?: components["schemas"]["PullRequestViewStateResponse"];
+        };
+        /** @description The drafts that a submission of the review posts. */
+        PullRequestReviewSubmitRequest: {
+            /**
+             * @description The ids of the drafts that the user saw before the submission. ProPR posts them in the order of the review and leaves
+             *     out an id that the review does not hold.
+             */
+            draftIds?: string[] | null;
+        };
+        /** @description A reviewer of a pull request with the reviewer's latest vote. */
+        PullRequestReviewerResponse: {
+            person?: components["schemas"]["PullRequestPersonResponse"];
+            vote?: components["schemas"]["PullRequestVote"];
+            /** @description Whether the provider marks the reviewer as required. */
+            isRequired?: boolean;
+        };
+        /**
+         * @description How GitLab squashes the commits of a merge request, as the project sets it.
+         * @enum {string}
+         */
+        PullRequestSquashMode: "never" | "optional" | "always";
+        /** @description The squash setting of a GitLab project. */
+        PullRequestSquashOptionResponse: {
+            mode?: components["schemas"]["PullRequestSquashMode"];
+            /** @description Whether the merge squashes when the user does not decide. */
+            default?: boolean;
+        };
+        /** @description An Azure DevOps team. */
+        PullRequestTeamResponse: {
+            /** @description The identifier of the team, which the `team` filter takes. */
+            id?: string | null;
+            /** @description The name of the team. */
+            name?: string | null;
+            /** @description The project of the team. */
+            project?: string | null;
+        };
+        /** @description A new status for a thread of a pull request. */
+        PullRequestThreadStatusRequest: {
+            /** @description The key of the thread, as the conversation returns it in `threadId`. */
+            threadKey?: string | null;
+            /**
+             * @description `active`, `pending`, `fixed`, `wontFix`, `closed` or `byDesign`, of which the
+             *                     provider accepts the names in `statuses` of the comment access.
+             */
+            status?: string | null;
+        };
+        /** @description The name of a client in the Reviews tab. */
+        PullRequestViewClientNameResponse: {
+            /**
+             * Format: uuid
+             * @description The client.
+             */
+            clientId?: string;
+            /** @description The display name of the client. */
+            clientName?: string | null;
+        };
+        /** @description A client that reaches a pull request. */
+        PullRequestViewClientResponse: {
+            /**
+             * Format: uuid
+             * @description The client.
+             */
+            clientId?: string;
+            /** @description The display name of the client. */
+            clientName?: string | null;
+            role?: components["schemas"]["ClientRole"];
+            /** @description The scope coordinate that review jobs of the client record for the pull request. */
+            providerScopePath?: string | null;
+            /** @description The project coordinate that review jobs of the client record for the pull request. */
+            providerProjectKey?: string | null;
+            /** @description The repository coordinate that review jobs of the client record for the pull request. */
+            repositoryId?: string | null;
+            /** @description Whether the pull request list of the client lists the pull request. */
+            indexed?: boolean;
+            /**
+             * @description Whether the client governs the pull request through a crawl or webhook configuration or an enabled scope, so
+             *     ProPR may read it live with the connection of the client.
+             */
+            liveReadable?: boolean;
+            /**
+             * @description Whether the caller may read the content of the client. A platform administrator reads the content of a client of
+             *     the System tenant and of a client that an elevation covers.
+             */
+            contentReadable?: boolean;
+        };
+        /** @description The clients that reach a pull request. */
+        PullRequestViewClientsResponse: {
+            /** @description The clients the caller reaches that reach the pull request, ordered by name. */
+            clients?: components["schemas"]["PullRequestViewClientResponse"][] | null;
+            /**
+             * Format: uuid
+             * @description The client the PR view opens when the link names none, or null when no client reaches the pull request.
+             */
+            defaultClientId?: string | null;
+        };
+        /** @description A comment of the conversation of a pull request. */
+        PullRequestViewCommentResponse: {
+            /** @description The provider identifier of the comment, or of the review for a review summary. */
+            commentId?: string | null;
+            /** @description The login or unique name of the author. */
+            authorIdentity?: string | null;
+            /** @description The display name of the author, or the login when the provider has none. */
+            authorDisplayName?: string | null;
+            /** @description Whether ProPR posted the comment. */
+            isAiAuthored?: boolean;
+            /** @description Whether the provider wrote the comment itself to record an activity. */
+            isSystem?: boolean;
+            /**
+             * Format: date-time
+             * @description When the comment was published.
+             */
+            publishedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the comment was last edited, or null when the provider records no later edit.
+             */
+            editedAt?: string | null;
+            /** @description The text in the markup of the provider. */
+            body?: string | null;
+            /**
+             * Format: uuid
+             * @description The review job or mention reply job that posted the comment, when ProPR recorded it.
+             */
+            originatingJobId?: string | null;
+        };
+        /** @description A commit of a pull request. */
+        PullRequestViewCommitResponse: {
+            /** @description The full hash of the commit. */
+            sha?: string | null;
+            /**
+             * @description The full hashes of the parent commits, the first parent first; empty when the provider lists no parents, as Azure
+             *     DevOps and GitLab do. A commit with more than one parent is a merge commit.
+             */
+            parents?: string[] | null;
+            /** @description The first line of the commit message, or null for an empty message. */
+            subject?: string | null;
+            /** @description The whole commit message, or null. */
+            message?: string | null;
+            /** @description Whether the provider shortened the message, as Azure DevOps does with long messages. */
+            messageTruncated?: boolean;
+            /** @description The name of the author, or null. */
+            authorName?: string | null;
+            /**
+             * Format: date-time
+             * @description When the author made the commit, or null.
+             */
+            authoredAt?: string | null;
+        };
+        /** @description The commits of a pull request in one client. */
+        PullRequestViewCommitsResponse: {
+            source?: components["schemas"]["PullRequestViewContentSource"];
+            /**
+             * Format: date-time
+             * @description When the provider was read, or null.
+             */
+            readAt?: string | null;
+            liveFailure?: components["schemas"]["PullRequestViewLiveFailure"];
+            /** @description What failed in the live read, or null. */
+            liveFailureMessage?: string | null;
+            revision?: components["schemas"]["PullRequestViewRevisionResponse"];
+            /**
+             * @description The commits in the order of the provider, at most `limit`: GitHub lists the oldest commit first, Azure DevOps,
+             *     GitLab and Forgejo the newest. The file list and the diff accept each commit in `commit`.
+             */
+            commits?: components["schemas"]["PullRequestViewCommitResponse"][] | null;
+            /** @description Whether the pull request has more commits than the list holds. */
+            truncated?: boolean;
+            /**
+             * Format: int32
+             * @description The number of commits that the list holds at most.
+             */
+            limit?: number;
+        };
+        /**
+         * @description Where the content of the PR view comes from.
+         * @enum {string}
+         */
+        PullRequestViewContentSource: "live" | "copy" | "retained" | "unavailable";
+        /** @description The coordinates of a pull request in one client, as a store of the client records them. */
+        PullRequestViewCoordinatesResponse: {
+            /** @description The scope coordinate. */
+            providerScopePath?: string | null;
+            /** @description The project coordinate. */
+            providerProjectKey?: string | null;
+            /** @description The repository coordinate. */
+            repositoryId?: string | null;
+        };
+        /** @description The answer of the PR view when a request fails with 400 or 404. */
+        PullRequestViewErrorResponse: {
+            /** @description What went wrong, and what the caller needs to do. */
+            error?: string | null;
+        };
+        /**
+         * @description The diff of one changed file of a pull request in one client. The fields keep the names of the diff of a review
+         *     job, so the console renders live and retained diffs alike.
+         */
+        PullRequestViewFileDiffResponse: {
+            /** @description The path of the file. */
+            filePath?: string | null;
+            /** @description The path of a renamed file at the base, or null. */
+            originalPath?: string | null;
+            /** @description `Added`, `Modified`, `Deleted` or `Renamed`, or null when ProPR could not read live. */
+            changeType?: string | null;
+            /** @description The diff in unified format with file headers, or null when it is not available. */
+            unifiedDiff?: string | null;
+            /** @description Whether the file is binary and has no diff. */
+            isBinary?: boolean;
+            /**
+             * @description `Available`, `Binary`, or `ProviderUnavailable` when the provider returns no diff for the file or
+             *                     ProPR could not read live.
+             */
+            availability?: string | null;
+            /** @description Why the diff is not available, or null. */
+            availabilityMessage?: string | null;
+            /**
+             * Format: int32
+             * @description The number of added lines, or null when the diff is not available.
+             */
+            additions?: number | null;
+            /**
+             * Format: int32
+             * @description The number of deleted lines, or null when the diff is not available.
+             */
+            deletions?: number | null;
+            /** @description The key of the revision of the diff, or null when ProPR could not read live. */
+            revisionKey?: string | null;
+            /** @description The head commit of the earlier revision that the diff is compared with, or null. */
+            compareTo?: string | null;
+            source?: components["schemas"]["PullRequestViewContentSource"];
+            /**
+             * Format: date-time
+             * @description When the provider was read, or null.
+             */
+            readAt?: string | null;
+            liveFailure?: components["schemas"]["PullRequestViewLiveFailure"];
+            /**
+             * @description The commit of the pull request whose change of the file the diff shows against its first parent, or null for the
+             *     diff of the pull request.
+             */
+            commit?: string | null;
+        };
+        /** @description A changed file of a pull request. */
+        PullRequestViewFileResponse: {
+            /** @description The path of the file at the head; for a deleted file, its path at the base. */
+            filePath?: string | null;
+            /** @description The path of a renamed file at the base, or null. */
+            originalPath?: string | null;
+            /** @description `Added`, `Modified`, `Deleted` or `Renamed`. */
+            changeType?: string | null;
+            /** @description The key of the revision of the file list, which a diff request names in `revision`. */
+            revisionKey?: string | null;
+            /**
+             * Format: int32
+             * @description The number of added lines, or null when the provider lists no line counts, as Azure DevOps.
+             */
+            additions?: number | null;
+            /**
+             * Format: int32
+             * @description The number of deleted lines, or null when the provider lists no line counts, as Azure DevOps.
+             */
+            deletions?: number | null;
+        };
+        /**
+         * @description The changed files of a pull request in one client. The fields of a file keep the names of the retained files, so
+         *     the console renders live and retained files alike.
+         */
+        PullRequestViewFilesResponse: {
+            source?: components["schemas"]["PullRequestViewContentSource"];
+            /**
+             * Format: date-time
+             * @description When the provider was read, or null.
+             */
+            readAt?: string | null;
+            liveFailure?: components["schemas"]["PullRequestViewLiveFailure"];
+            /** @description What failed in the live read, for example that GitLab left out part of the changes, or null. */
+            liveFailureMessage?: string | null;
+            revision?: components["schemas"]["PullRequestViewRevisionResponse"];
+            /** @description The head commit of the earlier revision that the files are compared with, or null. */
+            compareTo?: string | null;
+            /**
+             * @description The head commit of the newest completed ProPR review of the pull request in the client, which `compareTo`
+             *     takes to show the changes since that review, or null when the client has no completed review of it.
+             */
+            lastReviewedHeadSha?: string | null;
+            /** @description The changed files in the order of the provider. */
+            files?: components["schemas"]["PullRequestViewFileResponse"][] | null;
+            /**
+             * @description The commit of the pull request whose changes the files are, as the request named it in `commit`, or null for the
+             *     changes of the pull request.
+             */
+            commit?: string | null;
+            /**
+             * @description The first parent of `commit`, which the changes of the commit are compared with, or null without a commit or when
+             *     ProPR could not read live.
+             */
+            commitParent?: string | null;
+        };
+        /** @description A review job of a pull request with its client. */
+        PullRequestViewJobResponse: {
+            /**
+             * Format: uuid
+             * @description The client of the job.
+             */
+            clientId?: string;
+            /**
+             * Format: uuid
+             * @description The review job.
+             */
+            jobId?: string;
+            status?: components["schemas"]["JobStatus"];
+            /**
+             * Format: date-time
+             * @description When the job was submitted.
+             */
+            submittedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the job reached a terminal status.
+             */
+            completedAt?: string | null;
+            /**
+             * Format: int32
+             * @description How many findings the result of the job holds, or null when the job has no result.
+             */
+            findingCount?: number | null;
+            /**
+             * Format: int64
+             * @description The input tokens of the job.
+             */
+            totalInputTokens?: number | null;
+            /**
+             * Format: int64
+             * @description The output tokens of the job.
+             */
+            totalOutputTokens?: number | null;
+            /** @description The tokens of the job by connection category and model. */
+            tokenBreakdown?: components["schemas"]["TokenBreakdownEntry"][] | null;
+            /**
+             * Format: double
+             * @description The estimated cost of the job.
+             */
+            totalEstimatedCostUsd?: number | null;
+            /** @description Whether part of the spend of the job had no known price. */
+            costIsApproximate?: boolean;
+            /**
+             * @description Whether the job page can show a protocol of the job: the job recorded protocol rows, or it took over reviewed files
+             *     of an earlier attempt, whose protocol the job page shows as inherited. A job that ended before it reached its first
+             *     file has none, so the Reviews tab links no protocol for it.
+             */
+            hasProtocol?: boolean;
+        };
+        /** @description A work item or issue linked to a pull request. */
+        PullRequestViewLinkedItemResponse: {
+            /** @description The provider identifier of the item, such as the work item id or the issue number. */
+            key?: string | null;
+            /** @description The type of the item, such as `Bug`, `User Story` or `Issue`. */
+            type?: string | null;
+            /** @description The title of the item. */
+            title?: string | null;
+            /** @description The state of the item as the provider names it, or null when the provider returned none. */
+            state?: string | null;
+            /** @description The address of the item at the provider. */
+            url?: string | null;
+        };
+        /**
+         * @description Why ProPR could not read a pull request live for the PR view.
+         * @enum {string}
+         */
+        PullRequestViewLiveFailure: "notCovered" | "noConnection" | "notFound" | "refused" | "throttled" | "failed";
+        /** @description The memory records of a pull request in one client. */
+        PullRequestViewMemoriesResponse: {
+            /**
+             * Format: uuid
+             * @description The client.
+             */
+            clientId?: string;
+            /**
+             * Format: int32
+             * @description How many memory records originated from resolved threads of the pull request.
+             */
+            originatedMemoryCount?: number;
+            /** @description The newest of these records. */
+            originatedMemories?: components["schemas"]["ThreadMemorySummaryDto"][] | null;
+            /**
+             * Format: int32
+             * @description How many records of other pull requests contributed to the reviews of the client.
+             */
+            contributedMemoryCount?: number;
+            /** @description The contributing records that still exist. */
+            contributedMemories?: components["schemas"]["ContributingMemorySummaryDto"][] | null;
+            /**
+             * Format: int32
+             * @description The number of newest review jobs of the client whose protocols name the contributing records, when the client has
+             *     more review jobs of the pull request; null when the contributing records come from every review job.
+             */
+            contributionsLimitedToNewestJobs?: number | null;
+        };
+        /** @description The answer when a refresh of the same copy follows the previous one too soon. */
+        PullRequestViewRefreshRefusedResponse: {
+            /** @description What the caller needs to do. */
+            error?: string | null;
+            /** @description Always `refresh_too_soon`. */
+            code?: string | null;
+            /**
+             * Format: int32
+             * @description The seconds after which the caller refreshes again, as in the Retry-After header.
+             */
+            retryAfterSeconds?: number;
+        };
+        /**
+         * @description The overview of a pull request in one client: the live values of the provider when ProPR can read live, and the
+         *     values of the pull request list and the review jobs of the client.
+         */
+        PullRequestViewResponse: {
+            provider?: components["schemas"]["ScmProvider"];
+            /** @description The base address of the host. */
+            hostBaseUrl?: string | null;
+            /** @description The provider identifier of the repository. */
+            repositoryId?: string | null;
+            /**
+             * Format: int32
+             * @description The number of the pull request.
+             */
+            number?: number;
+            /**
+             * Format: uuid
+             * @description The client.
+             */
+            clientId?: string;
+            /** @description The display name of the client. */
+            clientName?: string | null;
+            /** @description The scope coordinate of the pull request in the client. */
+            providerScopePath?: string | null;
+            /** @description The project coordinate of the pull request in the client. */
+            providerProjectKey?: string | null;
+            /** @description The repository coordinate of the pull request in the client. */
+            clientRepositoryId?: string | null;
+            source?: components["schemas"]["PullRequestViewSource"];
+            /** @description The owner, namespace or project of the repository. */
+            owner?: string | null;
+            /** @description The path of the repository. */
+            repositoryPath?: string | null;
+            /** @description The name of the repository. */
+            repositoryName?: string | null;
+            /** @description The title, from the live read when there is one. */
+            title?: string | null;
+            state?: components["schemas"]["CodeReviewState"];
+            author?: components["schemas"]["PullRequestPersonResponse"];
+            /**
+             * Format: date-time
+             * @description When the pull request was opened.
+             */
+            createdAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the provider last recorded a change.
+             */
+            updatedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the pull request was merged or closed.
+             */
+            closedAt?: string | null;
+            /** @description The source branch, from the live read when there is one. */
+            sourceBranch?: string | null;
+            /** @description The target branch, from the live read when there is one. */
+            targetBranch?: string | null;
+            /** @description The head commit, from the live read when there is one. */
+            headSha?: string | null;
+            /** @description The address of the pull request at the provider, from the live read when there is one. */
+            webUrl?: string | null;
+            buildStatus?: components["schemas"]["PullRequestBuildStatus"];
+            /** @description The reviewers with their votes. */
+            reviewers?: components["schemas"]["PullRequestReviewerResponse"][] | null;
+            votes?: components["schemas"]["PullRequestVoteSummary"];
+            latestReview?: components["schemas"]["PullRequestLatestReviewResponse"];
+            /** @description Whether the pull request is blocked from review processing in the client. */
+            blocked?: boolean;
+            /**
+             * @description The coordinates under which the pull request is blocked in the client, empty when it is not blocked. A request
+             *     to lift the block names these coordinates, because ProPR compares them exactly.
+             */
+            blockedCoordinates?: components["schemas"]["PullRequestViewCoordinatesResponse"][] | null;
+            /** @description Whether automatic reviews of the pull request are paused in the client until the next push. */
+            automaticReviewsSuppressed?: boolean;
+            pendingReview?: components["schemas"]["PendingReviewDto"];
+            /** @description The scope coordinate of the newest review job in the client, or null without a job. */
+            reviewProviderScopePath?: string | null;
+            /** @description The project coordinate of the newest review job in the client, or null without a job. */
+            reviewProviderProjectKey?: string | null;
+            /**
+             * @description The repository coordinate of the newest review job in the client, or null without a job. The retained data and
+             *     the findings of the reviews are stored under the coordinates of the jobs.
+             */
+            reviewRepositoryId?: string | null;
+            /** @description The description in the markup of the provider; null without a live read or when the pull request has none. */
+            description?: string | null;
+            /** @description The linked work items or issues; empty without a live read. */
+            linkedItems?: components["schemas"]["PullRequestViewLinkedItemResponse"][] | null;
+            /** @description The commit of the target branch that the pull request is compared with; null without a live read. */
+            baseSha?: string | null;
+            contentSource?: components["schemas"]["PullRequestViewContentSource"];
+            /**
+             * Format: date-time
+             * @description When the provider was read, or null without a live read.
+             */
+            contentReadAt?: string | null;
+            liveFailure?: components["schemas"]["PullRequestViewLiveFailure"] | null;
+            /**
+             * @description Whether a review job of the pull request in the client is queued, running, or held for budget or admission. The
+             *     stop of the reviews of the pull request stops every such job. The latest review can have finished while an older
+             *     review still runs, so the header offers the stop from this value.
+             */
+            hasActiveReview?: boolean;
+            /**
+             * @description Whether one of these jobs is queued, running or waiting for admission, so its status changes without an action of
+             *     a user and the view reads the overview again.
+             */
+            hasRunningReview?: boolean;
+        };
+        /** @description The review jobs and thread passes of a pull request in every client the caller may read. */
+        PullRequestViewReviewsResponse: {
+            /** @description The clients with a job or a pass of the pull request, ordered by name. */
+            clients?: components["schemas"]["PullRequestViewClientNameResponse"][] | null;
+            /**
+             * Format: int32
+             * @description How many review jobs these clients have for the pull request.
+             */
+            totalJobs?: number;
+            /**
+             * Format: int64
+             * @description The input tokens of all these jobs.
+             */
+            totalInputTokens?: number;
+            /**
+             * Format: int64
+             * @description The output tokens of all these jobs.
+             */
+            totalOutputTokens?: number;
+            /** @description The tokens of all these jobs by connection category and model. */
+            aggregatedTokenBreakdown?: components["schemas"]["TokenBreakdownEntry"][] | null;
+            /** @description Whether the breakdown of every job adds up to the tokens that the job recorded. */
+            breakdownConsistent?: boolean;
+            /**
+             * Format: double
+             * @description The estimated cost of all these jobs, or null when no spend was priced.
+             */
+            totalEstimatedCostUsd?: number | null;
+            /** @description Whether part of the spend had no known price. */
+            costIsApproximate?: boolean;
+            /**
+             * Format: int32
+             * @description The page of review jobs.
+             */
+            page?: number;
+            /**
+             * Format: int32
+             * @description The size of a page.
+             */
+            pageSize?: number;
+            /** @description The review jobs of the page, newest first. */
+            jobs?: components["schemas"]["PullRequestViewJobResponse"][] | null;
+            /** @description The newest 50 thread passes, newest first. */
+            threadPasses?: components["schemas"]["PullRequestViewThreadPassResponse"][] | null;
+            /**
+             * Format: int32
+             * @description How many thread passes these clients have for the pull request, listed or not.
+             */
+            totalThreadPasses?: number;
+            /**
+             * Format: double
+             * @description The estimated cost of all these thread passes, or null when no spend was priced.
+             */
+            threadPassTotalEstimatedCostUsd?: number | null;
+            /** @description Whether part of the spend of the passes had no known price. */
+            threadPassCostIsApproximate?: boolean;
+            memories?: components["schemas"]["PullRequestViewMemoriesResponse"];
+        };
+        /** @description The answer when a diff request names a revision that is no longer the current revision of the pull request. */
+        PullRequestViewRevisionChangedResponse: {
+            /** @description What the caller needs to do. */
+            error?: string | null;
+            /** @description Always `revision_changed`. */
+            code?: string | null;
+            revision?: components["schemas"]["PullRequestViewRevisionResponse"];
+        };
+        /** @description An iteration or a commit of a pull request. */
+        PullRequestViewRevisionEntryResponse: {
+            /** @description The commit; for an Azure DevOps iteration, its head commit. */
+            headSha?: string | null;
+            /**
+             * Format: int32
+             * @description The number of the Azure DevOps iteration; null for the other providers.
+             */
+            iteration?: number | null;
+            /** @description The first line of the commit message or the description of the iteration, or null. */
+            title?: string | null;
+            /** @description The name of the author, or null. */
+            author?: string | null;
+            /**
+             * Format: date-time
+             * @description When the commit was made or the iteration was created, or null.
+             */
+            createdAt?: string | null;
+        };
+        /** @description The revision of a pull request. */
+        PullRequestViewRevisionResponse: {
+            /** @description The key of the revision, which a diff request names in `revision`. */
+            key?: string | null;
+            /** @description The head commit. */
+            headSha?: string | null;
+            /** @description The commit of the target branch that the pull request is compared with. */
+            baseSha?: string | null;
+            /**
+             * Format: int32
+             * @description The Azure DevOps iteration; null for the other providers.
+             */
+            iteration?: number | null;
+        };
+        /** @description The iterations or commits of a pull request in one client. */
+        PullRequestViewRevisionsResponse: {
+            source?: components["schemas"]["PullRequestViewContentSource"];
+            /**
+             * Format: date-time
+             * @description When the provider was read, or null.
+             */
+            readAt?: string | null;
+            liveFailure?: components["schemas"]["PullRequestViewLiveFailure"];
+            /** @description What failed in the live read, or null. */
+            liveFailureMessage?: string | null;
+            revision?: components["schemas"]["PullRequestViewRevisionResponse"];
+            /**
+             * @description The iterations of an Azure DevOps pull request or the commits of a GitHub, GitLab or Forgejo pull request, newest
+             *     first and at most 250. The file list accepts the head commit of each in `compareTo`.
+             */
+            revisions?: components["schemas"]["PullRequestViewRevisionEntryResponse"][] | null;
+            /** @description Whether the pull request has more revisions than the list holds. */
+            truncated?: boolean;
+        };
+        /**
+         * @description Where the overview of a pull request in the PR view comes from.
+         * @enum {string}
+         */
+        PullRequestViewSource: "index" | "reviewJob";
+        /** @description The state of a pull request in one client, without content, for the polling of the PR view. */
+        PullRequestViewStateResponse: {
+            source?: components["schemas"]["PullRequestViewContentSource"];
+            liveFailure?: components["schemas"]["PullRequestViewLiveFailure"] | null;
+            /**
+             * @description A value that changes whenever the overview with its title, description and linked items, a value of the pull
+             *     request list or the review jobs such as the latest review or the build status, the conversation, the revision or
+             *     the reason why ProPR cannot read live changes. The PR view loads the content again when the stamp changes.
+             */
+            stamp?: string | null;
+            /** @description The head commit of the newest overview read. */
+            headSha?: string | null;
+            /** @description The base commit of the newest overview read. */
+            baseSha?: string | null;
+            /**
+             * Format: int32
+             * @description The newest Azure DevOps iteration; null for the other providers.
+             */
+            iteration?: number | null;
+            /**
+             * Format: int32
+             * @description The number of threads, general comments, review summaries and activity entries.
+             */
+            threadCount?: number | null;
+            /**
+             * Format: int32
+             * @description The number of comments in all of them.
+             */
+            commentCount?: number | null;
+            /**
+             * Format: date-time
+             * @description The newest publication, edit or change time of the conversation.
+             */
+            newestActivityAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the overview was last read from the provider.
+             */
+            overviewReadAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the conversation was last read from the provider.
+             */
+            threadsReadAt?: string | null;
+        };
+        /**
+         * @description What a thread of the conversation of a pull request is.
+         * @enum {string}
+         */
+        PullRequestViewThreadKind: "general" | "file" | "reviewSummary" | "activity";
+        /** @description A thread pass of a pull request with its client. */
+        PullRequestViewThreadPassResponse: {
+            /**
+             * Format: uuid
+             * @description The client of the pass.
+             */
+            clientId?: string;
+            /**
+             * Format: uuid
+             * @description The pass and its trace.
+             */
+            threadPassId?: string;
+            status?: components["schemas"]["ThreadPassJobStatus"];
+            /**
+             * Format: date-time
+             * @description When the pass was queued.
+             */
+            createdAt?: string;
+            /**
+             * Format: date-time
+             * @description When the pass reached a terminal status.
+             */
+            completedAt?: string | null;
+            /**
+             * Format: int32
+             * @description How many threads the pass acted on.
+             */
+            threadCount?: number;
+            /**
+             * Format: int64
+             * @description The input tokens of the pass.
+             */
+            totalInputTokens?: number;
+            /**
+             * Format: int64
+             * @description The output tokens of the pass.
+             */
+            totalOutputTokens?: number;
+            /**
+             * Format: double
+             * @description The estimated cost of the pass.
+             */
+            totalEstimatedCostUsd?: number | null;
+            /** @description Whether part of the spend of the pass had no known price. */
+            costIsApproximate?: boolean;
+            /** @description Why the last attempt failed. */
+            errorMessage?: string | null;
+            budgetBlockScope?: components["schemas"]["BudgetScopeKind"];
+            budgetBlockCapKind?: components["schemas"]["BudgetCapKind"];
+            /**
+             * Format: double
+             * @description The cap the blocked scope was measured against.
+             */
+            budgetBlockThresholdUsd?: number | null;
+            /**
+             * Format: double
+             * @description What the blocked scope had already spent.
+             */
+            budgetBlockSpentUsd?: number | null;
+            /**
+             * @description Whether the pass recorded a protocol. A pass that failed before it evaluated a thread has none, so the Reviews tab
+             *     links no protocol for it.
+             */
+            hasProtocol?: boolean;
+        };
+        /** @description A thread of the conversation of a pull request. */
+        PullRequestViewThreadResponse: {
+            /**
+             * @description The key of the thread within the conversation: the provider thread identifier where the provider has one, and
+             *     otherwise a key such as `comment-42` for an issue comment or `review-7` for a review summary.
+             */
+            threadId?: string | null;
+            kind?: components["schemas"]["PullRequestViewThreadKind"];
+            /** @description The path of the file the thread is anchored to, or null. */
+            filePath?: string | null;
+            /**
+             * Format: int32
+             * @description The line on the new side of the file, and for a range of lines its last line; null for a thread on the old side and
+             *     for a thread without a line.
+             */
+            line?: number | null;
+            /** @description The status as the provider names it, such as `Active` or `Fixed`, or null when the provider has none for this kind of thread. */
+            status?: string | null;
+            /**
+             * Format: date-time
+             * @description When the thread last changed, or null.
+             */
+            updatedAt?: string | null;
+            /** @description For a review summary, the state of the review as the provider names it, such as `APPROVED`; null otherwise. */
+            reviewState?: string | null;
+            /** @description The comments in publication order. */
+            comments?: components["schemas"]["PullRequestViewCommentResponse"][] | null;
+            /**
+             * Format: int32
+             * @description For a thread on the old side of the file, the line on the old side, and for a range its last line; null otherwise.
+             */
+            oldLine?: number | null;
+            /**
+             * Format: int32
+             * @description For a thread on a range of lines, the first line of the range on the side of the thread; null otherwise.
+             */
+            startLine?: number | null;
+        };
+        /**
+         * @description The conversation of a pull request in one client. The fields of threads and comments keep the names of the
+         *     retained threads, so the console renders live and retained threads alike.
+         */
+        PullRequestViewThreadsResponse: {
+            source?: components["schemas"]["PullRequestViewContentSource"];
+            /**
+             * Format: date-time
+             * @description When the provider was read; for retained threads, the newest time at which ProPR retained one of them.
+             */
+            readAt?: string | null;
+            liveFailure?: components["schemas"]["PullRequestViewLiveFailure"] | null;
+            /** @description The threads, general comments, review summaries and activity entries, ordered by their first comment. */
+            threads?: components["schemas"]["PullRequestViewThreadResponse"][] | null;
+        };
+        /**
+         * @description The vote of one reviewer on a pull request, in the vocabulary that every provider maps to.
+         * @enum {string}
+         */
+        PullRequestVote: "none" | "approved" | "approvedWithSuggestions" | "waitingForAuthor" | "changesRequested";
+        /** @description A vote that the caller casts on a pull request. */
+        PullRequestVoteCastRequest: {
+            /**
+             * @description The vote: `approve`, `approveWithSuggestions`, `waitForAuthor`, `requestChanges`,
+             *     `reject` or `reset`, as the vote menu of `action-access` lists it for the provider.
+             */
+            vote?: string | null;
+            /** @description The full head commit of the revision that the caller saw; required for every vote except `reset`. */
+            headSha?: string | null;
+            /**
+             * @description The text of the vote, 1 to 8,000 characters; required for a change request on GitHub and Forgejo and not accepted
+             *     with any other vote.
+             */
+            text?: string | null;
+        };
+        /** @description A vote of the vote menu. */
+        PullRequestVoteResponse: {
+            /**
+             * @description The vote: `approve`, `approveWithSuggestions`, `waitForAuthor`, `requestChanges`,
+             *     `reject` or `reset`.
+             */
+            name?: string | null;
+            /** @description The label of the provider for the vote. */
+            label?: string | null;
+            /** @description Whether the caller can cast the vote now. */
+            available?: boolean;
+            /**
+             * @description Why the caller cannot cast the vote: a code of the access, `state_changed` for a merged, closed or, on Azure
+             *     DevOps, draft pull request or a reset without a vote, and `own_pull_request` for a vote that the provider
+             *     refuses to the author. Null when the vote is available.
+             */
+            code?: string | null;
+            /**
+             * @description Why the caller cannot cast the vote, or for an available vote a note, such as an approval of the author that the
+             *     branch policy does not count. Null otherwise.
+             */
+            message?: string | null;
+            /** @description Whether the provider requires a text with the vote. */
+            requiresText?: boolean;
+        };
+        /**
+         * @description The combined vote of the reviewers of a pull request.
+         * @enum {string}
+         */
+        PullRequestVoteSummary: "none" | "approved" | "waitingForAuthor" | "changesRequested";
         /** @description One purpose → logical-model mapping row. */
         PurposeRoleResponse: {
             purpose?: components["schemas"]["AiPurpose"];
@@ -29228,9 +40238,34 @@ export interface components {
             /** @description Which directory it came from: `built-in` or `external`. */
             origin?: string | null;
         };
+        /** @description The new title of a conversation. */
+        RenameChatConversationRequest: {
+            /** @description The title, 1 to 200 characters and at most 1,024 UTF-16 code units. Required. */
+            title: string;
+        };
         /** @description Rename payload. */
         RenameLogicalModelRequest: {
             newName?: string | null;
+        };
+        /** @description The replacement of an instruction, a skill or an agent. */
+        ReplaceAiDefinitionRequest: {
+            /**
+             * Format: int32
+             * @description The version that the caller read. Required. ProPR refuses the replacement when a newer version exists.
+             */
+            version: number;
+            content: components["schemas"]["AiDefinitionContentRequest"];
+            /**
+             * @description Whether the definition is in use. Left out, the stored value stays, so a saved text does not undo a change that another
+             *     administrator made in the meantime.
+             */
+            enabled?: boolean | null;
+        };
+        /** @description The new chat models and chat scope of a client. Both replace the stored values, so both are required. */
+        ReplaceChatSettingsRequest: {
+            /** @description The chat models. Exactly one is the default when the list is not empty; an empty list removes every chat model. */
+            models: components["schemas"]["ChatModelSelection"][];
+            scope: components["schemas"]["ChatScopeRequest"];
         };
         /** @description A host name the installation has been observed running on. */
         ReplicaHostnameDto: {
@@ -29589,6 +40624,14 @@ export interface components {
          * @enum {string}
          */
         ReviewCommentScopeRelation: "onChangedLine" | "adjacentToChange" | "outsideChange";
+        /**
+         * @description Response returned with `400` when the body of a coordinate-addressed request to start or stop reviews cannot
+         *     be read, or when it lacks one of its four coordinates or has a coordinate longer than ProPR stores.
+         */
+        ReviewCoordinatesErrorResponse: {
+            /** @description What the request has to supply. */
+            error?: string | null;
+        };
         /** @description Response returned when a review job is accepted or a duplicate is found. */
         ReviewJobAcceptedResponse: {
             /** Format: uuid */
@@ -29690,6 +40733,7 @@ export interface components {
              */
             pullRequestId?: number;
             fileOutcome?: components["schemas"]["ProtocolFileOutcomeDto"];
+            reviewGroup?: components["schemas"]["ProtocolReviewGroupDto"];
             followUp?: components["schemas"]["ProtocolFollowUpDto"];
             repeatedJudgment?: components["schemas"]["ProtocolRepeatedJudgmentDto"];
             proRvPrefilter?: components["schemas"]["ProtocolProRvPrefilterDto"];
@@ -30273,6 +41317,16 @@ export interface components {
             aggregateCells?: number;
             evidence?: components["schemas"]["ReviewerPerformanceEvidenceMetadata"];
             exclusionCatalog?: components["schemas"]["ReviewerPerformanceExclusion"][] | null;
+        };
+        /** @description Response returned when the reviews of a pull request were stopped by its coordinates. */
+        ReviewsStoppedByCoordinatesResponse: {
+            /** @description The review jobs that were running or queued and are stopped now. */
+            stoppedJobIds?: string[] | null;
+            /**
+             * @description The head commit at which automatic reviews are paused, or null when ProPR knew none; the next automatic pass then
+             *     records the head it reads.
+             */
+            headSha?: string | null;
         };
         /**
          * @description The portable slice of a relayed completion's options.
@@ -31165,10 +42219,23 @@ export interface components {
              *     charge, which is how the review behaved before the field existed.
              */
             captureReasoning?: boolean | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description The tenant's review file size limit.
+             */
             maxFileSizeBytes?: number | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description The tenant's structural analysis input size limit.
+             */
             maxStructuralParseBytes?: number | null;
+            /** @description Whether this job reviews related changed files together. */
+            groupFileReviews?: boolean;
+            /**
+             * Format: int32
+             * @description The group input token limit captured when the job was queued.
+             */
+            groupFileReviewMaxInputTokens?: number | null;
         };
         /** @description One entry of the resolved pass list. */
         RunnerReviewPass: {
@@ -31423,12 +42490,49 @@ export interface components {
          * @enum {string}
          */
         ScmProvider: "azureDevOps" | "github" | "gitLab" | "forgejo";
+        /** @description A message of the user that starts a turn. */
+        SendChatMessageRequest: {
+            /** @description The text, 1 to 16,000 characters. Required. */
+            text: string;
+            /**
+             * Format: uuid
+             * @description The configured model that answers, as the availability lists it; the default chat model of the client when absent.
+             */
+            modelId?: string | null;
+            viewContext?: components["schemas"]["ChatViewContext"] | null;
+            /**
+             * Format: uuid
+             * @description The agent that answers, as the availability lists it; the built-in agent "General" when absent.
+             */
+            agentId?: string | null;
+            /**
+             * Format: uuid
+             * @description The skill that the answer follows, as the availability lists it, or absent.
+             */
+            skillId?: string | null;
+        };
+        /** @description Whether a client can use a skill or an agent of its tenant. */
+        SetAiDefinitionAvailabilityRequest: {
+            /** @description False switches the definition off for the client. Required. */
+            available: boolean;
+        };
+        /** @description The new order of the definitions of one kind. */
+        SetAiDefinitionOrderRequest: {
+            kind: components["schemas"]["AiDefinitionKind"];
+            /** @description Every definition of the kind that the tenant or the client owns, in the new order. Required. */
+            definitionIds: string[];
+        };
         /** @description Request body for setting a client-scoped provider reviewer-trigger identity. */
         SetClientReviewerIdentityRequest: {
             externalUserId?: string | null;
             login?: string | null;
             displayName?: string | null;
             isBot: boolean;
+        };
+        /** @description Whether the clients of the tenant can use a tenant AI connection for chat. */
+        SetConnectionChatUseRequest: {
+            /** @description True allows chat on the connection, false forbids it. */
+            allowed: boolean;
         };
         /** @description Payload to map a purpose to a logical model. */
         SetPurposeRoleRequest: {
@@ -31813,6 +42917,30 @@ export interface components {
             budget?: components["schemas"]["TenantBudgetConfigDto"];
             reviewLimits?: components["schemas"]["TenantReviewLimitsDto"];
             reviewExecutionLimits?: components["schemas"]["TenantReviewExecutionLimits"];
+            /**
+             * @description Whether members may store personal source-control tokens for the hosts of the tenant's clients and comment on
+             *     pull requests with them.
+             */
+            personalScmTokensEnabled?: boolean;
+            chatPolicy?: components["schemas"]["ChatPolicy"];
+            /**
+             * Format: int32
+             * @description The days after the last message after which ProPR deletes a chat conversation of the tenant, or null when the
+             *     installation value in InstallationChatRetentionDays applies.
+             */
+            chatRetentionDays?: number | null;
+            /** @description The value of the installation variable `CHAT_ALLOWED_BY_DEFAULT`. */
+            installationDefaultAllowsChat?: boolean;
+            /**
+             * Format: int32
+             * @description The value of the installation variable `CHAT_RETENTION_DAYS`.
+             */
+            installationChatRetentionDays?: number;
+        };
+        /** @description Why ProPR refuses a change of a tenant. */
+        TenantErrorResponse: {
+            /** @description What the caller needs to know. */
+            error?: string | null;
         };
         /** @description The access token of a session that a tenant sign-in started. The refresh token is set as an httpOnly cookie. */
         TenantExternalSessionDto: {
@@ -32306,6 +43434,16 @@ export interface components {
             /** @description Required replacement policy; an empty array represents All. */
             targetBranchPatterns: string[];
         };
+        /** @description Request to change a stored token. */
+        UpdatePersonalScmCredentialRequest: {
+            /** @description The new label of the token. */
+            displayName?: string | null;
+            repositorySelection?: components["schemas"]["PersonalScmRepositorySelection"];
+            /** @description The provider identifiers of the selected repositories. */
+            repositoryIds?: string[] | null;
+            /** @description A replacement token, or null or empty to keep the stored one. */
+            token?: string | null;
+        };
         /** @description Request to replace the override text of an existing prompt override. */
         UpdatePromptOverrideRequest: {
             /** @description New full replacement text. */
@@ -32345,6 +43483,19 @@ export interface components {
             reasoningCapturePolicy?: components["schemas"]["ReasoningCapturePolicy"];
             budget?: components["schemas"]["TenantBudgetConfigDto"];
             reviewLimits?: components["schemas"]["TenantReviewLimitsDto"];
+            /**
+             * @description Whether members may store personal source-control tokens for the hosts of the tenant's clients and comment on
+             *     pull requests with them, or null to leave it unchanged.
+             */
+            personalScmTokensEnabled?: boolean | null;
+            chatPolicy?: components["schemas"]["ChatPolicy"];
+            /**
+             * Format: int32
+             * @description The days after the last message after which ProPR deletes a chat conversation, from 1 to 365, or null to leave
+             *     it unchanged. 0 returns the tenant to the installation variable `CHAT_RETENTION_DAYS`. Setting it requires
+             *     the capability `ai-chat`.
+             */
+            chatRetentionDays?: number | null;
         };
         /** @description Replace-tenant-provider request payload. */
         UpdateTenantSsoProviderRequest: {

@@ -163,7 +163,27 @@ public sealed class ProviderPacingChatClientTests
         var call = Client(inner, gate, ThrottledFor(Stated)).GetResponseAsync(Hello, cancellationToken: cancellation.Token);
         await cancellation.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(Patience));
+        await Assert.ThrowsAsync<ProviderCallNotSentException>(() => call.WaitAsync(Patience));
+        Assert.Equal(0, inner.Calls);
+    }
+
+    // The caller of a stream records an estimate of a call that a cancellation interrupted, so it has to see that this one
+    // never reached the provider.
+    [Fact]
+    public async Task CancellationOfAGatedStreamStatesThatNoCallWasSent()
+    {
+        var gate = Gate(new ManualTimeProvider());
+        gate.CloseFor(Connection, TimeSpan.FromSeconds(30));
+        var inner = new ScriptedChatClient([]);
+        using var cancellation = new CancellationTokenSource();
+        await using var stream = Client(inner, gate, ThrottledFor(Stated))
+            .GetStreamingResponseAsync(Hello, cancellationToken: cancellation.Token)
+            .GetAsyncEnumerator(CancellationToken.None);
+
+        var next = stream.MoveNextAsync().AsTask();
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAsync<ProviderCallNotSentException>(() => next.WaitAsync(Patience));
         Assert.Equal(0, inner.Calls);
     }
 

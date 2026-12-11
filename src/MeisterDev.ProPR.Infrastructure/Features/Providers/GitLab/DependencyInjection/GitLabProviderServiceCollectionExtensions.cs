@@ -1,6 +1,9 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.Features.PersonalScmCredentials;
+using MeisterDev.ProPR.Application.Features.PullRequestIndex;
+using MeisterDev.ProPR.Application.Features.PullRequestView;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Support;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
@@ -37,7 +40,9 @@ internal static class GitLabProviderServiceCollectionExtensions
         services.AddPostedCommentComposer();
         services.AddGitLabLocalPolicies();
 
-        services.AddHttpClient("GitLabProvider").GuardEgress();
+        // GitLab authenticates with the PRIVATE-TOKEN header, which the primary handler would keep on a redirect to
+        // another host.
+        services.AddHttpClient("GitLabProvider").GuardEgress(GitLabConnectionVerifier.TokenHeader);
 
         services.TryAddScoped<GitLabConnectionVerifier>();
         services.TryAddScoped<GitLabWebhookTokenVerifier>();
@@ -55,11 +60,22 @@ internal static class GitLabProviderServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ILinkedItemProvider, GitLabLinkedItemProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IProviderReviewContextToolsFactory, GitLabReviewContextToolsFactory>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IRepositoryDiscoveryProvider, GitLabDiscoveryService>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPersonalScmTokenProbe, GitLabDiscoveryService>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewerIdentityService, GitLabReviewerIdentityService>());
         services.TryAddKeyedScoped<IReviewerIdentityService, GitLabReviewerIdentityService>(MeisterDev.ProPR.Domain.Enums.ScmProvider.GitLab);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ICodeReviewQueryService, GitLabCodeReviewQueryService>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ICodeReviewPublicationService, GitLabCodeReviewPublicationService>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewDiscoveryProvider, GitLabReviewDiscoveryProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestIndexProvider, GitLabPullRequestIndexProvider>());
+
+        // The PR view reader resolves linked issues with the connection named in its target, through the concrete
+        // linked item provider.
+        services.TryAddScoped<GitLabLinkedItemProvider>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestViewReader, GitLabPullRequestViewReader>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestReadinessReader, GitLabPullRequestViewReader>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestCommentWriter, GitLabPullRequestCommentWriter>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestActionWriter, GitLabPullRequestActionWriter>());
+
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewOverviewProvider, GitLabReviewOverviewProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWebhookIngressService, GitLabWebhookIngressService>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IProviderRepositoryInstructionFetcher, GitLabRepositoryInstructionFetcher>());

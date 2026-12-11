@@ -1,0 +1,57 @@
+{
+  "description": "Reads the changed files, the conversation and the ProPR reviews of the first open pull request of acme/shop and the diff of its first file, and answers with the diff and the conversation.",
+  "steps": [
+    {
+      "toolCalls": [
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "state": "open",
+            "repository": "acme/shop"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "name": "list_pull_request_files",
+          "arguments": {
+            "repository": "{{result:list_pull_requests.items.0.repository}}",
+            "number": "{{result:list_pull_requests.items.0.number}}"
+          }
+        },
+        {
+          "name": "get_pull_request_conversation",
+          "arguments": {
+            "repository": "{{result:list_pull_requests.items.0.repository}}",
+            "number": "{{result:list_pull_requests.items.0.number}}",
+            "filter": "all"
+          }
+        },
+        {
+          "name": "get_propr_reviews",
+          "arguments": {
+            "repository": "{{result:list_pull_requests.items.0.repository}}",
+            "number": "{{result:list_pull_requests.items.0.number}}"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "name": "get_pull_request_file_diff",
+          "arguments": {
+            "repository": "{{result:list_pull_requests.items.0.repository}}",
+            "number": "{{result:list_pull_requests.items.0.number}}",
+            "path": "{{result:list_pull_request_files.files.0.path}}"
+          }
+        }
+      ]
+    },
+    {
+      "text": "ProPR reviews: {{result:get_propr_reviews.total}}.\n\n{{result:get_pull_request_file_diff}}\n\n{{result:get_pull_request_conversation}}"
+    }
+  ]
+}

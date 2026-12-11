@@ -6,6 +6,7 @@ using FluentValidation;
 using MeisterDev.ProPR.Api.Controllers;
 using MeisterDev.ProPR.Api.Validators;
 using MeisterDev.ProPR.Application.DTOs;
+using MeisterDev.ProPR.Application.Features.Chat;
 
 namespace MeisterDev.ProPR.Api.Features.IdentityAndAccess.Validators;
 
@@ -25,8 +26,23 @@ public sealed class UpdateTenantRequestValidator : AbstractValidator<UpdateTenan
                 || request.RemovedUnresolvedAiProviderKinds is { Count: > 0 }
                 || request.ReasoningCapturePolicy.HasValue
                 || request.Budget is not null
-                || request.ReviewLimits is not null)
+                || request.ReviewLimits is not null
+                || request.PersonalScmTokensEnabled.HasValue
+                || request.ChatPolicy.HasValue
+                || request.ChatRetentionDays.HasValue)
             .WithMessage("At least one field must be provided.");
+
+        this.RuleFor(request => request.ChatPolicy)
+            .IsInEnum()
+            .WithMessage("ChatPolicy must be one of installationDefault, allowed or forbidden.")
+            .When(request => request.ChatPolicy.HasValue);
+
+        // Zero returns the tenant to the installation value.
+        this.RuleFor(request => request.ChatRetentionDays)
+            .Must(days => days == 0 || ChatInstallationOptions.IsValidRetention(days!.Value))
+            .WithMessage(
+                $"ChatRetentionDays must be between {ChatInstallationOptions.MinRetentionDays} and {ChatInstallationOptions.MaxRetentionDays}, or 0 for the installation value.")
+            .When(request => request.ChatRetentionDays.HasValue);
 
         this.RuleFor(request => request.ReasoningCapturePolicy)
             .IsInEnum()

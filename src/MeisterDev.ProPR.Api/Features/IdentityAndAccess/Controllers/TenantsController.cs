@@ -6,6 +6,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using MeisterDev.ProPR.Api.Extensions;
 using MeisterDev.ProPR.Api.Features.Licensing;
+using MeisterDev.ProPR.Api.OpenApi;
 using MeisterDev.Ai.Providers.Drivers;
 using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Licensing.Models;
@@ -117,12 +118,24 @@ public sealed class TenantsController(
     }
 
     /// <summary>Applies partial tenant policy updates.</summary>
+    /// <remarks>
+    ///     A patch that sets <c>chatPolicy</c> or <c>chatRetentionDays</c> needs the licensed capability <c>ai-chat</c>,
+    ///     and a patch that sets <c>budget</c> or <c>reviewLimits</c> needs <c>budgeting</c>. Without the capability,
+    ///     ProPR answers 409 with <c>premium_feature_unavailable</c> and changes nothing. A patch of other fields needs
+    ///     neither capability.
+    /// </remarks>
+    /// <response code="409">
+    ///     The tenant is the System tenant, which ProPR does not change, or the patch sets a field of a licensed
+    ///     capability that the installation lacks (<c>premium_feature_unavailable</c>).
+    /// </response>
     [HttpPatch("{tenantId:guid}")]
     [ProducesResponseType(typeof(TenantDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(TenantErrorResponse), StatusCodes.Status409Conflict)]
+    [ProducesPremiumFeatureUnavailable]
     public async Task<IActionResult> PatchTenant(
         Guid tenantId,
         [FromBody] UpdateTenantRequest request,
@@ -134,6 +147,22 @@ public sealed class TenantsController(
         if (auth is not null)
         {
             return auth;
+        }
+
+        if (request.ChatPolicy is not null || request.ChatRetentionDays is not null)
+        {
+            // The chat policy and the retention period of a tenant are settings of the chat, a licensed capability.
+            // Without it, ProPR refuses a patch that sets either before it validates the values, as for the other writes
+            // of the chat settings, and changes no field of the tenant. A patch of other fields needs no capability. The
+            // message of the capability names the chat, which covers both fields.
+            var unavailableChat = await LicensingCapabilityGuard.GetUnavailableCapabilityAsync(
+                licensingCapabilityService,
+                PremiumCapabilityKey.AiChat,
+                ct);
+            if (unavailableChat is not null)
+            {
+                return new PremiumFeatureUnavailableResult(unavailableChat);
+            }
         }
 
         var validation = this.ValidateRequest(await validator.ValidateAsync(request, ct));
@@ -183,13 +212,16 @@ public sealed class TenantsController(
                 request.ReasoningCapturePolicy,
                 request.Budget,
                 request.ReviewLimits,
+                request.PersonalScmTokensEnabled,
+                request.ChatPolicy,
+                request.ChatRetentionDays,
                 ct);
 
             return updated is null ? this.NotFound() : this.Ok(updated);
         }
         catch (InvalidOperationException ex)
         {
-            return this.Conflict(new { error = ex.Message });
+            return this.Conflict(new TenantErrorResponse(ex.Message));
         }
     }
 
@@ -256,6 +288,10 @@ public sealed class TenantsController(
 /// <summary>Create-tenant request payload.</summary>
 public sealed record CreateTenantRequest(string Slug, string DisplayName);
 
+/// <summary>Why ProPR refuses a change of a tenant.</summary>
+/// <param name="Error">What the caller needs to know.</param>
+public sealed record TenantErrorResponse(string Error);
+
 /// <summary>Patch-tenant request payload.</summary>
 /// <param name="DisplayName">New display name, or null to leave unchanged.</param>
 /// <param name="IsActive">New active state, or null to leave unchanged.</param>
@@ -291,6 +327,20 @@ public sealed record CreateTenantRequest(string Slug, string DisplayName);
 ///     reviewer reads, so they bound what a review spends: setting them requires the budgeting capability, as
 ///     <paramref name="Budget" /> does. Limits already stored are applied in every edition.
 /// </param>
+/// <param name="PersonalScmTokensEnabled">
+///     Whether members may store personal source-control tokens for the hosts of the tenant's clients and comment on
+///     pull requests with them, or null to leave it unchanged.
+/// </param>
+/// <param name="ChatPolicy">
+///     Whether the users of the tenant's clients can chat, or null to leave it unchanged. <c>installationDefault</c>
+///     returns the decision to the installation variable <c>CHAT_ALLOWED_BY_DEFAULT</c>. Setting it requires the
+///     capability <c>ai-chat</c>.
+/// </param>
+/// <param name="ChatRetentionDays">
+///     The days after the last message after which ProPR deletes a chat conversation, from 1 to 365, or null to leave
+///     it unchanged. 0 returns the tenant to the installation variable <c>CHAT_RETENTION_DAYS</c>. Setting it requires
+///     the capability <c>ai-chat</c>.
+/// </param>
 public sealed record UpdateTenantRequest(
     string? DisplayName,
     bool? IsActive,
@@ -300,4 +350,7 @@ public sealed record UpdateTenantRequest(
     IReadOnlyList<string>? RemovedUnresolvedAiProviderKinds = null,
     ReasoningCapturePolicy? ReasoningCapturePolicy = null,
     TenantBudgetConfigDto? Budget = null,
-    TenantReviewLimitsDto? ReviewLimits = null);
+    TenantReviewLimitsDto? ReviewLimits = null,
+    bool? PersonalScmTokensEnabled = null,
+    ChatPolicy? ChatPolicy = null,
+    int? ChatRetentionDays = null);

@@ -2,11 +2,13 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using MeisterDev.ProPR.Domain.Entities;
+using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
 using MeisterDev.ProPR.Infrastructure.Repositories;
+using MeisterDev.ProPR.Runner.Contracts;
 using MeisterDev.ProPR.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -74,6 +76,23 @@ public sealed class RunnerLeaseOfferStoreTests(PostgresContainerFixture fixture)
         var offered = await this._store.GetOfferCandidatesAsync(TenantId, [inScope], [], 50);
 
         Assert.Equal([mine.Id], offered.Select(j => j.Id));
+    }
+
+    [Fact]
+    public async Task GroupedJobsAreFilteredBeforeTheCandidateLimitForAnOlderRunner()
+    {
+        var client = await this.AddClientAsync(TenantId);
+        var otherClient = await this.AddClientAsync(TenantId);
+        var now = DateTimeOffset.UtcNow;
+        var grouped = await this.AddPendingJobAsync(client, now.AddMinutes(-3), groupingEnabled: true);
+        var ordinary = await this.AddPendingJobAsync(client, now.AddMinutes(-2));
+        await this.AddPendingJobAsync(otherClient, now.AddMinutes(-1));
+
+        var legacyCandidates = await this._store.GetOfferCandidatesAsync(TenantId, [], [], 1, supportsGroupedReviews: false);
+        var currentCandidates = await this._store.GetOfferCandidatesAsync(TenantId, [], [], 1, supportsGroupedReviews: true);
+
+        Assert.Equal(ordinary.Id, Assert.Single(legacyCandidates).Id);
+        Assert.Equal(grouped.Id, Assert.Single(currentCandidates).Id);
     }
 
     // The work of a deactivated tenant waits until the tenant is active again, as the work of a deactivated client
@@ -219,14 +238,17 @@ public sealed class RunnerLeaseOfferStoreTests(PostgresContainerFixture fixture)
         Assert.Equal(["gpu"], reported.RequiredTags);
     }
 
-    [Fact]
-    public async Task AJobSomeActiveRunnerCanTake_IsNotUnroutable()
+    [Theory]
+    [InlineData(RunnerContractVersion.Current, false)]
+    [InlineData(RunnerContractVersion.OldestManifestCompatible - 1, true)]
+    public async Task OnlyAnActiveRunnerWithASupportedContractMakesATaggedJobRoutable(int contractVersion, bool isUnroutable)
     {
         var client = await this.AddClientAsync(TenantId, requiredTags: "gpu");
         await this.AddPendingJobAsync(client, DateTimeOffset.UtcNow.AddMinutes(-20));
-        await this.AddRunnerAsync(TenantId, tags: ["gpu"], lastSeen: DateTimeOffset.UtcNow);
+        await this.AddRunnerAsync(TenantId, tags: ["gpu"], lastSeen: DateTimeOffset.UtcNow, contractVersion: contractVersion);
 
-        Assert.Empty(await this._store.GetUnroutableJobsAsync(DateTimeOffset.UtcNow.AddMinutes(-5), 50));
+        var unroutable = await this._store.GetUnroutableJobsAsync(DateTimeOffset.UtcNow.AddMinutes(-5), 50);
+        Assert.Equal(isUnroutable, unroutable.Count > 0);
     }
 
     // A runner that stopped heartbeating cannot rescue a tagged job, so the job is unroutable again. The
@@ -302,7 +324,7 @@ public sealed class RunnerLeaseOfferStoreTests(PostgresContainerFixture fixture)
         return clientId;
     }
 
-    private async Task<ReviewJob> AddPendingJobAsync(Guid clientId, DateTimeOffset submittedAt)
+    private async Task<ReviewJob> AddPendingJobAsync(Guid clientId, DateTimeOffset submittedAt, bool groupingEnabled = false)
     {
         var job = new ReviewJob(
             Guid.NewGuid(),
@@ -312,6 +334,7 @@ public sealed class RunnerLeaseOfferStoreTests(PostgresContainerFixture fixture)
             "repo",
             Random.Shared.Next(1, 100_000),
             1);
+        job.SetFileReviewGrouping(new FileReviewGroupingSettings(groupingEnabled, FileReviewGroupingSettings.DefaultMaxInputTokens));
         await this._repo.AddAsync(job);
 
         // submitted_at is set by the entity on construction, and fairness is entirely about its order, so
@@ -324,14 +347,15 @@ public sealed class RunnerLeaseOfferStoreTests(PostgresContainerFixture fixture)
         return job;
     }
 
-    private async Task AddRunnerAsync(Guid tenantId, string[] tags, DateTimeOffset lastSeen, Guid[]? clientScope = null)
+    private async Task AddRunnerAsync(
+        Guid tenantId, string[] tags, DateTimeOffset lastSeen, Guid[]? clientScope = null, int contractVersion = RunnerContractVersion.Current)
     {
         var runner = new ReviewRunner(
             Guid.NewGuid(),
             tenantId,
             "runner-01",
             clientScope ?? [],
-            1,
+            contractVersion,
             "hashed:secret",
             $"LOOKUP{Guid.NewGuid():N}",
             DateTimeOffset.UtcNow.AddDays(30),

@@ -34,6 +34,11 @@ public static class ReviewWorkspaceServiceCollectionExtensions
                     options.RetentionMinutes = retentionMinutes;
                 }
 
+                if (int.TryParse(configuration["CHAT_CHECKOUT_RETENTION_MINUTES"], out var checkoutRetentionMinutes))
+                {
+                    options.CheckoutRetentionMinutes = checkoutRetentionMinutes;
+                }
+
                 if (int.TryParse(configuration["REVIEW_WORKSPACE_MAX_CACHE_SIZE_MEGABYTES"], out var maxCacheSizeMegabytes))
                 {
                     options.MaxCacheSizeMegabytes = maxCacheSizeMegabytes;
@@ -42,6 +47,11 @@ public static class ReviewWorkspaceServiceCollectionExtensions
                 if (int.TryParse(configuration["REVIEW_WORKSPACE_MIRROR_RETENTION_DAYS"], out var mirrorRetentionDays))
                 {
                     options.MirrorRetentionDays = mirrorRetentionDays;
+                }
+
+                if (int.TryParse(configuration["REVIEW_WORKSPACE_CLEANUP_INTERVAL_MINUTES"], out var cleanupIntervalMinutes))
+                {
+                    options.CleanupIntervalMinutes = cleanupIntervalMinutes;
                 }
 
                 if (int.TryParse(configuration["REVIEW_WORKSPACE_MAX_CONCURRENT_PREPARATIONS"], out var maxConcurrentPreparations))
@@ -63,11 +73,23 @@ public static class ReviewWorkspaceServiceCollectionExtensions
             .ValidateOnStart();
 
         services.TryAddScoped<IReviewRepositoryWorkspaceManager, GitReviewRepositoryWorkspaceManager>();
+        services.TryAddScoped<IRepositoryCheckouts, GitReviewRepositoryWorkspaceManager>();
         services.TryAddScoped<IReviewWorkspaceRemoteResolver, ProviderReviewWorkspaceRemoteResolver>();
         services.TryAddScoped<GitCommandRunner>();
         services.TryAddSingleton<ReviewWorkspaceCleanupService>();
         services.TryAddSingleton<ReviewWorkspacePreparationThrottle>();
 
+        return services;
+    }
+
+    /// <summary>
+    ///     Adds the worker that runs the review workspace cleanup when the host starts and then periodically. The host
+    ///     adds it where it runs hosted services.
+    /// </summary>
+    public static IServiceCollection AddReviewWorkspaceCleanupWorker(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddHostedService<ReviewWorkspaceCleanupWorker>();
         return services;
     }
 }

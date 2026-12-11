@@ -143,6 +143,21 @@ public static class PromptTemplateRuntime
         }
     }
 
+    /// <summary>Renders the rule for an answer to a developer when the code of the thread is part of the prompt.</summary>
+    internal static string RenderReplyWithCode()
+    {
+        try
+        {
+            var template = FileProvider.Value.ReadSharedPartial("reply-with-code");
+            var partials = PartialRegistry.Value.GetPartials();
+            return Renderer.Value.Render(template, null, partials).TrimEnd();
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidOperationException($"Failed to render reply-with-code partial: {ex.Message}", ex);
+        }
+    }
+
     /// <summary>
     ///     Renders the <c>cross-file-evidence</c> shared partial, which states that a thread evaluation has
     ///     been supplied with one file out of several and how to request another.

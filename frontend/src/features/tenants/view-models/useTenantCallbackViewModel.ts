@@ -11,6 +11,7 @@ import {
   type SignInCallbackFragment,
 } from '@/features/auth/signInCallbackFragment'
 import { rememberPendingLinkConfirmation } from '@/features/auth/pendingSignInLink'
+import { destinationQuery, rememberSignInDestination, takeSignInDestination } from '@/features/auth/signInDestination'
 import {
   createAccountForPendingTenantSignIn,
   getPendingTenantSignInLink,
@@ -80,6 +81,8 @@ export function useTenantCallbackViewModel(
 
   async function openStartPage(): Promise<void> {
     try {
+      // The callback address carries the destination of the sign-in, which the start page opens.
+      rememberSignInDestination(route.query.redirect)
       await router.replace({ name: 'home' })
     } catch {
       // The session is established; only the start page did not load.
@@ -137,14 +140,19 @@ export function useTenantCallbackViewModel(
     openingExistingAccount.value = true
     errorMessage.value = ''
     try {
+      // The confirmation of the link offers the destination of the sign-in after the link. The destination moves from
+      // the callback address or the session storage into the query of the confirmation, so a cancel leaves no stored
+      // copy for a later visit of the start page.
       if (isAuthenticated.value) {
-        await router.push({ name: 'sign-in-link' })
+        rememberSignInDestination(route.query.redirect)
+        await router.push({ name: 'sign-in-link', query: destinationQuery(takeSignInDestination()) })
         return
       }
 
       // The sign-in page sends a signed-in person to the start page, which opens the confirmation of the link.
       rememberPendingLinkConfirmation()
-      await router.push({ name: 'login' })
+      rememberSignInDestination(route.query.redirect)
+      await router.push({ name: 'login', query: destinationQuery(route.query.redirect) })
     } catch {
       errorMessage.value = 'The sign-in page could not be opened. Try again.'
     } finally {

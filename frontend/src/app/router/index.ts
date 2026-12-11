@@ -6,8 +6,23 @@ import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteLocationNormalizedGeneric, RouteLocationRaw, RouteRecordRaw } from 'vue-router'
 import { useSession } from '@/composables/useSession'
 import { RoleLevel } from '@/composables/roles'
+import { redirectLegacyPrReview } from '@/features/pull-requests/pullRequestViewRoute'
 import { takePendingLinkConfirmation } from '@/features/auth/pendingSignInLink'
 import { extensionSignInLoginRoute, isExtensionSignInUnavailable, takeExtensionSignIn } from '@/features/auth/extensionSignInContinuation'
+import {
+  destinationQuery,
+  loginRouteFor,
+  rememberSignInDestination,
+  signInDestination,
+  takeSignInDestination,
+} from '@/features/auth/signInDestination'
+
+/**
+ * The destination of a sign-in that the start page is opening. The start page removes the stored destination before
+ * the navigation to it ends, so the router stores the destination again when the page fails to load, for example when
+ * its code cannot be loaded. The recovery link of the callback page then opens the destination once more.
+ */
+let openingDestination: string | undefined
 
 /** The tenant pages that became sections, by the route name each kept and the section it now opens. */
 const TENANT_SECTION_ROUTE_NAMES = {
@@ -37,13 +52,22 @@ const router = createRouter({
           return { name: 'login' }
         }
 
+        // Every sign-in ends on the start page, which takes the destination of the sign-in first. The confirmation of a
+        // waiting link opens before the destination and receives it in its query, so the confirmation page offers it
+        // after the link. The extension consent opens before the destination and drops it.
+        const destination = signInDestination(takeSignInDestination(), router)
+
         // A person who chose to link a waiting tenant sign-in to an existing account signed in to that account, and
         // confirms the link next.
         if (takePendingLinkConfirmation()) {
-          return { name: 'sign-in-link' }
+          return { name: 'sign-in-link', query: destinationQuery(destination) }
         }
         const extension = takeExtensionSignIn()
         if (extension) return extension
+        if (destination) {
+          openingDestination = destination
+          return destination
+        }
 
         const hasAnyAdminRole = isAdmin.value || Object.values(clientRoles.value).some((role) => role >= RoleLevel.Administrator)
         if (hasAnyAdminRole) {
@@ -119,6 +143,20 @@ const router = createRouter({
       name: 'reviews',
       component: () => import('@/features/reviews/views/ReviewHistoryView.vue'),
       meta: { requiresAuth: true },
+    },
+    {
+      path: '/pull-requests',
+      name: 'pull-requests',
+      component: () => import('@/features/pull-requests/views/PullRequestsView.vue'),
+      meta: { requiresAuth: true, chatPanel: true },
+    },
+    {
+      path: '/pull-requests/view',
+      name: 'pull-request-view',
+      component: () => import('@/features/pull-requests/views/PullRequestView.vue'),
+      // The clientId of a shared link selects one of the clients that reach the pull request. A recipient without a
+      // role in that client opens the pull request through one of their own clients, so the guard does not check it.
+      meta: { requiresAuth: true, requiresClientAccess: true, clientQuerySelectsClient: true, chatPanel: true },
     },
     {
       path: '/jobs/:id/protocol',
@@ -242,9 +280,11 @@ const router = createRouter({
       meta: { requiresAuth: true, requiresClientAdmin: true, idParamIsClient: true },
     },
     {
+      // Old links name a pull request by the coordinates of a review job. The PR view resolves them to the identity
+      // of the pull request.
       path: '/pr-review',
       name: 'pr-review',
-      component: () => import('@/features/reviews/views/PrReviewView.vue'),
+      redirect: redirectLegacyPrReview,
       meta: { requiresAuth: true, requiresClientAccess: true },
     },
     {
@@ -325,10 +365,12 @@ function resolveRequiredClientRole(to: RouteLocationNormalizedGeneric): RoleLeve
  * A route whose `:id` is a client says so with `idParamIsClient`. Without it the parameter is something
  * else (the protocol route's `:id` is a job), and reading that as a client denies the page to everyone
  * except a platform administrator, whose check short-circuits before this one. A route that names no
- * client falls through to the any-client-role check below, with the server as the real boundary.
+ * client falls through to the any-client-role check below, with the server as the real boundary. A route
+ * with `clientQuerySelectsClient` reads its `clientId` query as a choice among several clients, which the
+ * page replaces when the user has no role in it, so that query names no client here.
  */
 function resolveRouteClientId(to: RouteLocationNormalizedGeneric): string | undefined {
-  if (typeof to.query.clientId === 'string') {
+  if (typeof to.query.clientId === 'string' && to.meta.clientQuerySelectsClient !== true) {
     return to.query.clientId
   }
   return to.meta.idParamIsClient === true && typeof to.params.id === 'string' ? to.params.id : undefined
@@ -369,11 +411,19 @@ function resolveCapabilityGuard(
   return isCapabilityAvailable(required) ? undefined : ACCESS_DENIED
 }
 
+/**
+ * Sends a signed-in user from a sign-in page to the start page, which opens the destination in the `redirect` query of
+ * the sign-in page. This happens when the user signed in from another tab and reloads the sign-in page.
+ */
 function resolveLoginRedirectGuard(
   to: RouteLocationNormalizedGeneric,
   isAuthenticated: boolean,
 ): RouteLocationRaw | undefined {
-  return (to.name === 'login' || to.name === 'tenant-login') && isAuthenticated ? { name: 'home' } : undefined
+  if ((to.name !== 'login' && to.name !== 'tenant-login') || !isAuthenticated) {
+    return undefined
+  }
+  rememberSignInDestination(to.query.redirect)
+  return { name: 'home' }
 }
 
 router.beforeEach((to) => {
@@ -392,7 +442,7 @@ router.beforeEach((to) => {
       if (isExtensionSignInUnavailable(to.query)) return
       return extensionSignInLoginRoute(to.query.request)
     }
-    return { name: 'login' }
+    return loginRouteFor(to.fullPath)
   }
   if (to.meta.requiresAdmin && !isAdmin.value) {
     return ACCESS_DENIED
@@ -406,6 +456,15 @@ router.beforeEach((to) => {
     resolveClientAccessGuard(to, isAdmin.value, hasClientRole, clientRoles.value) ??
     resolveLoginRedirectGuard(to, isAuthenticated.value)
   )
+})
+
+router.afterEach(() => {
+  openingDestination = undefined
+})
+
+router.onError(() => {
+  if (openingDestination) rememberSignInDestination(openingDestination)
+  openingDestination = undefined
 })
 
 export default router

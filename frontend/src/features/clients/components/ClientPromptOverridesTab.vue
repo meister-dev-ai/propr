@@ -4,7 +4,13 @@
 <template>
     <div class="section-card">
         <div class="section-card-header">
-            <h3>Prompt Overrides</h3>
+            <div>
+                <h3>Prompt Overrides</h3>
+                <p class="prompt-overrides-subtitle">
+                    A prompt override replaces a part of the prompts for reviews. It does not affect the chat, whose
+                    instructions are under Chat agents.
+                </p>
+            </div>
             <button class="btn-primary btn-sm" @click="showOverrideForm = !showOverrideForm">
                 <i class="fi fi-rr-plus"></i> Add Override
             </button>
@@ -174,6 +180,12 @@ watch(
 </script>
 
 <style scoped>
+.prompt-overrides-subtitle {
+    margin: 0.35rem 0 0;
+    font-size: 0.85rem;
+    color: var(--color-text-muted);
+}
+
 .btn-sm {
     font-size: 0.8rem;
     padding: 0.3rem 0.7rem;

@@ -74,6 +74,10 @@ public enum SessionContinuationHandleType
 ///     The level the purpose assignment or the logical model of the runtime sets, or null. A review pass on the runtime
 ///     takes it before the client baseline level and the model's default level.
 /// </param>
+/// <param name="SupportsStreaming">
+///     Whether the chat client of the runtime hands on the updates of a streamed answer as they arrive. Without it, a
+///     caller uses <c>GetResponseAsync</c>, because the client may refuse a streaming request.
+/// </param>
 public sealed record AgentReviewRuntimeCapabilities(
     bool SupportsProviderManagedSessions,
     bool SupportsManagedRemoteConversation,
@@ -83,7 +87,8 @@ public sealed record AgentReviewRuntimeCapabilities(
     bool SupportsPromptCacheRouting = false,
     IReadOnlyList<string>? ReasoningLevels = null,
     string? DefaultReasoningLevel = null,
-    string? ConfiguredReasoningLevel = null);
+    string? ConfiguredReasoningLevel = null,
+    bool SupportsStreaming = false);
 
 /// <summary>
 ///     Opaque continuation metadata carried across review turns.

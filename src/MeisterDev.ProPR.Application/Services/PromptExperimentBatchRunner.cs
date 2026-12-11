@@ -11,6 +11,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Support;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
+using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.AI;
 
 namespace MeisterDev.ProPR.Application.Services;
@@ -201,6 +202,7 @@ public sealed class PromptExperimentBatchRunner(
             template.PullRequestId,
             template.IterationId);
         clone.SetReviewPipelineProfile(template.ReviewPipelineProfileId);
+        clone.SetFileReviewGrouping(new FileReviewGroupingSettings(template.GroupFileReviews, template.GroupFileReviewMaxInputTokens));
         clone.SetPrContext(template.PrTitle, template.PrRepositoryName, template.PrSourceBranch, template.PrTargetBranch);
         clone.SetReviewRevision(template.ReviewRevisionReference);
         clone.SetProviderReviewContext(template.CodeReviewReference);

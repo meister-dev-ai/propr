@@ -104,6 +104,24 @@ public sealed class ThreadOwnershipResolver
     }
 
     /// <summary>
+    ///     Returns a resolver for the same pass that matches only the provenance rows the filter accepts, with the identity,
+    ///     the comment-id regime and the trusted publication threads of this one.
+    /// </summary>
+    /// <param name="accepts">Whether a provenance row takes part in the matching.</param>
+    /// <remarks>
+    ///     A provider that numbers several kinds of comments in separate collections can record rows of different kinds
+    ///     under the same comment id. Where the rows tell the kinds apart by the thread they record, a caller restricts the
+    ///     resolver to the rows of one kind before it asks about a comment of that kind. Contribute the identity first: the
+    ///     returned resolver carries the identity of this one at the time of the call.
+    /// </remarks>
+    public ThreadOwnershipResolver Restrict(Func<PostedCommentOriginRow, bool> accepts)
+    {
+        ArgumentNullException.ThrowIfNull(accepts);
+        var rows = this._originsByCommentId.Values.SelectMany(group => group).Where(accepts).ToList();
+        return Create(rows, this.Identity, this._commentIdScope, this._trustedPublicationThreadIds);
+    }
+
+    /// <summary>
     ///     Adds the identity only the provider's own connection handshake can resolve, to this instance, so
     ///     every later consumer of the pass reads the same answer. A pass is sequential, and the adapter that
     ///     contributes runs before the consumers that read.

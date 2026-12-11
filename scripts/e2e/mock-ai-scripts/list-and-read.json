@@ -1,0 +1,30 @@
+{
+  "description": "Lists the open pull requests of acme/shop, reads the first one and answers with its title.",
+  "steps": [
+    {
+      "toolCalls": [
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "state": "open",
+            "repository": "acme/shop"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "name": "get_pull_request",
+          "arguments": {
+            "repository": "{{result:list_pull_requests.items.0.repository}}",
+            "number": "{{result:list_pull_requests.items.0.number}}"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Pull request {{result:get_pull_request.number}} in {{result:get_pull_request.repository}} is titled \"{{result:get_pull_request.title}}\"."
+    }
+  ]
+}

@@ -11,7 +11,10 @@ namespace MeisterDev.ProPR.Application.DTOs;
 ///     Estimated USD spent in the month (month-to-date for the current, in-progress month; the full month for past
 ///     months). Unpriced usage is omitted, not coerced to zero.
 /// </param>
-/// <param name="SpendIsApproximate">True when some usage in the month lacked pricing, so the total is a lower bound.</param>
+/// <param name="SpendIsApproximate">
+///     True when some usage in the month had no price, estimated tokens or a rate that stands in for a missing one, so the
+///     total is approximate. Usage without a price adds nothing to the total.
+/// </param>
 /// <param name="EffectiveSoftCapUsd">
 ///     The soft cap in force for that month — the currently configured cap plus the allowance manual resets granted
 ///     in that month — or null when unset (no limit).

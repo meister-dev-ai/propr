@@ -160,6 +160,16 @@ public sealed class DbClientRegistry(
     }
 
     /// <inheritdoc />
+    public async Task<FileReviewGroupingSettings> GetFileReviewGroupingSettingsAsync(Guid clientId, CancellationToken ct = default)
+    {
+        return await dbContext.Clients
+                   .Where(c => c.Id == clientId)
+                   .Select(c => new FileReviewGroupingSettings(c.GroupFileReviews, c.GroupFileReviewMaxInputTokens))
+                   .FirstOrDefaultAsync(ct)
+               ?? FileReviewGroupingSettings.Default;
+    }
+
+    /// <inheritdoc />
     public async Task<bool> GetCodeInsightsCollectionEnabledAsync(Guid clientId, CancellationToken ct = default)
     {
         // A missing client falls through to false: an unknown client must never start collecting.

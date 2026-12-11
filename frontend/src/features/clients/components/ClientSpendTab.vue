@@ -71,7 +71,8 @@
                     </p>
                     <p v-if="spend.spendIsApproximate.value" class="approx-note">
                         <i class="fi fi-rr-info"></i>
-                        Some usage this period is unpriced, so the spend shown is a lower bound.
+                        The spend shown is approximate, because part of the usage in this period was estimated or
+                        has no price. Usage without a price is not included.
                     </p>
                     <p v-if="spend.resetError.value" class="error">{{ spend.resetError.value }}</p>
 

@@ -61,6 +61,12 @@ public sealed class ClientRecord
     /// </summary>
     public bool EnableMultiPassUnion { get; set; } = false;
 
+    /// <summary>Whether the client has enabled grouped file reviews.</summary>
+    public bool GroupFileReviews { get; set; }
+
+    /// <summary>The client's configured input token limit for a review group.</summary>
+    public int GroupFileReviewMaxInputTokens { get; set; } = FileReviewGroupingSettings.DefaultMaxInputTokens;
+
     /// <summary>
     ///     Controls whether Code Insights collects quality facts for this client (finding records, type
     ///     tags, dispositions, misses, and memory keywords) and spends model tokens classifying them.

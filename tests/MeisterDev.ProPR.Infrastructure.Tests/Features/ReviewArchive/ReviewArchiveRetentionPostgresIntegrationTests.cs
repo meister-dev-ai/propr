@@ -228,6 +228,13 @@ public sealed class ReviewArchiveRetentionPostgresIntegrationTests(PostgresConta
         Assert.NotNull(resolvedDiff);
         Assert.Equal(newerDiff, resolvedDiff!.UnifiedDiff);
 
+        // A read limited to the connections of one host returns what those connections retained, even when a connection
+        // of another host retained the same repository identifier and number more recently.
+        var firstHost = await this._store.GetThreadsForPullRequestAsync(clientId, [connectionId], repositoryId, pullRequestId);
+        Assert.Equal("thread-9", Assert.Single(firstHost).ThreadId);
+        Assert.Empty(await this._store.GetThreadsForPullRequestAsync(clientId, [secondConnectionId], repositoryId, pullRequestId));
+        Assert.Empty(await this._store.GetThreadsForPullRequestAsync(clientId, [Guid.NewGuid()], repositoryId, pullRequestId));
+
         // Step 6 — seed unrelated memory and review rows in the same context, then run the worker's purge
         // sequence for the connections that retained this pull request. The retained archive and its
         // provenance must be removed while the unrelated rows survive.

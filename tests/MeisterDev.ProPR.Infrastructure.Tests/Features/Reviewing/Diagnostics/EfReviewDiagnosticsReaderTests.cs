@@ -1,6 +1,7 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
@@ -20,6 +21,279 @@ namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Diagnostics;
 
 public sealed class EfReviewDiagnosticsReaderTests
 {
+    [Theory]
+    [InlineData("Completed", true)]
+    [InlineData("Partial", true)]
+    [InlineData("Skipped", false)]
+    public async Task ReviewGroupProjectsMembershipAndFindingsOnOverviewAndPassDetail(string outcome, bool showsFindings)
+    {
+        var options = new DbContextOptionsBuilder<MeisterProPRDbContext>()
+            .UseInMemoryDatabase($"EfReviewDiagnosticsReaderTests-{Guid.NewGuid():N}")
+            .Options;
+        var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://forgejo.example", "project", "repo", 91, 1);
+        var group = new ReviewJobProtocol
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            AttemptNumber = 1,
+            Label = "Group 1",
+            PassKind = "Baseline",
+            StartedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            CompletedAt = DateTimeOffset.UtcNow,
+            Outcome = outcome,
+            TotalInputTokens = 130,
+            TotalOutputTokens = 42,
+        };
+        group.Events.Add(
+            new ProtocolEvent
+            {
+                Id = Guid.NewGuid(),
+                ProtocolId = group.Id,
+                Kind = ProtocolEventKind.Operational,
+                Name = ReviewProtocolEventNames.ReviewGroupStarted,
+                OccurredAt = group.StartedAt,
+                OutputSummary = """{"label":"Group 1","filePaths":["src/Caller.cs","src/Callee.cs"],"estimatedInputTokens":100,"inputTokenBudget":500}""",
+            });
+        job.Protocols.Add(group);
+        foreach (var path in new[] { "src/Caller.cs", "src/Callee.cs", "src/Outside.cs" })
+        {
+            var file = new ReviewFileResult(job.Id, path);
+            file.MarkCompleted(
+                path.EndsWith("Caller.cs", StringComparison.Ordinal) ? "Group finding summary" : string.Empty,
+                [
+                    new ReviewComment(path, 10, CommentSeverity.Warning, "Baseline finding"),
+                    new ReviewComment(path, 20, CommentSeverity.Warning, "Augmentation finding") { OriginPassKind = "MultiPassUnion" },
+                ]);
+            job.FileReviewResults.Add(file);
+        }
+
+        await using (var seed = new MeisterProPRDbContext(options))
+        {
+            seed.ReviewJobs.Add(job);
+            await seed.SaveChangesAsync();
+        }
+
+        await using var read = new MeisterProPRDbContext(options);
+        var factory = new TestDbContextFactory(options);
+        var reader = new EfReviewDiagnosticsReader(new JobRepository(read, factory, NullLogger<JobRepository>.Instance), factory);
+
+        var overview = await reader.GetJobProtocolAsync(job.Id, includeEvents: false);
+        Assert.NotNull(overview);
+        var detailed = await reader.GetJobProtocolPassAsync(job.Id, group.Id);
+
+        Assert.All(
+            new[] { Assert.Single(overview.Protocols), detailed }, pass =>
+            {
+                Assert.NotNull(pass);
+                Assert.Null(pass.FileResultId);
+                Assert.Equal(130, pass.TotalInputTokens);
+                var membership = Assert.IsType<ProtocolReviewGroupDto>(pass.ReviewGroup);
+                Assert.Equal("Group 1", membership.Label);
+                Assert.Equal(new[] { "src/Caller.cs", "src/Callee.cs" }, membership.FilePaths);
+                Assert.Equal(100, membership.EstimatedInputTokens);
+                Assert.Equal(500, membership.InputTokenBudget);
+                if (showsFindings)
+                {
+                    Assert.Equal("Group finding summary", pass.FinalSummary);
+                    var findings = pass.FinalComments;
+                    Assert.NotNull(findings);
+                    Assert.Equal(membership.FilePaths, findings.Select(comment => comment.FilePath));
+                    Assert.All(findings, finding => Assert.Equal("Baseline", finding.OriginPassKind));
+                }
+                else
+                {
+                    Assert.Null(pass.FinalSummary);
+                    Assert.Null(pass.FinalComments);
+                }
+            });
+    }
+
+    [Theory]
+    [InlineData("Completed")]
+    [InlineData("Partial")]
+    public async Task EarlierGroupProjectsOnlyCompletedCheckpointsProvenToBelongToItsAttempt(string outcome)
+    {
+        var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://forgejo.example", "project", "repo", 91, 1)
+        {
+            RetryCount = 1,
+        };
+        var protocol = new ReviewJobProtocol
+        {
+            Id = Guid.NewGuid(), JobId = job.Id, AttemptNumber = 1, Label = "Group 1",
+            PassKind = "Baseline", StartedAt = DateTimeOffset.UtcNow.AddMinutes(-2),
+            CompletedAt = DateTimeOffset.UtcNow.AddMinutes(-1), Outcome = outcome,
+        };
+        protocol.Events.Add(
+            new ProtocolEvent
+            {
+                Id = Guid.NewGuid(), ProtocolId = protocol.Id, Kind = ProtocolEventKind.Operational,
+                Name = ReviewProtocolEventNames.ReviewGroupStarted, OccurredAt = protocol.StartedAt,
+                OutputSummary = """
+                                {"label":"Group 1","filePaths":["src/A.cs","src/B.cs","src/C.cs","src/D.cs","src/E.cs"],"estimatedInputTokens":100,"inputTokenBudget":500,"leaseGeneration":1}
+                                """,
+            });
+        job.Protocols.Add(protocol);
+        foreach (var (path, attempt, lease) in new (string, int?, int)[]
+                     { ("src/A.cs", 1, 1), ("src/B.cs", 2, 1), ("src/C.cs", null, 1), ("src/D.cs", 1, 1), ("src/E.cs", 1, 2) })
+        {
+            var file = new ReviewFileResult(job.Id, path);
+            if (attempt.HasValue)
+            {
+                file.RecordModelEvidence(new ModelReviewEvidence { JobId = job.Id, FilePath = path, Attempt = attempt.Value, LeaseGeneration = lease });
+            }
+
+            if (path == "src/D.cs")
+            {
+                file.MarkFailed("Could not verify the file");
+            }
+            else
+            {
+                file.MarkCompleted(path, [new ReviewComment(path, 10, CommentSeverity.Warning, "Review finding")]);
+            }
+
+            job.FileReviewResults.Add(file);
+        }
+
+        var repository = Substitute.For<IJobRepository>();
+        repository.GetByIdWithProtocolsAsync(job.Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult<ReviewJob?>(job));
+        var reader = new EfReviewDiagnosticsReader(repository);
+
+        var overview = await reader.GetJobProtocolAsync(job.Id);
+
+        Assert.NotNull(overview);
+        var pass = Assert.Single(overview.Protocols);
+        Assert.Equal(5, pass.ReviewGroup?.FilePaths.Count);
+        Assert.Equal("src/A.cs", pass.FinalSummary);
+        Assert.Equal("src/A.cs", Assert.Single(pass.FinalComments!).FilePath);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResumedGroupAppearsOnceWithOnlyInheritedFindingsAndSanitizedEvents(bool readFromStore)
+    {
+        var options = new DbContextOptionsBuilder<MeisterProPRDbContext>()
+            .UseInMemoryDatabase($"EfReviewDiagnosticsReaderTests-{Guid.NewGuid():N}")
+            .Options;
+        var clientId = Guid.NewGuid();
+        var sourceJob = new ReviewJob(Guid.NewGuid(), clientId, "https://forgejo.example", "project", "repo", 91, 1);
+        var currentJob = new ReviewJob(Guid.NewGuid(), clientId, "https://forgejo.example", "project", "repo", 91, 1);
+        var sourceGroup = new ReviewJobProtocol
+        {
+            Id = Guid.NewGuid(), JobId = sourceJob.Id, AttemptNumber = 1, Label = "Group 1",
+            PassKind = "Baseline", StartedAt = DateTimeOffset.UtcNow.AddMinutes(-2),
+            CompletedAt = DateTimeOffset.UtcNow.AddMinutes(-1), Outcome = "Partial",
+            TotalInputTokens = 130, TotalOutputTokens = 42, TotalCachedInputTokens = 12,
+        };
+        var ambiguousGroup = new ReviewJobProtocol
+        {
+            Id = Guid.NewGuid(), JobId = sourceJob.Id, AttemptNumber = 2, Label = "Group 2",
+            PassKind = "Baseline", StartedAt = sourceGroup.StartedAt,
+            CompletedAt = sourceGroup.CompletedAt!.Value.AddSeconds(1), Outcome = "Completed",
+        };
+        sourceGroup.Events.Add(
+            new ProtocolEvent
+            {
+                Id = Guid.NewGuid(), ProtocolId = sourceGroup.Id, Kind = ProtocolEventKind.Operational,
+                Name = ReviewProtocolEventNames.ReviewGroupStarted, OccurredAt = sourceGroup.StartedAt,
+                OutputSummary = """
+                                {"label":"Group 1","filePaths":["src/A.cs","src/B.cs","src/Fresh.cs","src/NoProof.cs","src/Unique.cs","src/Individual.cs"],"estimatedInputTokens":100,"inputTokenBudget":500}
+                                """,
+            });
+        sourceGroup.Events.Add(
+            new ProtocolEvent
+            {
+                Id = Guid.NewGuid(), ProtocolId = sourceGroup.Id, Kind = ProtocolEventKind.AiCall,
+                Name = "ai_call_iter_1", OccurredAt = sourceGroup.StartedAt, InputTextSample = "Original prompt",
+                SystemPrompt = "Original instructions", OutputSummary = "Original answer",
+            });
+        ambiguousGroup.Events.Add(
+            new ProtocolEvent
+            {
+                Id = Guid.NewGuid(), ProtocolId = ambiguousGroup.Id, Kind = ProtocolEventKind.Operational,
+                Name = ReviewProtocolEventNames.ReviewGroupStarted, OccurredAt = ambiguousGroup.StartedAt,
+                OutputSummary = """{"label":"Group 2","filePaths":["src/NoProof.cs","src/Unrelated.cs"],"estimatedInputTokens":100,"inputTokenBudget":500}""",
+            });
+        sourceJob.Protocols.Add(sourceGroup);
+        sourceJob.Protocols.Add(ambiguousGroup);
+        foreach (var memberPath in new[] { "src/A.cs", "src/B.cs", "src/NoProof.cs", "src/Unique.cs", "src/Individual.cs" })
+        {
+            var sourceResult = new ReviewFileResult(sourceJob.Id, memberPath);
+            if (memberPath is "src/A.cs" or "src/B.cs")
+            {
+                sourceResult.RecordModelEvidence(new ModelReviewEvidence { JobId = sourceJob.Id, FilePath = memberPath, Attempt = sourceGroup.AttemptNumber });
+            }
+
+            sourceResult.MarkCompleted("Source summary", [new ReviewComment(memberPath, 10, CommentSeverity.Warning, "Source finding")]);
+            sourceJob.FileReviewResults.Add(sourceResult);
+            currentJob.FileReviewResults.Add(ReviewFileResult.CreateResumed(currentJob.Id, sourceResult));
+        }
+
+        var failedSourcePass = new ReviewJobProtocol
+        {
+            Id = Guid.NewGuid(), JobId = sourceJob.Id,
+            FileResultId = sourceJob.FileReviewResults.Single(file => file.FilePath == "src/A.cs").Id,
+            AttemptNumber = 1, Label = "src/A.cs", StartedAt = sourceGroup.StartedAt.AddSeconds(-1),
+            CompletedAt = sourceGroup.StartedAt, Outcome = "Failed",
+        };
+        sourceJob.Protocols.Add(failedSourcePass);
+
+        var completedIndividualPass = new ReviewJobProtocol
+        {
+            Id = Guid.NewGuid(), JobId = sourceJob.Id,
+            FileResultId = sourceJob.FileReviewResults.Single(file => file.FilePath == "src/Individual.cs").Id,
+            AttemptNumber = 2, Label = "src/Individual.cs", StartedAt = sourceGroup.StartedAt.AddSeconds(1),
+            CompletedAt = sourceGroup.CompletedAt!.Value.AddSeconds(-1), Outcome = "Completed",
+        };
+        sourceJob.Protocols.Add(completedIndividualPass);
+
+        var freshResult = new ReviewFileResult(currentJob.Id, "src/Fresh.cs");
+        freshResult.MarkCompleted("Fresh summary", [new ReviewComment("src/Fresh.cs", 15, CommentSeverity.Warning, "Fresh finding")]);
+        currentJob.FileReviewResults.Add(freshResult);
+
+        await using (var seed = new MeisterProPRDbContext(options))
+        {
+            seed.ReviewJobs.AddRange(sourceJob, currentJob);
+            await seed.SaveChangesAsync();
+        }
+
+        await using var read = new MeisterProPRDbContext(options);
+        var factory = new TestDbContextFactory(options);
+        var reader = new EfReviewDiagnosticsReader(
+            new JobRepository(read, factory, NullLogger<JobRepository>.Instance),
+            readFromStore ? factory : null);
+
+        var overview = await reader.GetJobProtocolAsync(currentJob.Id, includeEvents: false);
+        Assert.NotNull(overview);
+        var detail = await reader.GetJobProtocolPassAsync(currentJob.Id, sourceGroup.Id);
+        Assert.Null(await reader.GetJobProtocolPassAsync(currentJob.Id, ambiguousGroup.Id));
+        Assert.Null(await reader.GetJobProtocolPassAsync(currentJob.Id, failedSourcePass.Id));
+        var individual = Assert.Single(overview.Protocols, pass => pass.Id == completedIndividualPass.Id);
+        Assert.Equal("src/Individual.cs", individual.Label);
+        Assert.NotNull(await reader.GetJobProtocolPassAsync(currentJob.Id, completedIndividualPass.Id));
+
+        Assert.All(
+            new[] { Assert.Single(overview.Protocols, pass => pass.Id == sourceGroup.Id), detail }, pass =>
+            {
+                Assert.NotNull(pass);
+                Assert.Equal(sourceGroup.Id, pass.Id);
+                Assert.True(pass.IsInherited);
+                Assert.Equal(sourceJob.Id, pass.Inheritance?.SourceJobId);
+                Assert.Null(pass.Inheritance?.SourceFileResultId);
+                Assert.Null(pass.FileResultId);
+                Assert.Null(pass.TotalInputTokens);
+                Assert.Null(pass.TotalOutputTokens);
+                Assert.Null(pass.TotalCachedInputTokens);
+                Assert.Equal(
+                    new[] { "src/A.cs", "src/B.cs", "src/Fresh.cs", "src/NoProof.cs", "src/Unique.cs", "src/Individual.cs" }, pass.ReviewGroup?.FilePaths);
+                Assert.Equal(new[] { "src/A.cs", "src/B.cs", "src/Unique.cs" }, pass.FinalComments!.Select(comment => comment.FilePath));
+                var aiEvent = Assert.Single(pass.Events, evt => evt.Name == "ai_call_iter_1");
+                Assert.Null(aiEvent.InputTextSample);
+                Assert.Null(aiEvent.SystemPrompt);
+                Assert.DoesNotContain("Original answer", aiEvent.OutputSummary ?? string.Empty);
+            });
+    }
+
     [Fact]
     public async Task GetJobProtocolAsync_WhenJobUsesAgenticFileByFile_ProjectsStrategyContextAndFileOutcome()
     {

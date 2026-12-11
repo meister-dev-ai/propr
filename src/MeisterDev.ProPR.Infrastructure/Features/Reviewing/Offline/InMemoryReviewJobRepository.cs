@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Application.Support;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 
@@ -305,11 +306,22 @@ public sealed class InMemoryReviewJobRepository(IEnumerable<IReviewSourcePolicy>
                 job.Status == JobStatus.Completed && job.BudgetBlockCapKind == BudgetCapKind.Soft,
                 job.Provider,
                 job.HostBaseUrl,
-                job.RepositoryProjectPath))
+                job.RepositoryProjectPath,
+                this.ShowsProtocol(job)))
             .ToList()
             .AsReadOnly();
         return Task.FromResult<(int total, IReadOnlyList<JobListPageItemDto> items)>((ordered.Count, page));
     }
+
+    // The job page shows the protocol rows of a job and the protocol that it selects for the files that the job took over
+    // from an earlier attempt, as InMemoryReviewDiagnosticsReader reads them.
+    private bool ShowsProtocol(ReviewJob job) =>
+        job.Protocols.Count > 0
+        || InheritedReviewProtocol.ShowsInheritedProtocol(
+            InheritedReviewProtocol.ResumedFiles(job),
+            sourceJobId => this._jobs.TryGetValue(sourceJobId, out var source)
+                ? source.Protocols.Select(InheritedReviewProtocol.SourcePass.FromProtocol)
+                : []);
 
     public async Task<(int total, IReadOnlyList<PullRequestHistoryGroupDto> items)> GetPullRequestHistoryPageAsync(
         int limit,
@@ -377,6 +389,14 @@ public sealed class InMemoryReviewJobRepository(IEnumerable<IReviewSourcePolicy>
     public ReviewJob? GetById(Guid id)
     {
         return this._jobs.TryGetValue(id, out var job) ? job : null;
+    }
+
+    public Task<JobStatus?> GetStatusAsync(Guid id, CancellationToken ct = default)
+    {
+        lock (this._statusLock)
+        {
+            return Task.FromResult(this._jobs.TryGetValue(id, out var job) ? job.Status : (JobStatus?)null);
+        }
     }
 
     public IReadOnlyList<ReviewJob> GetPendingJobs()
@@ -468,7 +488,8 @@ public sealed class InMemoryReviewJobRepository(IEnumerable<IReviewSourcePolicy>
         lock (this._statusLock)
         {
             if (this._jobs.TryGetValue(id, out var job) &&
-                job.Status is not (JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped or JobStatus.AdmissionRefused))
+                job.Status is not (JobStatus.Completed or JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped
+                    or JobStatus.AdmissionRefused))
             {
                 job.ErrorMessage = errorMessage;
                 job.Status = JobStatus.Failed;
@@ -485,8 +506,8 @@ public sealed class InMemoryReviewJobRepository(IEnumerable<IReviewSourcePolicy>
     /// <remarks>
     ///     The durable store decides this in one conditional statement, and a caller that acts on the outcome
     ///     — clearing the lease, reporting the execution as stopped — needs the same answer here.
-    ///     <see cref="SetFailedAsync" /> refuses only the deliberate terminal states, so a job that reached
-    ///     its own end state first would be failed by it and the caller would be told nothing about that.
+    ///     <see cref="SetFailedAsync" /> refuses only completed jobs and the deliberate terminal states, so a job
+    ///     that reached another end state first would be failed by it and the caller would be told nothing about that.
     /// </remarks>
     public bool TryFailWhileProcessing(Guid id, string errorMessage, ReviewJobFailureReason reason)
     {
@@ -505,37 +526,48 @@ public sealed class InMemoryReviewJobRepository(IEnumerable<IReviewSourcePolicy>
         }
     }
 
-    public Task DeleteAsync(Guid id, CancellationToken ct = default)
+    // The delete takes the lock that the stop takes, so a job that a user stopped keeps its row, as in the durable store.
+    public Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
     {
-        this._jobs.TryRemove(id, out _);
-        return Task.CompletedTask;
+        lock (this._statusLock)
+        {
+            if (!this._jobs.TryGetValue(id, out var job) ||
+                job.Status is JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped or JobStatus.AdmissionRefused)
+            {
+                return Task.FromResult(false);
+            }
+
+            return Task.FromResult(this._jobs.TryRemove(id, out _));
+        }
     }
 
-    public Task SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default)
+    public Task<bool> SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default)
     {
         // Under the same lock as the failing transitions: a review completes on its own thread while the
         // heartbeat may be failing the job on another, and the two decide the same fields.
         lock (this._statusLock)
         {
-            if (this._jobs.TryGetValue(id, out var job) &&
-                job.Status is not (JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped or JobStatus.AdmissionRefused))
+            if (!this._jobs.TryGetValue(id, out var job) ||
+                job.Status is JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped or JobStatus.AdmissionRefused)
             {
-                job.ApplyResult(result);
-                job.Status = JobStatus.Completed;
-                job.CompletedAt = DateTimeOffset.UtcNow;
-
-                // Mirror the persistent store: a per-increment soft-capped run completes normally but records
-                // the breach so it can be surfaced as soft-capped, distinct from a hard cut.
-                if (result.BudgetSoftCapped
-                    && result.BudgetSoftCapThresholdUsd is { } softCapThreshold
-                    && result.BudgetSoftCapSpentUsd is { } softCapSpent)
-                {
-                    job.SetBudgetBlock(BudgetScopeKind.Increment, BudgetCapKind.Soft, softCapThreshold, softCapSpent);
-                }
+                return Task.FromResult(false);
             }
-        }
 
-        return Task.CompletedTask;
+            job.ApplyResult(result);
+            job.Status = JobStatus.Completed;
+            job.CompletedAt = DateTimeOffset.UtcNow;
+
+            // Mirror the persistent store: a per-increment soft-capped run completes normally but records
+            // the breach so it can be surfaced as soft-capped, distinct from a hard cut.
+            if (result.BudgetSoftCapped
+                && result.BudgetSoftCapThresholdUsd is { } softCapThreshold
+                && result.BudgetSoftCapSpentUsd is { } softCapSpent)
+            {
+                job.SetBudgetBlock(BudgetScopeKind.Increment, BudgetCapKind.Soft, softCapThreshold, softCapSpent);
+            }
+
+            return Task.FromResult(true);
+        }
     }
 
     public Task<ReviewJob?> GetByIdWithFileResultsAsync(Guid id, CancellationToken ct = default)
@@ -665,35 +697,38 @@ public sealed class InMemoryReviewJobRepository(IEnumerable<IReviewSourcePolicy>
         }
     }
 
-    public Task SetStoppedAsync(Guid id, CancellationToken ct = default)
+    public Task<bool> SetStoppedAsync(Guid id, CancellationToken ct = default)
     {
         return this.StopAsync(id, null);
     }
 
-    public Task SetStoppedAsync(Guid id, string reason, CancellationToken ct = default)
+    public Task<bool> SetStoppedAsync(Guid id, string reason, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         return this.StopAsync(id, reason);
     }
 
-    private Task StopAsync(Guid id, string? reason)
+    // Only an active job stops, as in the durable store: a job that completed, failed or ended otherwise keeps its status.
+    private Task<bool> StopAsync(Guid id, string? reason)
     {
         lock (this._statusLock)
         {
-            if (this._jobs.TryGetValue(id, out var job) &&
-                job.Status is not (JobStatus.Completed or JobStatus.Failed or JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped
-                    or JobStatus.AdmissionRefused))
+            if (!this._jobs.TryGetValue(id, out var job) ||
+                job.Status is not (JobStatus.Pending or JobStatus.Processing or JobStatus.BudgetHeld or JobStatus.BudgetExceeded
+                    or JobStatus.AdmissionHeld))
             {
-                job.Status = JobStatus.Stopped;
-                job.CompletedAt = DateTimeOffset.UtcNow;
-                if (reason is not null)
-                {
-                    job.ErrorMessage = reason;
-                }
+                return Task.FromResult(false);
             }
-        }
 
-        return Task.CompletedTask;
+            job.Status = JobStatus.Stopped;
+            job.CompletedAt = DateTimeOffset.UtcNow;
+            if (reason is not null)
+            {
+                job.ErrorMessage = reason;
+            }
+
+            return Task.FromResult(true);
+        }
     }
 
     public Task SetBudgetExceededAsync(
@@ -933,8 +968,8 @@ public sealed class InMemoryReviewJobRepository(IEnumerable<IReviewSourcePolicy>
         int pullRequestId,
         CancellationToken ct = default)
     {
-        // A job blocked at a budget cap is waiting on a manual restart, so it is not an engagement with its
-        // revision; every other status is, including a review still in flight.
+        // A job blocked at a budget cap is waiting on a manual restart, and a stopped job reviewed nothing, so
+        // neither is an engagement with its revision; every other status is, including a review still in flight.
         var latest = this._jobs.Values
             .Where(job =>
                 job.ClientId == clientId
@@ -942,7 +977,7 @@ public sealed class InMemoryReviewJobRepository(IEnumerable<IReviewSourcePolicy>
                 && string.Equals(job.ProjectId, projectId, StringComparison.Ordinal)
                 && string.Equals(job.RepositoryId, repositoryId, StringComparison.Ordinal)
                 && job.PullRequestId == pullRequestId
-                && job.Status is not (JobStatus.BudgetHeld or JobStatus.BudgetExceeded))
+                && job.Status is not (JobStatus.BudgetHeld or JobStatus.BudgetExceeded or JobStatus.Stopped))
             .OrderByDescending(job => job.SubmittedAt)
             .ThenByDescending(job => job.IterationId)
             .FirstOrDefault();

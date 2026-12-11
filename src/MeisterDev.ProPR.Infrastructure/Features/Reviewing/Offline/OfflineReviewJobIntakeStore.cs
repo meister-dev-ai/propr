@@ -47,6 +47,7 @@ public sealed class OfflineReviewJobIntakeStore(InMemoryReviewJobRepository jobs
             string.IsNullOrWhiteSpace(request.ResolvedReviewPipelineProfileId)
                 ? ReviewPipelineProfileCatalog.FileByFileBalancedProfileId
                 : request.ResolvedReviewPipelineProfileId);
+        job.SetFileReviewGrouping(request.ResolvedFileReviewGrouping);
 
         if (request.ReviewTemperature.HasValue)
         {

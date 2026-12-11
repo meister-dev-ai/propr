@@ -168,6 +168,26 @@ public sealed class AdoDiscoveryServiceTests
     }
 
     [Fact]
+    public async Task ListSourcesAsync_RepositoryKind_LeavesOutDisabledRepositories()
+    {
+        var service = new TestableAdoDiscoveryService();
+        service.SetRepositories(
+            "project-1",
+            new GitRepository { Id = Guid.Parse("10000000-0000-0000-0000-000000000031"), Name = "Active Repo", IsDisabled = false },
+            new GitRepository { Id = Guid.Parse("10000000-0000-0000-0000-000000000032"), Name = "Disabled Repo", IsDisabled = true },
+            new GitRepository { Id = Guid.Parse("10000000-0000-0000-0000-000000000033"), Name = "Unflagged Repo" });
+
+        var result = await service.ListSourceOptionsAsync(
+            ClientId,
+            ScopeId,
+            "project-1",
+            ProCursorSourceKind.Repository,
+            CancellationToken.None);
+
+        Assert.Equal(new[] { "Active Repo", "Unflagged Repo" }, result.Select(option => option.DisplayName));
+    }
+
+    [Fact]
     public async Task ListSourcesAsync_WikiKind_ReturnsSortedCanonicalWikiOptions()
     {
         var service = new TestableAdoDiscoveryService();

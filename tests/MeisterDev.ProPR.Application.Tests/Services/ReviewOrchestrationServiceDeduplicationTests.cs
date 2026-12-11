@@ -179,6 +179,7 @@ public class ReviewOrchestrationServiceDeduplicationTests
     {
         // Arrange
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var prFetcher = Substitute.For<IPullRequestFetcher>();
         prFetcher.FetchRefAsync(
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
@@ -288,6 +289,7 @@ public class ReviewOrchestrationServiceDeduplicationTests
     public async Task ProcessAsync_CarriedForwardCandidatesRemainSuppressedDuringPublication()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var prFetcher = Substitute.For<IPullRequestFetcher>();
         prFetcher.FetchRefAsync(
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
@@ -394,6 +396,7 @@ public class ReviewOrchestrationServiceDeduplicationTests
     public async Task ProcessAsync_SameRevisionWithoutReplies_RemainsNoOp()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var prFetcher = Substitute.For<IPullRequestFetcher>();
         prFetcher.FetchRefAsync(
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),

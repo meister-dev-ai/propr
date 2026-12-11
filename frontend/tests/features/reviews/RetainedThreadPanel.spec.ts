@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import RetainedThreadPanel from '@/features/reviews/components/RetainedThreadPanel.vue'
 import type { RetainedThread } from '@/features/reviews/composables/useRetainedPrData'
+import type { DisplayThread } from '@/features/reviews/threadDisplay'
+import type { CodeInsightFinding } from '@/services/codeInsightsAnalyticsService'
 
 const CLIENT_ID = 'client-1'
 
@@ -235,7 +237,7 @@ describe('RetainedThreadPanel', () => {
     expect(link.attributes('href')).toBe('/jobs/job-abc-123/protocol?clientId=client-1')
   })
 
-  it('labels a thread without a line as file-level when it belongs to a file, and as PR-level otherwise', () => {
+  it('labels a thread without a line as file-level when it belongs to a file, and as the pull request otherwise', () => {
     const lineless: RetainedThread[] = [
       { threadId: 't-file', filePath: 'src/foo.ts', line: null, status: 'Active', comments: [{ commentId: 'c-file', body: 'About the file' }] },
       { threadId: 't-pr', filePath: null, line: null, status: 'Active', comments: [{ commentId: 'c-pr', body: 'About the PR' }] },
@@ -245,8 +247,133 @@ describe('RetainedThreadPanel', () => {
 
     const headers = wrapper.findAll('.retained-thread-header').map(header => header.text())
     expect(headers[0]).toContain('File-level')
-    expect(headers[0]).not.toContain('PR-level')
-    expect(headers[1]).toContain('PR-level')
+    expect(headers[0]).not.toContain('Pull request')
+    expect(headers[1]).toContain('Pull request')
+  })
+
+  it('offers the location of a file thread as a button that emits the file and line', async () => {
+    const threads: RetainedThread[] = [
+      { threadId: 't-line', filePath: 'src/cart.ts', line: 40, status: 'Active', comments: [{ commentId: 'c-1', body: 'At the line' }] },
+      { threadId: 't-file', filePath: 'src/cart.ts', line: null, status: 'Active', comments: [{ commentId: 'c-2', body: 'About the file' }] },
+      { threadId: 't-pr', filePath: null, line: null, status: null, comments: [{ commentId: 'c-3', body: 'About the PR' }] },
+    ]
+
+    const wrapper = mount(RetainedThreadPanel, { props: { threads, clientId: CLIENT_ID, locatable: true } })
+
+    const buttons = wrapper.findAll('[data-testid="thread-location"]')
+    expect(buttons.map(button => button.text())).toEqual(['src/cart.ts:40', 'src/cart.ts · File-level'])
+    expect(wrapper.findAll('.retained-thread-header')[2]!.text()).toContain('Pull request')
+    await buttons[0]!.trigger('click')
+    expect(wrapper.emitted('locate')?.[0]?.[0]).toMatchObject({ filePath: 'src/cart.ts', line: 40 })
+  })
+
+  it('gives the lines of a range in the location of a thread, as the header of an inline thread does', () => {
+    const ranges: DisplayThread[] = [
+      { threadId: 't-range', filePath: 'src/cart.ts', line: 12, startLine: 10, status: 'Active', comments: [{ commentId: 'c-1', body: 'On three lines' }] },
+      { threadId: 't-old', filePath: 'src/cart.ts', line: null, oldLine: 7, startLine: 5, status: 'Active', comments: [{ commentId: 'c-2', body: 'On removed lines' }] },
+    ]
+
+    const wrapper = mount(RetainedThreadPanel, { props: { threads: ranges, clientId: CLIENT_ID, locatable: true } })
+
+    expect(wrapper.findAll('[data-testid="thread-location"]').map(button => button.text())).toEqual(['src/cart.ts · L10–L12', 'src/cart.ts · Old L5–L7'])
+  })
+
+  it('shows the badge line of a ProPR comment as chips and the display name and edit of a comment', () => {
+    const threads = [{
+      threadId: 't-ai',
+      kind: 'file' as const,
+      filePath: 'src/cart.ts',
+      line: 40,
+      status: 'Active',
+      comments: [
+        {
+          commentId: 'c-ai',
+          authorIdentity: 'propr-bot',
+          authorDisplayName: 'Meister ProPR',
+          isAiAuthored: true,
+          body: '![Severity: Warning](https://img.shields.io/badge/Severity-Warning-ca8a04?style=flat-square) '
+            + '![Risk: Medium](https://img.shields.io/badge/Risk-Medium-ca8a04?style=flat-square)\nThe total can be negative.',
+        },
+        { commentId: 'c-human', authorIdentity: 'bob', authorDisplayName: 'Bob Example', isAiAuthored: false, editedAt: '2026-12-04T10:00:00Z', body: 'Fixed.' },
+      ],
+    }]
+
+    const wrapper = mount(RetainedThreadPanel, { props: { threads, clientId: CLIENT_ID } })
+
+    expect(wrapper.findAll('[data-testid="propr-badge"]').map(badge => badge.text())).toEqual(['Severity: Warning', 'Risk: Medium'])
+    const ai = wrapper.get('[data-testid="retained-comment-ai"]')
+    expect(ai.find('img').exists()).toBe(false)
+    expect(ai.get('.retained-comment-body').text()).toBe('The total can be negative.')
+    expect(ai.get('.retained-comment-author').text()).toBe('Meister ProPR')
+    const human = wrapper.get('[data-testid="retained-comment-human"]')
+    expect(human.get('.retained-comment-author').text()).toBe('Bob Example')
+    expect(human.get('.retained-comment-edited').text()).toBe('edited')
+  })
+
+  describe('with a matched finding record', () => {
+    const threads = [{
+      threadId: 't-ai',
+      kind: 'file' as const,
+      filePath: 'src/cart.ts',
+      line: 40,
+      status: 'Active',
+      comments: [{
+        commentId: 'c-ai',
+        authorIdentity: 'propr-bot',
+        isAiAuthored: true,
+        originatingJobId: 'job-1',
+        body: '![Severity: Warning](https://img.shields.io/badge/Severity-Warning-ca8a04?style=flat-square) '
+          + '![Risk: Medium](https://img.shields.io/badge/Risk-Medium-ca8a04?style=flat-square)\nThe total can be negative.',
+      }],
+    }]
+    function finding(overrides: Partial<CodeInsightFinding> = {}): CodeInsightFinding {
+      return {
+        id: 'f1', clientId: CLIENT_ID, repositoryId: '7', pullRequestId: 42, jobId: 'job-1',
+        filePath: 'src/cart.ts', lineNumber: 40, severity: 'Warning', message: 'The total can be negative.',
+        coreTags: ['logic-error'], disposition: 'Pending', rejectionReason: null,
+        providerThreadId: 't-ai', observedAt: '2026-12-04T09:10:00Z', ...overrides,
+      } as CodeInsightFinding
+    }
+
+    it('shows the badges of the finding record in place of the badge line when the record has a risk assessment', () => {
+      const riskAssessment = { impact: 'moderate', likelihood: 'possible', severity: 'medium', confidence: 'high' } as CodeInsightFinding['riskAssessment']
+      const wrapper = mount(RetainedThreadPanel, { props: { threads, clientId: CLIENT_ID, findings: [finding({ riskAssessment })] } })
+
+      const ai = wrapper.get('[data-testid="retained-comment-ai"]')
+      expect(ai.get('[data-testid="retained-finding-badges"]').text()).toContain('Classification: Warning')
+      expect(ai.find('[data-testid="propr-badges"]').exists()).toBe(false)
+      expect(ai.find('img').exists()).toBe(false)
+      expect(ai.get('.retained-comment-body').text()).toBe('The total can be negative.')
+    })
+
+    it('keeps the labels of the badge line besides the severity when the record has no risk assessment', () => {
+      const wrapper = mount(RetainedThreadPanel, { props: { threads, clientId: CLIENT_ID, findings: [finding({ riskAssessment: null })] } })
+
+      const ai = wrapper.get('[data-testid="retained-comment-ai"]')
+      expect(ai.get('[data-testid="retained-finding-badges"]').text()).toContain('Classification: Warning')
+      expect(ai.findAll('[data-testid="propr-badge"]').map(badge => badge.text())).toEqual(['Risk: Medium'])
+      expect(ai.find('img').exists()).toBe(false)
+    })
+  })
+
+  it('renders every comment of a thread when one comment holds a malformed image address', () => {
+    const threads = [{
+      threadId: 't-images',
+      kind: 'general' as const,
+      status: null,
+      comments: [
+        { commentId: 'c-broken', authorIdentity: 'bob', isAiAuthored: false, body: '<img src="//[" alt="Broken"> See above.' },
+        { commentId: 'c-screen', authorIdentity: 'alice', isAiAuthored: false, body: '![Screen](/attachments/7f1c)' },
+      ],
+    }]
+
+    const wrapper = mount(RetainedThreadPanel, { props: { threads, clientId: CLIENT_ID, imageBase: { host: 'https://git.example.com' } } })
+
+    const bodies = wrapper.findAll('.retained-comment-body')
+    expect(bodies).toHaveLength(2)
+    expect(bodies[0]!.text()).toBe('See above.')
+    expect(bodies[0]!.get('img').attributes('src')).toBeUndefined()
+    expect(bodies[1]!.get('img').attributes('src')).toBe('https://git.example.com/attachments/7f1c')
   })
 
   it('renders no trace link for a comment without an originatingJobId', () => {
@@ -268,5 +395,52 @@ describe('RetainedThreadPanel', () => {
     })
 
     expect(wrapper.find('[data-testid="comment-trace-link"]').exists()).toBe(false)
+  })
+
+  it('shows the labelled suggested fix of ProPR in a box in the language of the file of the thread', () => {
+    const body = 'Copying calls `loadClient()`.\n\n<!-- propr-suggested-fix:start -->\n\n**Suggested change**\n\n'
+      + '```csharp\nvar client = await LoadClientAsync(id);\n```\n\n<!-- propr-suggested-fix:end -->'
+    const posted: RetainedThread[] = [{
+      threadId: 't-fix', filePath: 'src/Clients/ClientService.cs', line: 3, status: 'Active',
+      comments: [{ commentId: 'c-fix', isAiAuthored: true, authorIdentity: 'ProPR', body }],
+    }]
+
+    const wrapper = mount(RetainedThreadPanel, { props: { threads: posted, clientId: CLIENT_ID } })
+
+    const rendered = wrapper.get('.retained-comment-body')
+    expect(rendered.get('code').text()).toBe('loadClient()')
+    const box = rendered.get('[data-testid="suggested-change"]')
+    expect(box.findAll('p').map(paragraph => paragraph.text())).toEqual(['Suggested change'])
+    expect(box.get('[data-testid="suggested-change-code"]').attributes('data-language')).toBe('csharp')
+    expect(box.get('[data-testid="suggested-change-code"]').text()).toBe('var client = await LoadClientAsync(id);')
+  })
+
+  it('names an Azure DevOps status as the console does', () => {
+    const wrapper = mount(RetainedThreadPanel, { props: { threads: [{ ...threads[0]!, status: 'WontFix' }], clientId: CLIENT_ID } })
+
+    expect(wrapper.get('[data-testid="retained-thread-status"]').text()).toBe('Won\'t fix')
+  })
+
+  it('places the actions and the status control of the PR view in each thread', () => {
+    const wrapper = mount(RetainedThreadPanel, {
+      props: { threads, clientId: CLIENT_ID },
+      slots: {
+        status: '<template #status="{ thread }"><button class="status-control">{{ thread.status }}</button></template>',
+        actions: '<template #actions="{ thread }"><div class="thread-slot">Actions of {{ thread.threadId }}</div></template>',
+      },
+    })
+
+    const thread = wrapper.get('[data-thread-id="t1"]')
+    expect(thread.get('.status-control').text()).toBe('Active')
+    expect(thread.find('[data-testid="retained-thread-status"]').exists()).toBe(false)
+    expect(thread.get('.thread-slot').text()).toBe('Actions of t1')
+  })
+
+  it('marks the comments of the account of the user and highlights a thread', () => {
+    const wrapper = mount(RetainedThreadPanel, { props: { threads, clientId: CLIENT_ID, ownLogin: 'Alice', highlightedThreadId: 't1' } })
+
+    expect(wrapper.findAll('[data-testid="retained-comment-own"]').map((mark) => mark.text())).toEqual(['You'])
+    expect(wrapper.get('[data-testid="retained-comment-human"]').find('[data-testid="retained-comment-own"]').exists()).toBe(true)
+    expect(wrapper.get('[data-thread-id="t1"]').classes()).toContain('retained-thread--highlighted')
   })
 })

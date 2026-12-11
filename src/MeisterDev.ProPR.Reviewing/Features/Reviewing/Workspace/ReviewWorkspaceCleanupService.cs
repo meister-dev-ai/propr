@@ -12,8 +12,15 @@ internal sealed class ReviewWorkspaceCleanupService(
     IOptions<ReviewWorkspaceOptions> options,
     ILogger<ReviewWorkspaceCleanupService> logger)
 {
+    /// <summary>The directory under the workspace root that holds removed mirrors and workspaces until they are deleted.</summary>
+    internal const string RemovedDirectoryName = "removed";
+
+    /// <summary>The directory under the workspace root that holds the checkouts of single commits that several readers share.</summary>
+    internal const string CheckoutsDirectoryName = "checkouts";
+
     private readonly Lock _lock = new();
     private readonly Dictionary<string, int> _mirrorReferenceCounts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _preparationHolds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _workspaceReferenceCounts = new(StringComparer.Ordinal);
     private readonly Lock _sizeCacheLock = new();
     private readonly Dictionary<string, DirectoryFileBytes> _directoryFileBytes = new(StringComparer.Ordinal);
@@ -27,7 +34,7 @@ internal sealed class ReviewWorkspaceCleanupService(
 
         lock (this._lock)
         {
-            Increment(this._mirrorReferenceCounts, lease.MirrorPath);
+            Increment(this._mirrorReferenceCounts, Path.GetFullPath(lease.MirrorPath));
             Increment(this._workspaceReferenceCounts, GetWorkspaceRoot(lease));
         }
     }
@@ -38,7 +45,7 @@ internal sealed class ReviewWorkspaceCleanupService(
 
         lock (this._lock)
         {
-            Decrement(this._mirrorReferenceCounts, lease.MirrorPath);
+            Decrement(this._mirrorReferenceCounts, Path.GetFullPath(lease.MirrorPath));
             Decrement(this._workspaceReferenceCounts, GetWorkspaceRoot(lease));
         }
     }
@@ -53,7 +60,46 @@ internal sealed class ReviewWorkspaceCleanupService(
 
         lock (this._lock)
         {
-            return IsReferenced(this._mirrorReferenceCounts, mirrorPath);
+            return IsReferenced(this._mirrorReferenceCounts, Path.GetFullPath(mirrorPath));
+        }
+    }
+
+    /// <summary>
+    ///     Counts a mirror or a workspace directory as held by a preparation until the returned handle is disposed. A
+    ///     preparation holds its mirror and its workspace before it fetches into the mirror or creates the workspace,
+    ///     and releases the holds after its lease holds both, so a sweep that runs during the preparation leaves them
+    ///     in place.
+    /// </summary>
+    /// <remarks>
+    ///     <see cref="IsMirrorReferenced" /> does not count this hold. The preparation itself asks it whether a running
+    ///     review uses the mirror before it repacks or removes the mirror.
+    /// </remarks>
+    public IDisposable HoldForPreparation(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+        var fullPath = Path.GetFullPath(path);
+        lock (this._lock)
+        {
+            Increment(this._preparationHolds, fullPath);
+        }
+
+        return new PreparationHold(this, fullPath);
+    }
+
+    /// <summary>Records the use of a shared checkout, so its retention period starts again.</summary>
+    public void MarkUsed(string checkoutPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(checkoutPath);
+
+        try
+        {
+            Directory.SetLastWriteTimeUtc(checkoutPath, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The sweep then removes the checkout earlier, and the next reader writes it again.
+            logger.LogDebug(ex, "Could not record the use of the checkout {Path}.", checkoutPath);
         }
     }
 
@@ -74,8 +120,10 @@ internal sealed class ReviewWorkspaceCleanupService(
         try
         {
             this.LogReferenceCounts();
-            this.CleanupReleasedWorkspaces();
-            this.CleanupMirrorCache();
+            this.DeleteRemovedDirectories();
+            this.CleanupReleasedWorkspaces("workspaces", options.Value.RetentionMinutes);
+            this.CleanupReleasedWorkspaces(CheckoutsDirectoryName, options.Value.CheckoutRetentionMinutes);
+            this.CleanupCache();
         }
         catch (Exception ex)
         {
@@ -118,119 +166,162 @@ internal sealed class ReviewWorkspaceCleanupService(
             workspaceCount);
     }
 
-    private void CleanupReleasedWorkspaces()
+    private void CleanupReleasedWorkspaces(string directoryName, int retentionMinutes)
     {
-        var workspacesRoot = Path.Combine(this.RootPath, "workspaces");
+        var workspacesRoot = Path.Combine(this.RootPath, directoryName);
         if (!Directory.Exists(workspacesRoot))
         {
             return;
         }
 
-        Dictionary<string, int> snapshot;
-        lock (this._lock)
-        {
-            snapshot = new Dictionary<string, int>(this._workspaceReferenceCounts, StringComparer.Ordinal);
-        }
-
-        var cutoff = DateTime.UtcNow.AddMinutes(-Math.Max(1, options.Value.RetentionMinutes));
+        var cutoff = DateTime.UtcNow.AddMinutes(-Math.Max(1, retentionMinutes));
         foreach (var workspaceDirectory in Directory.EnumerateDirectories(workspacesRoot))
         {
-            if (IsReferenced(snapshot, workspaceDirectory))
-            {
-                continue;
-            }
-
-            var lastWriteTimeUtc = Directory.GetLastWriteTimeUtc(workspaceDirectory);
-            if (lastWriteTimeUtc > cutoff)
-            {
-                continue;
-            }
-
-            this.TryDeleteDirectory(workspaceDirectory);
+            this.TryRemoveUnusedDirectory(workspaceDirectory, this._workspaceReferenceCounts, cutoff);
         }
     }
 
     /// <summary>
-    ///     Removes mirrors the cache no longer needs, by age and then by total size.
+    ///     Removes the mirrors that passed their retention period, and then shared checkouts and mirrors until their total
+    ///     size is within the budget.
     /// </summary>
     /// <remarks>
     ///     Every fetch writes into the mirror directory, so its last write time is when a review last used
     ///     it. The age rule removes a mirror nobody has fetched into within the retention period whatever the
-    ///     cache holds in total, and the size rule then removes the least recently used of what is left until
-    ///     the total is within the budget. Both rules skip a mirror a running review holds, and the next sweep
-    ///     weighs it again once that review has released it.
+    ///     cache holds in total. The size rule removes the least recently used checkouts first, because a reader can write a
+    ///     checkout again from its mirror without another transfer, and then the least recently used mirrors. Both rules skip
+    ///     what a running review or another reader holds, and the next sweep weighs it again after its release.
     /// </remarks>
-    private void CleanupMirrorCache()
+    private void CleanupCache()
     {
-        var mirrorsRoot = Path.Combine(this.RootPath, "mirrors");
-        if (!Directory.Exists(mirrorsRoot))
-        {
-            return;
-        }
-
-        Dictionary<string, int> snapshot;
-        lock (this._lock)
-        {
-            snapshot = new Dictionary<string, int>(this._mirrorReferenceCounts, StringComparer.Ordinal);
-        }
-
         var budgetBytes = Math.Max(128, options.Value.MaxCacheSizeMegabytes) * 1024L * 1024L;
         var retentionCutoff = DateTime.UtcNow.AddDays(-Math.Max(1, options.Value.MirrorRetentionDays));
         var measured = new HashSet<string>(StringComparer.Ordinal);
-        var mirrors = Directory.EnumerateDirectories(mirrorsRoot)
-            .Select(path => new DirectoryInfo(path))
-            .Select(directory => new MirrorEntry(directory, this.GetDirectorySize(directory.FullName, measured), directory.LastWriteTimeUtc))
-            .OrderBy(entry => entry.LastWriteTimeUtc)
-            .ToList();
+        var checkouts = this.MeasureEntries(CheckoutsDirectoryName, this._workspaceReferenceCounts, measured);
+        var mirrors = this.MeasureEntries("mirrors", this._mirrorReferenceCounts, measured);
         this.ForgetUnmeasuredDirectories(measured);
 
-        var kept = new List<MirrorEntry>(mirrors.Count);
+        var kept = new List<CacheEntry>(checkouts);
         foreach (var mirror in mirrors)
         {
-            if (mirror.LastWriteTimeUtc > retentionCutoff || IsReferenced(snapshot, mirror.Directory.FullName))
+            if (mirror.LastWriteTimeUtc > retentionCutoff ||
+                !this.TryRemoveUnusedDirectory(mirror.Directory.FullName, mirror.References, retentionCutoff))
             {
                 kept.Add(mirror);
                 continue;
             }
 
             logger.LogInformation(
-                "Removing mirror {MirrorPath}: the last fetch into it was at {LastWriteTimeUtc} and the retention period has passed.",
+                "Removed mirror {MirrorPath}: the last fetch into it was at {LastWriteTimeUtc} and the retention period has passed.",
                 mirror.Directory.FullName,
                 mirror.LastWriteTimeUtc);
-            this.TryDeleteDirectory(mirror.Directory.FullName);
         }
 
         var totalBytes = kept.Sum(entry => entry.SizeBytes);
-        if (totalBytes <= budgetBytes)
+        foreach (var entry in kept)
         {
-            return;
-        }
-
-        foreach (var mirror in kept)
-        {
-            if (IsReferenced(snapshot, mirror.Directory.FullName))
-            {
-                continue;
-            }
-
-            this.TryDeleteDirectory(mirror.Directory.FullName);
-            totalBytes -= mirror.SizeBytes;
             if (totalBytes <= budgetBytes)
             {
                 return;
             }
+
+            // A directory that was used after it was measured is no longer the least recently used one.
+            if (this.TryRemoveUnusedDirectory(entry.Directory.FullName, entry.References, entry.LastWriteTimeUtc))
+            {
+                totalBytes -= entry.SizeBytes;
+            }
         }
     }
 
-    private void TryDeleteDirectory(string path)
+    /// <summary>Measures the directories of one kind and returns them with the least recently used one first.</summary>
+    private List<CacheEntry> MeasureEntries(string directoryName, Dictionary<string, int> references, HashSet<string> measured)
+    {
+        // Git writes the files of a checkout in place, so the size of a file can still change while a preparation runs.
+        var isCheckout = directoryName == CheckoutsDirectoryName;
+        var root = new DirectoryInfo(Path.Combine(this.RootPath, directoryName));
+        return root.Exists
+            ?
+            [
+                .. root.EnumerateDirectories()
+                    .Select(directory =>
+                        new CacheEntry(
+                            directory,
+                            references,
+                            this.GetDirectorySize(directory.FullName, measured, !isCheckout || !this.IsHeldForPreparation(directory.FullName)),
+                            directory.LastWriteTimeUtc))
+                    .OrderBy(entry => entry.LastWriteTimeUtc),
+            ]
+            : [];
+    }
+
+    /// <summary>
+    ///     Moves a mirror or a workspace directory that no review holds and that nothing wrote into after
+    ///     <paramref name="notWrittenAfter" /> to the removed directory, and deletes it there.
+    /// </summary>
+    /// <remarks>
+    ///     The checks and the move run under the lock that <see cref="HoldForPreparation" /> and
+    ///     <see cref="RegisterLease" /> take. A preparation that holds the directory before the checks keeps it; a
+    ///     preparation that holds it after the move finds no directory and creates a new one. The write time is read
+    ///     again under the lock, so a directory that a review used after the sweep read its age stays. The deletion runs
+    ///     outside the lock, and <see cref="DeleteRemovedDirectories" /> deletes in a later sweep what it left.
+    /// </remarks>
+    /// <returns>Whether the directory was moved out of its place.</returns>
+    private bool TryRemoveUnusedDirectory(string path, Dictionary<string, int> references, DateTime notWrittenAfter)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var removedPath = Path.Combine(Path.GetFullPath(this.RootPath), RemovedDirectoryName, Guid.NewGuid().ToString("N"));
+        lock (this._lock)
+        {
+            if (IsReferenced(references, fullPath) || IsReferenced(this._preparationHolds, fullPath))
+            {
+                return false;
+            }
+
+            try
+            {
+                if (!Directory.Exists(fullPath) || Directory.GetLastWriteTimeUtc(fullPath) > notWrittenAfter)
+                {
+                    return false;
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(removedPath)!);
+                Directory.Move(fullPath, removedPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Could not remove {Path}; the next sweep tries again.", fullPath);
+                return false;
+            }
+        }
+
+        this.TryDeleteRemoved(removedPath);
+        return true;
+    }
+
+    /// <summary>Deletes the removed directories that an earlier sweep could not delete.</summary>
+    private void DeleteRemovedDirectories()
+    {
+        var removedRoot = Path.Combine(this.RootPath, RemovedDirectoryName);
+        if (!Directory.Exists(removedRoot))
+        {
+            return;
+        }
+
+        foreach (var removed in Directory.EnumerateDirectories(removedRoot))
+        {
+            this.TryDeleteRemoved(removed);
+        }
+    }
+
+    private void TryDeleteRemoved(string path)
     {
         try
         {
             Directory.Delete(path, true);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogDebug(ex, "Failed to delete review workspace directory {Path} during cleanup.", path);
+            logger.LogWarning(ex, "Could not delete the removed directory {Path}; the next sweep tries again.", path);
         }
     }
 
@@ -247,7 +338,7 @@ internal sealed class ReviewWorkspaceCleanupService(
     ///     is acceptable for a cache-budget decision: git's object files are written once and never edited,
     ///     and the files that are rewritten (refs, FETCH_HEAD) are negligible next to a budget in megabytes.
     /// </remarks>
-    private long GetDirectorySize(string path, HashSet<string> measured)
+    private long GetDirectorySize(string path, HashSet<string> measured, bool remember)
     {
         var directory = new DirectoryInfo(path);
         if (!directory.Exists)
@@ -261,12 +352,13 @@ internal sealed class ReviewWorkspaceCleanupService(
         long totalBytes = 0;
         try
         {
-            foreach (var subdirectory in directory.EnumerateDirectories())
+            // A checkout can hold symbolic links to directories. Their targets occupy no space in the checkout.
+            foreach (var subdirectory in directory.EnumerateDirectories().Where(entry => !entry.Attributes.HasFlag(FileAttributes.ReparsePoint)))
             {
-                totalBytes += this.GetDirectorySize(subdirectory.FullName, measured);
+                totalBytes += this.GetDirectorySize(subdirectory.FullName, measured, remember);
             }
 
-            totalBytes += this.GetFileBytes(directory);
+            totalBytes += this.GetFileBytes(directory, remember);
         }
         catch (DirectoryNotFoundException)
         {
@@ -277,7 +369,15 @@ internal sealed class ReviewWorkspaceCleanupService(
         return totalBytes;
     }
 
-    private long GetFileBytes(DirectoryInfo directory)
+    private bool IsHeldForPreparation(string path)
+    {
+        lock (this._lock)
+        {
+            return IsReferenced(this._preparationHolds, Path.GetFullPath(path));
+        }
+    }
+
+    private long GetFileBytes(DirectoryInfo directory, bool remember)
     {
         var lastWriteTimeUtc = directory.LastWriteTimeUtc;
         lock (this._sizeCacheLock)
@@ -290,6 +390,11 @@ internal sealed class ReviewWorkspaceCleanupService(
         }
 
         var bytes = SumFileBytes(directory.EnumerateFiles());
+        if (!remember)
+        {
+            return bytes;
+        }
+
         lock (this._sizeCacheLock)
         {
             this._directoryFileBytes[directory.FullName] = new DirectoryFileBytes(lastWriteTimeUtc, bytes);
@@ -339,7 +444,7 @@ internal sealed class ReviewWorkspaceCleanupService(
 
     private static string GetWorkspaceRoot(ReviewRepositoryWorkspaceLease lease)
     {
-        return Path.GetDirectoryName(lease.HeadWorkspacePath) ?? lease.HeadWorkspacePath;
+        return Path.GetFullPath(Path.GetDirectoryName(lease.HeadWorkspacePath) ?? lease.HeadWorkspacePath);
     }
 
     private static void Increment(IDictionary<string, int> lookup, string key)
@@ -368,7 +473,26 @@ internal sealed class ReviewWorkspaceCleanupService(
         return lookup.TryGetValue(key, out var count) && count > 0;
     }
 
-    private sealed record MirrorEntry(DirectoryInfo Directory, long SizeBytes, DateTime LastWriteTimeUtc);
+    /// <summary>A hold of a preparation, which <see cref="HoldForPreparation" /> counts until it is disposed once.</summary>
+    private sealed class PreparationHold(ReviewWorkspaceCleanupService owner, string fullPath) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref this._released, 1) == 1)
+            {
+                return;
+            }
+
+            lock (owner._lock)
+            {
+                Decrement(owner._preparationHolds, fullPath);
+            }
+        }
+    }
+
+    private sealed record CacheEntry(DirectoryInfo Directory, Dictionary<string, int> References, long SizeBytes, DateTime LastWriteTimeUtc);
 
     private sealed record DirectoryFileBytes(DateTime LastWriteTimeUtc, long Bytes);
 }

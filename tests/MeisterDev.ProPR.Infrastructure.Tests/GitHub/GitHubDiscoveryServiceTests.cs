@@ -108,6 +108,115 @@ public sealed class GitHubDiscoveryServiceTests
         Assert.Equal("meister-dev/propr", repositories[0].ProjectPath);
     }
 
+    // For the account's own scope the probe reads /user/repos, which also lists repositories of organizations and other
+    // users on which the account collaborates. A personal token stored for the account covers only its own repositories.
+    [Fact]
+    public async Task CheckAsync_ScopeOfTheAccountItself_ReportsOnlyTheAccountsOwnRepositories()
+    {
+        var host = new ProviderHostRef(ScmProvider.GitHub, "https://github.com");
+        var connectionRepository = Substitute.For<IClientScmConnectionRepository>();
+        var httpClientFactory = CreateHttpClientFactory(request => request.RequestUri!.AbsoluteUri switch
+        {
+            "https://api.github.com/user" => CreateJsonResponse(new { login = "alice" }),
+            "https://api.github.com/user/repos?per_page=100&page=1&affiliation=owner,collaborator,organization_member" =>
+                CreateJsonResponse(
+                    new[]
+                    {
+                        new { id = 101, full_name = "alice/notes", owner = new { login = "alice" } },
+                        new { id = 201, full_name = "acme/shop", owner = new { login = "acme" } },
+                        new { id = 301, full_name = "bob/tools", owner = new { login = "bob" } },
+                    }),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+        });
+        var sut = new GitHubDiscoveryService(
+            new GitHubConnectionVerifier(connectionRepository, httpClientFactory),
+            httpClientFactory);
+
+        var check = await sut.CheckAsync(host, "https://github.com/alice", "alice-token", CancellationToken.None);
+
+        Assert.Equal("alice", check.AccountLogin);
+        Assert.Equal("101", Assert.Single(check.Repositories).ExternalRepositoryId);
+        Assert.Empty(connectionRepository.ReceivedCalls());
+    }
+
+    // A client can cover a user account as its organization. GitHub answers 404 for that name on the organization
+    // endpoint, lists the user's public repositories under /users/{username}/repos, and lists a private repository of the
+    // user only under /user/repos of an account that collaborates on it.
+    [Fact]
+    public async Task CheckAsync_ScopeOfAnotherUser_ReportsTheUsersPublicRepositoriesAndThoseTheAccountCollaboratesOn()
+    {
+        var host = new ProviderHostRef(ScmProvider.GitHub, "https://github.com");
+        var httpClientFactory = CreateHttpClientFactory(request => request.RequestUri!.AbsoluteUri switch
+        {
+            "https://api.github.com/user" => CreateJsonResponse(new { login = "alice" }),
+            "https://api.github.com/users/bob/repos?per_page=100&page=1&type=owner" => CreateJsonResponse(
+                new[]
+                {
+                    new { id = 102, full_name = "bob/site", owner = new { login = "bob" } },
+                    new { id = 301, full_name = "bob/tools", owner = new { login = "bob" } },
+                }),
+            "https://api.github.com/user/repos?per_page=100&page=1&affiliation=collaborator" => CreateJsonResponse(
+                new[]
+                {
+                    new { id = 301, full_name = "bob/tools", owner = new { login = "bob" } },
+                    new { id = 302, full_name = "bob/private-notes", owner = new { login = "bob" } },
+                    new { id = 201, full_name = "acme/shop", owner = new { login = "acme" } },
+                }),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+        });
+        var sut = new GitHubDiscoveryService(
+            new GitHubConnectionVerifier(Substitute.For<IClientScmConnectionRepository>(), httpClientFactory),
+            httpClientFactory);
+
+        var check = await sut.CheckAsync(host, "https://github.com/bob", "alice-token", CancellationToken.None);
+
+        Assert.Equal("alice", check.AccountLogin);
+        Assert.Equal(["102", "301", "302"], check.Repositories.Select(repository => repository.ExternalRepositoryId).Order());
+    }
+
+    // A token check that ends early would leave repositories the token reaches out of the selection. An empty page
+    // that still links to a next page is therefore a failed listing.
+    [Fact]
+    public async Task CheckAsync_EmptyPageWithANextLink_IsRefusedAsIncomplete()
+    {
+        var host = new ProviderHostRef(ScmProvider.GitHub, "https://github.com");
+        var httpClientFactory = CreateHttpClientFactory(request => request.RequestUri!.AbsoluteUri switch
+        {
+            "https://api.github.com/user" => CreateJsonResponse(new { login = "alice" }),
+            "https://api.github.com/users/bob/repos?per_page=100&page=1&type=owner" => CreateJsonResponse(
+                new[] { new { id = 102, full_name = "bob/site", owner = new { login = "bob" } } }),
+            "https://api.github.com/user/repos?per_page=100&page=1&affiliation=collaborator" => WithNextLink(CreateJsonResponse(Array.Empty<object>())),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+        });
+        var sut = new GitHubDiscoveryService(
+            new GitHubConnectionVerifier(Substitute.For<IClientScmConnectionRepository>(), httpClientFactory),
+            httpClientFactory);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sut.CheckAsync(host, "https://github.com/bob", "alice-token", CancellationToken.None));
+
+        Assert.Contains("GitHub's repository listing for bob", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CheckAsync_ScopeThatIsNeitherAnOrganizationNorAUser_IsRefused()
+    {
+        var host = new ProviderHostRef(ScmProvider.GitHub, "https://github.com");
+        var httpClientFactory = CreateHttpClientFactory(request => request.RequestUri!.AbsoluteUri switch
+        {
+            "https://api.github.com/user" => CreateJsonResponse(new { login = "alice" }),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+        });
+        var sut = new GitHubDiscoveryService(
+            new GitHubConnectionVerifier(Substitute.For<IClientScmConnectionRepository>(), httpClientFactory),
+            httpClientFactory);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sut.CheckAsync(host, "https://github.com/ghost", "alice-token", CancellationToken.None));
+
+        Assert.Contains("no organization and no user named ghost", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ListScopesAsync_AppInstallation_ReturnsInstallationOwnersAndAccountLogin()
     {
@@ -195,6 +304,12 @@ public sealed class GitHubDiscoveryServiceTests
         var factory = Substitute.For<IHttpClientFactory>();
         factory.CreateClient("GitHubProvider").Returns(new HttpClient(new StubHttpMessageHandler(responder)));
         return factory;
+    }
+
+    private static HttpResponseMessage WithNextLink(HttpResponseMessage response)
+    {
+        response.Headers.TryAddWithoutValidation("Link", "<https://api.github.com/user/repos?page=2>; rel=\"next\"");
+        return response;
     }
 
     private static HttpResponseMessage CreateJsonResponse<T>(T payload)

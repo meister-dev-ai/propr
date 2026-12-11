@@ -60,6 +60,7 @@ public sealed class ReviewOrchestrationServiceTimeLimitTests
     {
         var job = NewJob();
         var store = Substitute.For<IReviewJobExecutionStore>();
+        store.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var timeLimited = new ReviewResult("The review covered the parser.", [])
         {
             TimeLimitReached = true,

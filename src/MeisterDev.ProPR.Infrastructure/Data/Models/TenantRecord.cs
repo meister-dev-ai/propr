@@ -76,6 +76,24 @@ public sealed class TenantRecord
     /// </summary>
     public int? MaxReviewDurationSeconds { get; set; }
 
+    /// <summary>
+    ///     Whether members of this tenant may store personal source-control tokens for the hosts of its clients and
+    ///     comment on pull requests with them. True by default.
+    /// </summary>
+    public bool PersonalScmTokensEnabled { get; set; } = true;
+
+    /// <summary>
+    ///     Whether the users of this tenant's clients can chat. <see cref="ChatPolicy.InstallationDefault" /> leaves
+    ///     the decision to the installation variable <c>CHAT_ALLOWED_BY_DEFAULT</c>.
+    /// </summary>
+    public ChatPolicy ChatPolicy { get; set; } = ChatPolicy.InstallationDefault;
+
+    /// <summary>
+    ///     The days after the last message after which ProPR deletes a chat conversation of this tenant, from 1 to 365.
+    ///     Null applies the installation variable <c>CHAT_RETENTION_DAYS</c>.
+    /// </summary>
+    public int? ChatRetentionDays { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

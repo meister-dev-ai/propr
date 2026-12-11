@@ -272,6 +272,12 @@ public sealed class AnthropicProviderDriverTests
         Assert.True(Driver().GetChatRuntimeCapabilities(EndpointOn(null), Model(), ProviderDeclaredProtocolModes.Auto).SupportsPromptCaching);
     }
 
+    [Fact]
+    public void StreamingIsClaimed()
+    {
+        Assert.True(Driver().GetChatRuntimeCapabilities(EndpointOn(null), Model(), ProviderDeclaredProtocolModes.Auto).SupportsStreaming);
+    }
+
     private static ProviderModelDescriptor Model()
     {
         return new ProviderModelDescriptor(

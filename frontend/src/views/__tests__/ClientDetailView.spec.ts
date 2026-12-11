@@ -1,11 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { RoleLevel } from '@/composables/roles'
 
 const pushMock = vi.fn()
 const replaceMock = vi.fn()
 const getClientMock = vi.fn()
 const patchClientMock = vi.fn()
 const hasClientRoleMock = vi.fn((_clientId: string, _minRole: number) => false)
+const hasTenantRoleMock = vi.fn((_tenantId: string, _minRole: RoleLevel) => false)
 const getCapabilityMock = vi.fn((key: string) => {
   if (key === 'procursor') {
     return { key, isAvailable: true, message: null }
@@ -51,6 +53,7 @@ vi.mock('@/services/promptOverridesService', () => ({
 vi.mock('@/composables/useSession', () => ({
   useSession: () => ({
     hasClientRole: hasClientRoleMock,
+    hasTenantRole: hasTenantRoleMock,
     getCapability: getCapabilityMock,
     isProCursorConfigured: { value: true },
   }),
@@ -71,6 +74,7 @@ async function mountView() {
         ClientProviderConnectionsTab: true,
         ClientAiConnectionsTab: true,
         ClientOverview: true,
+        CopyClientConfigurationDialog: true,
         ClientProCursorTab: true,
         UsageDashboard: true,
         ConfirmDialog: true,
@@ -85,9 +89,11 @@ describe('ClientDetailView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     hasClientRoleMock.mockImplementation((_clientId: string, minRole: number) => minRole === 0)
+    hasTenantRoleMock.mockReturnValue(false)
     getClientMock.mockResolvedValue({
       data: {
         id: 'client-1',
+        tenantId: 'tenant-1',
         displayName: 'Acme Review Team',
         isActive: true,
         createdAt: '2026-04-25T10:00:00Z',
@@ -136,6 +142,28 @@ describe('ClientDetailView', () => {
     expect(wrapper.text()).toContain('SCM Providers')
     expect(wrapper.text()).toContain('Dismissed Findings')
     expect(wrapper.text()).toContain('Prompt Overrides')
+    expect(wrapper.text()).not.toContain('Copy config from')
+  })
+
+  it('opens the configuration copy dialog from the client identity actions', async () => {
+    hasClientRoleMock.mockReturnValue(true)
+    hasTenantRoleMock.mockImplementation((tenantId, minRole) =>
+      tenantId === 'tenant-1' && minRole === RoleLevel.Administrator,
+    )
+    const wrapper = await mountView()
+    await flushPromises()
+
+    const dialog = wrapper.getComponent({ name: 'CopyClientConfigurationDialog' })
+    const copyAction = wrapper.get('.client-system-tab .section-card-header-actions')
+      .findAll('button').find(button => button.text() === 'Copy config from')
+    expect(dialog.props('isOpen')).toBe(false)
+    expect(wrapper.get('.sidebar-nav').text()).not.toContain('Copy config from')
+    expect(copyAction).toBeDefined()
+
+    await copyAction!.trigger('click')
+
+    expect(dialog.props('isOpen')).toBe(true)
+    expect(wrapper.get('.sidebar-nav-link.active').text()).toBe('System')
   })
 
   it('shows advanced settings toggles only for client administrators', async () => {
@@ -204,6 +232,39 @@ describe('ClientDetailView', () => {
         outputLanguage: 'en',
       },
     })
+  })
+
+  it('saves the grouping toggle and token limit together', async () => {
+    hasClientRoleMock.mockImplementation((_clientId: string, minRole: number) => minRole <= 1)
+
+    const wrapper = await mountView()
+    await flushPromises()
+
+    const toggle = wrapper.get<HTMLInputElement>('input[name="groupFileReviews"]')
+    const limit = wrapper.get<HTMLInputElement>('input[name="groupFileReviewMaxInputTokens"]')
+    expect(toggle.element.checked).toBe(false)
+    expect(limit.element.value).toBe('80000')
+    await toggle.setValue(true)
+    await limit.setValue('12000')
+    await wrapper.get('button.scm-advanced-settings-save-btn').trigger('click')
+    await flushPromises()
+
+    expect(patchClientMock).toHaveBeenCalledWith('/clients/{clientId}', {
+      params: { path: { clientId: 'client-1' } },
+      body: expect.objectContaining({ groupFileReviews: true, groupFileReviewMaxInputTokens: 12000 }),
+    })
+  })
+
+  it('disables saving when a group review token limit is invalid', async () => {
+    hasClientRoleMock.mockImplementation((_clientId: string, minRole: number) => minRole <= 1)
+
+    const wrapper = await mountView()
+    await flushPromises()
+    await wrapper.get('input[name="groupFileReviewMaxInputTokens"]').setValue('100001')
+
+    const save = wrapper.get<HTMLButtonElement>('button.scm-advanced-settings-save-btn')
+    expect(save.element.disabled).toBe(true)
+    expect(wrapper.text()).toContain('Enter a whole number from 1,000 to 100,000.')
   })
 
   /**

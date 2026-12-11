@@ -640,6 +640,127 @@ public sealed class TenantsControllerTests(TenantAdministrationApiFactory factor
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    // The chat settings of a tenant are patched alone, each change gets its own audit entry, and the answer reports the
+    // installation values next to the stated ones.
+    [Fact]
+    public async Task PatchTenant_ChatPolicyAndRetentionAlone_AreStoredAndAudited()
+    {
+        factory.ResetLicensing();
+
+        var tenantId = await factory.SeedTenantAsync($"acme-{Guid.NewGuid():N}", "Acme Corp");
+        var userId = await factory.SeedUserAsync(
+            $"tenant.admin.{Guid.NewGuid():N}",
+            $"tenant.admin.{Guid.NewGuid():N}@acme.test");
+        await factory.SeedTenantMembershipAsync(tenantId, userId, TenantRole.TenantAdministrator);
+        var httpClient = factory.CreateClient();
+
+        var policy = await this.PatchAsync(httpClient, tenantId, userId, new { chatPolicy = "allowed" });
+        var retention = await this.PatchAsync(httpClient, tenantId, userId, new { chatRetentionDays = 14 });
+
+        Assert.Equal(HttpStatusCode.OK, policy.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, retention.StatusCode);
+        var body = JsonDocument.Parse(await retention.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("allowed", body.GetProperty("chatPolicy").GetString());
+        Assert.Equal(14, body.GetProperty("chatRetentionDays").GetInt32());
+        Assert.False(body.GetProperty("installationDefaultAllowsChat").GetBoolean());
+        Assert.Equal(30, body.GetProperty("installationChatRetentionDays").GetInt32());
+
+        var reset = await this.PatchAsync(httpClient, tenantId, userId, new { chatRetentionDays = 0 });
+        Assert.Equal(JsonValueKind.Null, JsonDocument.Parse(await reset.Content.ReadAsStringAsync()).RootElement.GetProperty("chatRetentionDays").ValueKind);
+
+        using var scope = factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
+        var stored = await dbContext.Tenants.AsNoTracking().SingleAsync(tenant => tenant.Id == tenantId);
+        Assert.Equal(ChatPolicy.Allowed, stored.ChatPolicy);
+        Assert.Null(stored.ChatRetentionDays);
+        var events = await dbContext.TenantAuditEntries.AsNoTracking()
+            .Where(entry => entry.TenantId == tenantId)
+            .Select(entry => entry.EventType)
+            .ToListAsync();
+        Assert.Equal(1, events.Count(item => item == "tenant.chat_policy.updated"));
+        Assert.Equal(2, events.Count(item => item == "tenant.chat_retention.updated"));
+    }
+
+    [Fact]
+    public async Task PatchTenant_PersonalScmTokensAlone_IsAcceptedAndStored()
+    {
+        factory.ResetLicensing();
+
+        var tenantId = await factory.SeedTenantAsync($"acme-{Guid.NewGuid():N}", "Acme Corp");
+        var response = await this.PatchAsync(factory.CreateClient(), tenantId, null, new { personalScmTokensEnabled = true });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
+        Assert.True((await dbContext.Tenants.AsNoTracking().SingleAsync(tenant => tenant.Id == tenantId)).PersonalScmTokensEnabled);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(366)]
+    public async Task PatchTenant_ChatRetentionOutsideTheRange_Returns400(int days)
+    {
+        factory.ResetLicensing();
+
+        var tenantId = await factory.SeedTenantAsync($"acme-{Guid.NewGuid():N}", "Acme Corp");
+        var response = await this.PatchAsync(factory.CreateClient(), tenantId, null, new { chatRetentionDays = days });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PatchTenant_UnknownChatPolicy_Returns400()
+    {
+        factory.ResetLicensing();
+
+        var tenantId = await factory.SeedTenantAsync($"acme-{Guid.NewGuid():N}", "Acme Corp");
+        var response = await this.PatchAsync(factory.CreateClient(), tenantId, null, new { chatPolicy = "sometimes" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    // JSON can carry a number for an enum. A number outside the defined policies is refused, and the stored policy stays.
+    [Fact]
+    public async Task PatchTenant_NumericChatPolicyOutsideTheDefinedValues_Returns400()
+    {
+        factory.ResetLicensing();
+
+        var tenantId = await factory.SeedTenantAsync($"acme-{Guid.NewGuid():N}", "Acme Corp");
+        var response = await this.PatchAsync(factory.CreateClient(), tenantId, null, new { chatPolicy = 7 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
+        Assert.Equal(ChatPolicy.InstallationDefault, (await dbContext.Tenants.AsNoTracking().SingleAsync(tenant => tenant.Id == tenantId)).ChatPolicy);
+    }
+
+    [Fact]
+    public async Task PatchTenant_ChatPolicy_TenantUserOfTheSameTenant_Returns403()
+    {
+        factory.ResetLicensing();
+
+        var tenantId = await factory.SeedTenantAsync($"acme-{Guid.NewGuid():N}", "Acme Corp");
+        var userId = await factory.SeedUserAsync(
+            $"tenant.user.{Guid.NewGuid():N}",
+            $"tenant.user.{Guid.NewGuid():N}@acme.test");
+        await factory.SeedTenantMembershipAsync(tenantId, userId, TenantRole.TenantUser);
+
+        var response = await this.PatchAsync(factory.CreateClient(), tenantId, userId, new { chatPolicy = "allowed" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    // A null user acts as a platform administrator.
+    private async Task<HttpResponseMessage> PatchAsync(HttpClient httpClient, Guid tenantId, Guid? userId, object body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Patch, $"/admin/tenants/{tenantId}");
+        request.Headers.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            userId is { } user ? factory.GenerateToken(user, AppUserRole.User) : factory.GenerateToken(Guid.NewGuid(), AppUserRole.Admin));
+        request.Content = JsonContent.Create(body);
+        return await httpClient.SendAsync(request);
+    }
+
     [Fact]
     public async Task PatchTenant_ReasoningPolicyOnTheSystemTenant_Returns409Conflict()
     {

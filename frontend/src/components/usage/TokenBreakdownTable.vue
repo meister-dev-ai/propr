@@ -30,7 +30,7 @@
           <td class="num-col">{{ formatTokens(entry.cacheWriteTokens) }}</td>
           <td class="num-col">{{ formatTokens(entry.uncachedInputTokens) }}</td>
           <td class="num-col">{{ formatTokens(entry.outputTokens) }}</td>
-          <td class="num-col">{{ formatCost(entry.estimatedCostUsd, entry.costIsApproximate) }}</td>
+          <td class="num-col">{{ formatEstimatedUsd(entry.estimatedCostUsd, entry.costIsApproximate) }}</td>
           <td class="num-col">{{ pct(entry) }}</td>
         </tr>
       </tbody>
@@ -42,7 +42,7 @@
           <td class="num-col">{{ formatTokens(sumCacheWrite) }}</td>
           <td class="num-col">{{ formatTokens(sumUncachedInput) }}</td>
           <td class="num-col">{{ formatTokens(sumOutput) }}</td>
-          <td class="num-col">{{ formatCost(sumCost, anyApproximate) }}</td>
+          <td class="num-col">{{ formatEstimatedUsd(sumCost, anyApproximate) }}</td>
           <td class="num-col">100%</td>
         </tr>
       </tfoot>
@@ -57,7 +57,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { formatUsd } from '@/components/usageDashboardFormatters'
+import { formatEstimatedUsd } from '@/components/usageDashboardFormatters'
 
 interface TokenBreakdownEntry {
   connectionCategory?: number | string | null
@@ -208,14 +208,6 @@ function pct(entry: NormalizedBreakdownEntry): string {
   if (!total) return '—'
   const share = ((entry.inputTokens + entry.outputTokens) / total) * 100
   return share.toFixed(1) + '%'
-}
-
-function formatCost(value: number | null | undefined, approximate: boolean): string {
-  if (value == null) {
-    return '—'
-  }
-
-  return `${approximate ? '≈' : ''}${formatUsd(value)}`
 }
 </script>
 

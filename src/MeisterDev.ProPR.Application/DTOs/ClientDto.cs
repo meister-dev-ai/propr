@@ -38,7 +38,9 @@ public sealed record ClientDto(
     FindingBadgeStyle FindingBadgeStyle = FindingBadgeStyle.ShieldsIo,
     FindingRiskSeverity MinimumRiskSeverityToPost = FindingRiskSeverity.Low,
     IReadOnlyDictionary<string, FindingPostDestination>? FindingTypeDestinations = null,
-    int? MaximumFindingsToPost = FindingPostLimit.Default)
+    int? MaximumFindingsToPost = FindingPostLimit.Default,
+    bool GroupFileReviews = false,
+    int GroupFileReviewMaxInputTokens = FileReviewGroupingSettings.DefaultMaxInputTokens)
 {
     /// <summary>
     ///     The destination per finding type, keyed by core type slug or by core type slug with a qualifier. A client

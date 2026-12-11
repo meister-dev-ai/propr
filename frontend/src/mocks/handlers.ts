@@ -4,6 +4,40 @@
 import { http, HttpResponse, delay } from 'msw'
 import protocolMockData from '../../mock/data/protocol_response_1.json'
 import { API_BASE_URL } from '@/services/apiBase'
+import { forceMockPullRequestRefresh, listMockPullRequests, pullRequestBatchRowHandlers, pullRequestFilterSetHandlers } from '@/mocks/pullRequestHubMocks'
+import { pullRequestActionHandlers, withMockPullRequestActions } from '@/mocks/pullRequestHubActionMocks'
+import { pullRequestViewHandlers } from '@/mocks/pullRequestViewMocks'
+import {
+  COMMERCIAL_REQUIRED_MESSAGE,
+  NOT_IN_LICENSE_MESSAGE,
+  PULL_REQUEST_ACTIONS_KEY,
+  mockPullRequestActionsIncluded,
+  pullRequestLicenseHandlers,
+  registerMockPullRequestActionsCapability,
+} from '@/mocks/pullRequestLicenseMocks'
+import { retainedArchiveThreads } from '@/mocks/retainedArchiveMocks'
+import {
+  AI_CHAT_KEY,
+  CHAT_COMMERCIAL_REQUIRED_MESSAGE,
+  CHAT_NOT_IN_LICENSE_MESSAGE,
+  applyMockTenantChatPatch,
+  chatSettingsHandlers,
+  mockChatIncluded,
+  mockConnectionChatUse,
+  mockTenantChatFields,
+  refuseMockTenantChatPatch,
+  registerChatMockSources,
+  registerMockChatCapability,
+} from '@/mocks/chatSettingsMocks'
+import {
+  AGENTS_COMMERCIAL_REQUIRED_MESSAGE,
+  AGENTS_NOT_IN_LICENSE_MESSAGE,
+  AI_TASKS_KEY,
+  aiDefinitionHandlers,
+  mockAgentsIncluded,
+  registerAiDefinitionMockSources,
+} from '@/mocks/aiDefinitionMocks'
+import { chatConversationHandlers } from '@/mocks/chatConversationMocks'
 import { reviewerPerformanceHandlers } from './reviewerPerformance'
 import { findingRisk, matchesFindingRisk } from '@/features/reviews/findingRisk'
 import type { CodeInsightFinding } from '@/services/codeInsightsAnalyticsService'
@@ -221,12 +255,65 @@ function getMockParallelReviewExecutionCapability() {
   return mockCommercialCapability('parallel-review-execution', 'Parallel review execution')
 }
 
+// The comments and pull request actions of the pull request hub. The switch of the license mocks stands for a license
+// that does not include the capability, so the message and the reason follow ProPR for both cases.
+function getMockPullRequestActionsCapability() {
+  const licensed = isMockLicensed()
+  const included = mockPullRequestActionsIncluded()
+  return {
+    ...mockCommercialCapability(PULL_REQUEST_ACTIONS_KEY, 'Pull request actions', licensed && included),
+    ...(licensed && included
+      ? {}
+      : licensed
+        ? { message: NOT_IN_LICENSE_MESSAGE, reason: 'notInLicense' }
+        : { message: COMMERCIAL_REQUIRED_MESSAGE }),
+  }
+}
+
+registerMockPullRequestActionsCapability(() => applyMockOverride(getMockPullRequestActionsCapability()))
+
+// The AI chat and its settings. The switch of the chat mocks stands for a license that does not include the chat, so the
+// message and the reason follow ProPR for both cases.
+function getMockAiChatCapability() {
+  const licensed = isMockLicensed()
+  const included = mockChatIncluded()
+  return {
+    ...mockCommercialCapability(AI_CHAT_KEY, 'AI chat', licensed && included),
+    ...(licensed && included
+      ? {}
+      : licensed
+        ? { message: CHAT_NOT_IN_LICENSE_MESSAGE, reason: 'notInLicense' }
+        : { message: CHAT_COMMERCIAL_REQUIRED_MESSAGE }),
+  }
+}
+
+registerMockChatCapability(() => applyMockOverride(getMockAiChatCapability()))
+
+// The agents of the chat. The switch of the definition mocks stands for a license that does not include them.
+function getMockAiTasksCapability() {
+  const licensed = isMockLicensed()
+  const included = mockAgentsIncluded()
+  return {
+    ...mockCommercialCapability(AI_TASKS_KEY, 'AI agents', licensed && included),
+    ...(licensed && included
+      ? {}
+      : licensed
+        ? { message: AGENTS_NOT_IN_LICENSE_MESSAGE, reason: 'notInLicense' }
+        : { message: AGENTS_COMMERCIAL_REQUIRED_MESSAGE }),
+  }
+}
+
 function getMockTenantBySlug(tenantSlug: string) {
   return mockTenants.find((tenant) => tenant.slug === tenantSlug) ?? null
 }
 
 function getMockTenantById(tenantId: string) {
   return mockTenants.find((tenant) => tenant.id === tenantId) ?? null
+}
+
+/** The tenant as the API answers it, with the chat fields that the chat mocks keep. */
+function withMockTenantChatFields<T extends { id: string }>(tenant: T) {
+  return { ...tenant, ...mockTenantChatFields(tenant.id) }
 }
 
 function getMockLicensingCapabilities() {
@@ -237,6 +324,9 @@ function getMockLicensingCapabilities() {
     getMockMentionAnsweringCapability(),
     getMockMultiTenancyCapability(),
     getMockParallelReviewExecutionCapability(),
+    getMockPullRequestActionsCapability(),
+    getMockAiChatCapability(),
+    getMockAiTasksCapability(),
   ].map(applyMockOverride)
 }
 
@@ -613,6 +703,8 @@ function buildMockClient(id: string, displayName = `Mocked Client ${id}`, overri
     scmCommentPostingEnabled: true,
     findingBadgeStyle: 'shieldsIo',
     enableMultiPassUnion: false,
+    groupFileReviews: false,
+    groupFileReviewMaxInputTokens: 80_000,
     reviewEveryIncrementEnabled: false,
     withholdOutOfScopeFindings: false,
     minimumRiskSeverityToPost: 'low',
@@ -2114,8 +2206,8 @@ let aiConnectionsByClient: Record<string, any[]> = {
       discoveryMode: 'providerCatalog',
       isActive: true,
       configuredModels: [
-        { id: 'm-gpt4o', displayName: 'GPT-4o', remoteModelId: 'gpt-4o', supportsChat: true, supportsEmbedding: false, supportedProtocolModes: ['Auto', 'meisterdev/azureOpenAi:Responses'], reasoningLevels: ['none', 'low', 'medium', 'high'], reasoningLevelsSource: 'catalog', defaultReasoningLevel: 'none' },
-        { id: 'm-gpt4o-mini', displayName: 'GPT-4o mini', remoteModelId: 'gpt-4o-mini', supportsChat: true, supportsEmbedding: false, supportedProtocolModes: ['Auto', 'meisterdev/azureOpenAi:Responses'], reasoningLevels: ['low', 'medium', 'high'], reasoningLevelsSource: 'addIn', defaultReasoningLevel: null },
+        { id: 'm-gpt4o', displayName: 'GPT-4o', remoteModelId: 'gpt-4o', supportsChat: true, supportsEmbedding: false, supportsToolUse: true, supportedProtocolModes: ['Auto', 'meisterdev/azureOpenAi:Responses'], reasoningLevels: ['none', 'low', 'medium', 'high'], reasoningLevelsSource: 'catalog', defaultReasoningLevel: 'none' },
+        { id: 'm-gpt4o-mini', displayName: 'GPT-4o mini', remoteModelId: 'gpt-4o-mini', supportsChat: true, supportsEmbedding: false, supportsToolUse: false, supportedProtocolModes: ['Auto', 'meisterdev/azureOpenAi:Responses'], reasoningLevels: ['low', 'medium', 'high'], reasoningLevelsSource: 'addIn', defaultReasoningLevel: null },
         { id: 'm-embed3', displayName: 'text-embedding-3-large', remoteModelId: 'text-embedding-3-large', supportsChat: false, supportsEmbedding: true, supportedProtocolModes: ['Auto', 'Embeddings'], tokenizerName: 'cl100k_base', maxInputTokens: 8192, embeddingDimensions: 3072 },
       ],
       purposeBindings: [],
@@ -2133,7 +2225,7 @@ let aiConnectionsByClient: Record<string, any[]> = {
       discoveryMode: 'providerCatalog',
       isActive: true,
       configuredModels: [
-        { id: 'm-opus', displayName: 'claude-opus-4-5', remoteModelId: 'claude-opus-4-5', supportsChat: true, supportsEmbedding: false, supportedProtocolModes: ['Auto', 'meisterdev/anthropic:AnthropicMessages'], supportsPromptCaching: true, supportsReasoning: true, inputCostPer1MUsd: 5, outputCostPer1MUsd: 25, reasoningLevels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], reasoningLevelsSource: 'addIn', defaultReasoningLevel: null },
+        { id: 'm-opus', displayName: 'claude-opus-4-5', remoteModelId: 'claude-opus-4-5', supportsChat: true, supportsEmbedding: false, supportsToolUse: true, supportedProtocolModes: ['Auto', 'meisterdev/anthropic:AnthropicMessages'], supportsPromptCaching: true, supportsReasoning: true, inputCostPer1MUsd: 5, outputCostPer1MUsd: 25, reasoningLevels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], reasoningLevelsSource: 'addIn', defaultReasoningLevel: null },
       ],
       purposeBindings: [],
       verification: { status: 'verified', summary: "Verified Anthropic connectivity for 'https://api.anthropic.com/v1'." },
@@ -2150,7 +2242,7 @@ let aiConnectionsByClient: Record<string, any[]> = {
       discoveryMode: 'providerCatalog',
       isActive: false,
       configuredModels: [
-        { id: 'm-bedrock-opus', displayName: 'Anthropic Claude Opus 4.5', remoteModelId: 'anthropic.claude-opus-4-5', supportsChat: true, supportsEmbedding: false, supportedProtocolModes: ['Auto', 'meisterdev/awsBedrock:BedrockConverse'] },
+        { id: 'm-bedrock-opus', displayName: 'Anthropic Claude Opus 4.5', remoteModelId: 'anthropic.claude-opus-4-5', supportsChat: true, supportsEmbedding: false, supportsToolUse: true, supportedProtocolModes: ['Auto', 'meisterdev/awsBedrock:BedrockConverse'] },
         { id: 'm-titan-embed', displayName: 'Amazon Titan Text Embeddings V2', remoteModelId: 'amazon.titan-embed-text-v2:0', supportsChat: false, supportsEmbedding: true, supportedProtocolModes: ['Auto', 'Embeddings'], tokenizerName: 'cl100k_base', maxInputTokens: 8192, embeddingDimensions: 1024 },
       ],
       purposeBindings: [],
@@ -2225,6 +2317,115 @@ let providerActivationStatuses = [
     updatedAt: new Date(Date.now() - 2 * 3600000).toISOString(),
   },
 ]
+
+// Personal source-control tokens of the signed-in mock user. The targets are the organization scopes of the mock
+// clients; a token that starts with "revoked" is refused like a token the host rejects.
+const mockPersonalScmTargets = [
+  {
+    provider: 'forgejo',
+    hostBaseUrl: 'https://git.example.com',
+    scopes: [
+      { scopePath: 'https://git.example.com/acme', displayName: 'acme' },
+      { scopePath: 'https://git.example.com/platform', displayName: 'platform' },
+    ],
+  },
+  {
+    provider: 'azureDevOps',
+    hostBaseUrl: 'https://dev.azure.com',
+    scopes: [{ scopePath: 'https://dev.azure.com/meister-dev', displayName: 'meister-dev' }],
+  },
+]
+
+const mockPersonalScmRepositories: Record<string, Array<{ externalRepositoryId: string; projectPath: string; displayName: string }>> = {
+  'https://git.example.com/acme': [
+    { externalRepositoryId: '101', projectPath: 'acme/shop', displayName: 'shop' },
+    { externalRepositoryId: '102', projectPath: 'acme/billing', displayName: 'billing' },
+    { externalRepositoryId: '103', projectPath: 'acme/docs', displayName: 'docs' },
+  ],
+  'https://git.example.com/platform': [
+    { externalRepositoryId: '201', projectPath: 'platform/gateway', displayName: 'gateway' },
+  ],
+  'https://dev.azure.com/meister-dev': [
+    { externalRepositoryId: 'b5a3c1e2-0000-4000-8000-000000000001', projectPath: 'ProPR/propr', displayName: 'propr' },
+    { externalRepositoryId: 'b5a3c1e2-0000-4000-8000-000000000002', projectPath: 'ProPR/propr-hosted-platform', displayName: 'propr-hosted-platform' },
+  ],
+}
+
+let mockPersonalScmCredentials: any[] = [
+  {
+    id: 'scm-cred-1',
+    provider: 'forgejo',
+    hostBaseUrl: 'https://git.example.com',
+    scopePath: 'https://git.example.com/acme',
+    displayName: 'Forgejo acme',
+    accountLogin: 'alice',
+    repositorySelection: 'all',
+    repositories: [],
+    createdAt: new Date(Date.now() - 5 * 86400000).toISOString(),
+    updatedAt: new Date(Date.now() - 5 * 86400000).toISOString(),
+    lastVerifiedAt: new Date(Date.now() - 3600000).toISOString(),
+    lastVerificationError: null,
+  },
+]
+
+function checkMockPersonalScmToken(scopePath: string, token: string) {
+  if (!token || token.startsWith('revoked')) {
+    return HttpResponse.json(
+      { detail: `The token could not be used for ${scopePath}: the host refused the token.` },
+      { status: 400 },
+    )
+  }
+
+  return null
+}
+
+// The mock targets belong to the clients of the mock tenants, so personal tokens are permitted while one of these
+// tenants permits them, as the API decides for the clients of a user.
+function mockPersonalScmTokensPermitted() {
+  return mockTenants.some((tenant) => (tenant as { personalScmTokensEnabled?: boolean }).personalScmTokensEnabled !== false)
+}
+
+function refuseMockPersonalScmTokenUse() {
+  return mockPersonalScmTokensPermitted()
+    ? null
+    : HttpResponse.json({ error: 'Your organization does not permit personal source-control tokens.' }, { status: 403 })
+}
+
+// Resolves the repository selection of a create or update request the way the API does: a selection must name at
+// least one repository, and every named repository must be one that the token reaches.
+function selectMockPersonalScmRepositories(scopePath: string, selection: unknown, repositoryIds: unknown) {
+  if (selection !== 'all' && selection !== 'selected') {
+    return {
+      refusal: HttpResponse.json(
+        { error: 'Choose whether the token covers every repository of the organization or selected repositories.' },
+        { status: 400 },
+      ),
+    }
+  }
+
+  if (selection === 'all') return { repositories: [] }
+  const requested = [...new Set((Array.isArray(repositoryIds) ? repositoryIds : []).filter((id): id is string => typeof id === 'string' && id.trim() !== ''))]
+  if (requested.length === 0) {
+    return {
+      refusal: HttpResponse.json(
+        { error: 'Select at least one repository, or let the token cover every repository of the organization.' },
+        { status: 400 },
+      ),
+    }
+  }
+
+  const reachable = mockPersonalScmRepositories[scopePath] ?? []
+  if (requested.some((id) => !reachable.some((repository) => repository.externalRepositoryId === id))) {
+    return {
+      refusal: HttpResponse.json(
+        { error: 'The token does not reach every selected repository. Refresh the list and select again.' },
+        { status: 400 },
+      ),
+    }
+  }
+
+  return { repositories: reachable.filter((repository) => requested.includes(repository.externalRepositoryId)) }
+}
 
 let providerConnectionsByClient: Record<string, any[]> = {
   '1': [
@@ -2365,50 +2566,6 @@ const retainedArchivePullRequestId = 42
 function hasRetainedArchive(repositoryId: string | null, pullRequestId: number): boolean {
   return repositoryId === retainedArchiveRepositoryId && pullRequestId === retainedArchivePullRequestId
 }
-
-const retainedThreads = [
-  {
-    threadId: 'thread-pr-1',
-    filePath: null,
-    line: null,
-    status: 'Active',
-    updatedAt: new Date(Date.now() - 2 * 3600000).toISOString(),
-    comments: [
-      {
-        commentId: 'comment-pr-1-human',
-        authorIdentity: 'jane.developer',
-        isAiAuthored: false,
-        publishedAt: new Date(Date.now() - 3 * 3600000).toISOString(),
-        body: 'Can we double-check the token refresh path before merging?',
-      },
-    ],
-  },
-  {
-    threadId: 'thread-file-1',
-    filePath: 'src/auth/middleware.ts',
-    line: 42,
-    status: 'Fixed',
-    updatedAt: new Date(Date.now() - 90 * 60000).toISOString(),
-    comments: [
-      {
-        commentId: 'comment-file-1-ai',
-        authorIdentity: 'ProPR Reviewer',
-        isAiAuthored: true,
-        publishedAt: new Date(Date.now() - 2 * 3600000).toISOString(),
-        body: 'This handler swallows the rejected token error; surface it so callers can react.',
-        // Provenance: the review run that produced this AI comment, surfaced as a "View trace" link.
-        originatingJobId: '11111111-2222-3333-4444-555555555555',
-      },
-      {
-        commentId: 'comment-file-1-human',
-        authorIdentity: 'jane.developer',
-        isAiAuthored: false,
-        publishedAt: new Date(Date.now() - 100 * 60000).toISOString(),
-        body: 'Good catch, fixed by rethrowing with context.',
-      },
-    ],
-  },
-]
 
 const retainedFiles = [
   {
@@ -2646,8 +2803,8 @@ let mockTenantConnections: any[] = [
     discoveryMode: 'manualOnly',
     isActive: false,
     configuredModels: [
-      { id: 'tc-gpt4o', displayName: 'GPT-4o', remoteModelId: 'gpt-4o', supportsChat: true, supportsEmbedding: false, reasoningLevels: ['none', 'low', 'medium', 'high'], reasoningLevelsSource: 'catalog', defaultReasoningLevel: null },
-      { id: 'tc-gpt4o-mini', displayName: 'GPT-4o mini', remoteModelId: 'gpt-4o-mini', supportsChat: true, supportsEmbedding: false, reasoningLevels: ['low', 'medium', 'high'], reasoningLevelsSource: 'addIn', defaultReasoningLevel: 'low' },
+      { id: 'tc-gpt4o', displayName: 'GPT-4o', remoteModelId: 'gpt-4o', supportsChat: true, supportsEmbedding: false, supportsToolUse: true, reasoningLevels: ['none', 'low', 'medium', 'high'], reasoningLevelsSource: 'catalog', defaultReasoningLevel: null },
+      { id: 'tc-gpt4o-mini', displayName: 'GPT-4o mini', remoteModelId: 'gpt-4o-mini', supportsChat: true, supportsEmbedding: false, supportsToolUse: true, reasoningLevels: ['low', 'medium', 'high'], reasoningLevelsSource: 'addIn', defaultReasoningLevel: 'low' },
       { id: 'tc-embed3', displayName: 'text-embedding-3-large', remoteModelId: 'text-embedding-3-large', supportsChat: false, supportsEmbedding: true },
     ],
     purposeBindings: [],
@@ -2656,6 +2813,41 @@ let mockTenantConnections: any[] = [
     updatedAt: new Date(Date.now() - 3600000).toISOString(),
   },
 ]
+
+// The SCM scopes of a connection: the scopes stored with the connection and the organization scopes of the client
+// configuration that use it.
+function providerScopesOf(clientId: string, connectionId: string): any[] {
+  const configurationScopes = (adoOrganizationScopesByClient[clientId] ?? [])
+    .filter(scope => scope.connectionId === connectionId)
+    .map(scope => ({ ...scope, scopeType: 'organization', scopePath: scope.organizationUrl }))
+  return [...(providerScopesByConnection[connectionId] ?? []), ...configurationScopes]
+}
+
+// The chat mocks read the connections, scopes and sources of the mock clients from the stores of this file. Clients 1
+// and 2 belong to tenant-1, and the mock administrator holds the role Client administrator in both, as /auth/me reports.
+registerAiDefinitionMockSources({
+  tenantIdOfClient: (clientId) => (clientId === '1' || clientId === '2' ? 'tenant-1' : null),
+  unlicensed: (key) => {
+    const capability = applyMockOverride(key === AI_TASKS_KEY ? getMockAiTasksCapability() : getMockAiChatCapability())
+    return capability.isAvailable
+      ? null
+      : HttpResponse.json({ error: 'premium_feature_unavailable', feature: key, message: capability.message, reason: capability.reason ?? 'noLicense' }, { status: 409 })
+  },
+})
+
+registerChatMockSources({
+  clientConnections: (clientId) => aiConnectionsByClient[clientId] ?? [],
+  tenantConnections: (tenantId) => mockTenantConnections.filter((connection) => connection.tenantId === tenantId),
+  tenantIdOfClient: (clientId) => (clientId === '1' || clientId === '2' ? 'tenant-1' : null),
+  scmConnections: (clientId) => providerConnectionsByClient[clientId] ?? [],
+  scmScopes: providerScopesOf,
+  proCursorSources: (clientId) => proCursorSourcesByClient[clientId] ?? [],
+  memberRole: (request, clientId) => {
+    const payload = parseJwtPayload(request.headers.get('Authorization'))
+    return payload?.global_role === 'Admin' && (clientId === '1' || clientId === '2') ? 1 : null
+  },
+  proCursorConfigured: () => true,
+})
 
 // The tenant-catalog logical models a tenant's clients inherit — each points at a tenant connection above.
 let mockTenantLogicalModels: any[] = [
@@ -2890,6 +3082,7 @@ function mockRiskCodeQuality(url: URL, kind: string, page = { offset: 0, limit: 
 
 export const handlers = [
   ...reviewerPerformanceHandlers(base),
+  ...pullRequestActionHandlers(base),
   http.get(`${base}/auth/options`, async () => {
     return HttpResponse.json({
       edition: mockEdition,
@@ -3228,7 +3421,7 @@ export const handlers = [
     const tenant = getMockTenantById(tenantId)
 
     return tenant
-      ? HttpResponse.json(tenant)
+      ? HttpResponse.json(withMockTenantChatFields(tenant))
       : new HttpResponse(null, { status: 404 })
   }),
 
@@ -3241,6 +3434,12 @@ export const handlers = [
     }
 
     const body = await request.json() as any
+    const chatRefusal = refuseMockTenantChatPatch(body)
+    if (chatRefusal) {
+      return chatRefusal
+    }
+
+    applyMockTenantChatPatch(tenantId, body)
     const updatedTenant = {
       ...tenant,
       displayName: body.displayName ?? tenant.displayName,
@@ -3248,16 +3447,17 @@ export const handlers = [
       localLoginEnabled: body.localLoginEnabled ?? tenant.localLoginEnabled,
       allowedAiProviderKinds: body.allowedAiProviderKinds ?? tenant.allowedAiProviderKinds ?? [],
       allowedAiEndpointHosts: body.allowedAiEndpointHosts ?? tenant.allowedAiEndpointHosts ?? [],
+      personalScmTokensEnabled: body.personalScmTokensEnabled ?? (tenant as { personalScmTokensEnabled?: boolean }).personalScmTokensEnabled ?? true,
       updatedAt: new Date().toISOString(),
     }
 
     mockTenants = mockTenants.map((candidate) => candidate.id === tenantId ? updatedTenant : candidate)
-    return HttpResponse.json(updatedTenant)
+    return HttpResponse.json(withMockTenantChatFields(updatedTenant))
   }),
 
   http.get(`${base}/admin/tenants`, async () => {
     await delay(180)
-    return HttpResponse.json(mockTenants)
+    return HttpResponse.json(mockTenants.map(withMockTenantChatFields))
   }),
 
   http.post(`${base}/admin/tenants`, async ({ request }) => {
@@ -4132,9 +4332,11 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  http.get(`${base}/tenants/:tenantId/ai-connections`, async () => {
+  http.get(`${base}/tenants/:tenantId/ai-connections`, async ({ params }) => {
     await delay(150)
-    return HttpResponse.json(mockTenantConnections)
+    return HttpResponse.json(mockTenantConnections
+      .filter((connection) => connection.tenantId === String(params.tenantId))
+      .map((connection) => ({ ...connection, chatUseAllowed: mockConnectionChatUse(connection.id) })))
   }),
 
   http.post(`${base}/tenants/:tenantId/ai-connections`, async ({ params, request }) => {
@@ -4419,10 +4621,7 @@ export const handlers = [
       return new HttpResponse(null, { status: 404 })
     }
 
-    const configurationScopes = (adoOrganizationScopesByClient[clientId] ?? [])
-      .filter(scope => scope.connectionId === connectionId)
-      .map(scope => ({ ...scope, scopeType: 'organization', scopePath: scope.organizationUrl }))
-    return HttpResponse.json([...(providerScopesByConnection[connectionId] ?? []), ...configurationScopes])
+    return HttpResponse.json(providerScopesOf(clientId, connectionId))
   }),
 
   http.post(`${base}/clients/:clientId/provider-connections/:connectionId/scopes`, async ({ params, request }) => {
@@ -4614,6 +4813,133 @@ export const handlers = [
     return HttpResponse.json({ token: 'mock-pat-' + Math.random().toString(36).substring(7) })
   }),
 
+  http.get(`${base}/pull-requests`, async ({ request }) => {
+    await delay(250)
+    return HttpResponse.json(withMockPullRequestActions(listMockPullRequests(new URL(request.url))))
+  }),
+
+  http.post(`${base}/pull-requests/refresh`, async ({ request }) => {
+    await delay(150)
+    const body = (await request.json().catch(() => ({}))) as { clientId?: string | null }
+    return HttpResponse.json(forceMockPullRequestRefresh(body.clientId ?? null))
+  }),
+
+  ...pullRequestFilterSetHandlers(base),
+  ...pullRequestBatchRowHandlers(base),
+  ...pullRequestLicenseHandlers(base),
+  ...pullRequestViewHandlers(base),
+  ...chatSettingsHandlers(base),
+  ...aiDefinitionHandlers(base),
+  ...chatConversationHandlers(base),
+
+  // The mock administrator holds no active elevation, so the elevation banner stays hidden.
+  http.get(`${base}/admin/elevations/active`, async () => {
+    await delay(100)
+    return HttpResponse.json({ maxDurationMinutes: 240, active: [] })
+  }),
+
+  http.get(`${base}/users/me/scm-credentials/options`, async () => {
+    await delay(150)
+    const permitted = mockPersonalScmTokensPermitted()
+    return HttpResponse.json({ personalTokensPermitted: permitted, targets: permitted ? mockPersonalScmTargets : [] })
+  }),
+
+  http.get(`${base}/users/me/scm-credentials`, async () => {
+    await delay(200)
+    return HttpResponse.json(mockPersonalScmCredentials)
+  }),
+
+  http.post(`${base}/users/me/scm-credentials/check`, async ({ request }) => {
+    await delay(400)
+    const notPermitted = refuseMockPersonalScmTokenUse()
+    if (notPermitted) return notPermitted
+    const body = await request.json() as any
+    const refused = checkMockPersonalScmToken(body.scopePath, body.token)
+    if (refused) return refused
+    return HttpResponse.json({ accountLogin: 'alice', repositories: mockPersonalScmRepositories[body.scopePath] ?? [] })
+  }),
+
+  http.post(`${base}/users/me/scm-credentials`, async ({ request }) => {
+    await delay(400)
+    const notPermitted = refuseMockPersonalScmTokenUse()
+    if (notPermitted) return notPermitted
+    const body = await request.json() as any
+    const refused = checkMockPersonalScmToken(body.scopePath, body.token)
+    if (refused) return refused
+    const selected = selectMockPersonalScmRepositories(body.scopePath, body.repositorySelection, body.repositoryIds)
+    if (selected.refusal) return selected.refusal
+    const now = new Date().toISOString()
+    const credential = {
+      id: `scm-cred-${Math.random().toString(36).substring(2, 9)}`,
+      provider: body.provider,
+      hostBaseUrl: body.hostBaseUrl,
+      scopePath: body.scopePath,
+      displayName: body.displayName,
+      accountLogin: 'alice',
+      repositorySelection: body.repositorySelection,
+      repositories: selected.repositories,
+      createdAt: now,
+      updatedAt: now,
+      lastVerifiedAt: now,
+      lastVerificationError: null,
+    }
+    mockPersonalScmCredentials = [credential, ...mockPersonalScmCredentials]
+    return HttpResponse.json(credential, { status: 201 })
+  }),
+
+  http.put(`${base}/users/me/scm-credentials/:credentialId`, async ({ params, request }) => {
+    await delay(300)
+    const existing = mockPersonalScmCredentials.find((candidate) => candidate.id === params.credentialId)
+    if (!existing) return new HttpResponse(null, { status: 404 })
+    const notPermitted = refuseMockPersonalScmTokenUse()
+    if (notPermitted) return notPermitted
+    const body = await request.json() as any
+    if (body.token) {
+      const refused = checkMockPersonalScmToken(existing.scopePath, body.token)
+      if (refused) return refused
+    }
+    const selected = selectMockPersonalScmRepositories(existing.scopePath, body.repositorySelection, body.repositoryIds)
+    if (selected.refusal) return selected.refusal
+    const updated = {
+      ...existing,
+      displayName: body.displayName,
+      repositorySelection: body.repositorySelection,
+      repositories: selected.repositories,
+      updatedAt: new Date().toISOString(),
+      lastVerifiedAt: new Date().toISOString(),
+      lastVerificationError: null,
+    }
+    mockPersonalScmCredentials = mockPersonalScmCredentials.map((candidate) => candidate.id === updated.id ? updated : candidate)
+    return HttpResponse.json(updated)
+  }),
+
+  http.post(`${base}/users/me/scm-credentials/:credentialId/verify`, async ({ params }) => {
+    await delay(300)
+    const existing = mockPersonalScmCredentials.find((candidate) => candidate.id === params.credentialId)
+    if (!existing) return new HttpResponse(null, { status: 404 })
+    const notPermitted = refuseMockPersonalScmTokenUse()
+    if (notPermitted) return notPermitted
+    const updated = { ...existing, lastVerifiedAt: new Date().toISOString(), lastVerificationError: null }
+    mockPersonalScmCredentials = mockPersonalScmCredentials.map((candidate) => candidate.id === updated.id ? updated : candidate)
+    return HttpResponse.json(updated)
+  }),
+
+  http.get(`${base}/users/me/scm-credentials/:credentialId/repositories`, async ({ params }) => {
+    await delay(300)
+    const existing = mockPersonalScmCredentials.find((candidate) => candidate.id === params.credentialId)
+    if (!existing) return new HttpResponse(null, { status: 404 })
+    const notPermitted = refuseMockPersonalScmTokenUse()
+    if (notPermitted) return notPermitted
+    return HttpResponse.json({ accountLogin: existing.accountLogin, repositories: mockPersonalScmRepositories[existing.scopePath] ?? [] })
+  }),
+
+  http.delete(`${base}/users/me/scm-credentials/:credentialId`, async ({ params }) => {
+    await delay(200)
+    const before = mockPersonalScmCredentials.length
+    mockPersonalScmCredentials = mockPersonalScmCredentials.filter((candidate) => candidate.id !== params.credentialId)
+    return new HttpResponse(null, { status: before === mockPersonalScmCredentials.length ? 404 : 204 })
+  }),
+
   http.post(`${base}/users/me/password`, async () => {
     await delay(250)
     return new HttpResponse(null, { status: 204 })
@@ -4648,7 +4974,8 @@ export const handlers = [
           prSourceBranch: 'feature/auth-middleware',
           prTargetBranch: 'main',
           aiModel: 'claude-opus-4-5',
-          clientId: '1'
+          clientId: '1',
+          hasProtocol: true
         },
         {
           id: 'job-124',
@@ -4671,7 +4998,8 @@ export const handlers = [
           prSourceBranch: 'refactor/composition-api',
           prTargetBranch: 'develop',
           aiModel: 'gpt-4o',
-          clientId: '1'
+          clientId: '1',
+          hasProtocol: true
         },
         {
           id: 'job-125',
@@ -4690,7 +5018,9 @@ export const handlers = [
           prSourceBranch: 'chore/terraform-update',
           prTargetBranch: 'main',
           aiModel: 'gemini-2.5-pro',
-          clientId: '1'
+          clientId: '1',
+          // The review failed before its first file, so it recorded no protocol.
+          hasProtocol: false
         },
         {
           id: 'job-large',
@@ -4713,10 +5043,88 @@ export const handlers = [
           prSourceBranch: 'feature/auth-dashboard-overhaul',
           prTargetBranch: 'main',
           aiModel: 'claude-sonnet-4-6',
-          clientId: '1'
+          clientId: '1',
+          hasProtocol: true
         }
       ]
     })
+  }),
+
+  // The review history pages the jobs of the job list by pull request, newest activity first. The handler stands before
+  // the job detail, whose path would match it.
+  http.get(`${base}/jobs/pull-requests`, async ({ request }) => {
+    const url = new URL(request.url)
+    const limit = Number(url.searchParams.get('limit') ?? 25)
+    const offset = Number(url.searchParams.get('offset') ?? 0)
+    const clientId = url.searchParams.get('clientId')
+    const listed = (await (await fetch(`${base}/jobs`)).json()) as { items: Array<Record<string, any>> }
+    const groups = new Map<string, Array<Record<string, any>>>()
+    for (const job of listed.items.filter((item) => !clientId || item.clientId === clientId)) {
+      const key = [job.clientId, job.providerScopePath, job.providerProjectKey, job.repositoryId, job.pullRequestId].join('|')
+      groups.set(key, [...(groups.get(key) ?? []), job])
+    }
+    const activity = (job: Record<string, any>) => (job.completedAt ?? job.submittedAt) as string
+    // The jobs of a group have the shape of a job list item: an excerpt of the summary instead of the summary.
+    const listItem = (job: Record<string, any>) => {
+      const summary = typeof job.resultSummary === 'string' ? job.resultSummary : null
+      return {
+        id: job.id,
+        clientId: job.clientId ?? null,
+        providerScopePath: job.providerScopePath ?? null,
+        providerProjectKey: job.providerProjectKey ?? null,
+        repositoryId: job.repositoryId ?? null,
+        pullRequestId: job.pullRequestId,
+        iterationId: job.iterationId ?? 1,
+        status: job.status,
+        submittedAt: job.submittedAt,
+        processingStartedAt: job.processingStartedAt ?? null,
+        completedAt: job.completedAt ?? null,
+        resultSummaryExcerpt: summary ? summary.slice(0, 200) : null,
+        hasResultSummary: summary !== null && summary.length > 0,
+        errorMessage: job.errorMessage ?? null,
+        totalInputTokens: job.totalInputTokens ?? null,
+        totalOutputTokens: job.totalOutputTokens ?? null,
+        prTitle: job.prTitle ?? null,
+        prSourceBranch: job.prSourceBranch ?? null,
+        prTargetBranch: job.prTargetBranch ?? null,
+        prRepositoryName: job.prRepositoryName ?? null,
+        aiModel: job.aiModel ?? null,
+        filesReviewed: job.filesReviewed ?? 0,
+        filesInScope: job.filesInScope ?? null,
+        totalEstimatedCostUsd: job.totalEstimatedCostUsd ?? null,
+        costIsApproximate: job.costIsApproximate === true,
+        budgetSoftCapped: false,
+        contentWithheld: false,
+        hasProtocol: job.hasProtocol !== false,
+      }
+    }
+    const items = [...groups.values()].map((jobs) => {
+      const sorted = [...jobs].sort((left, right) => activity(right).localeCompare(activity(left)))
+      const first = sorted[0]!
+      return {
+        providerScopePath: first.providerScopePath,
+        providerProjectKey: first.providerProjectKey,
+        repositoryId: first.repositoryId,
+        pullRequestId: first.pullRequestId,
+        clientId: first.clientId,
+        prTitle: first.prTitle ?? null,
+        prRepositoryName: first.prRepositoryName ?? null,
+        prSourceBranch: first.prSourceBranch ?? null,
+        prTargetBranch: first.prTargetBranch ?? null,
+        pullRequestUrl: null,
+        latestActivityAt: activity(first),
+        totalInputTokens: sorted.reduce((total, job) => total + (job.totalInputTokens ?? 0), 0),
+        totalOutputTokens: sorted.reduce((total, job) => total + (job.totalOutputTokens ?? 0), 0),
+        // A group without any estimate has no known cost; otherwise the known estimates add up.
+        totalEstimatedCostUsd: sorted.some((job) => typeof job.totalEstimatedCostUsd === 'number')
+          ? sorted.reduce((total, job) => total + (typeof job.totalEstimatedCostUsd === 'number' ? job.totalEstimatedCostUsd : 0), 0)
+          : null,
+        costIsApproximate: sorted.some((job) => job.costIsApproximate === true),
+        jobs: sorted.map(listItem),
+        contentWithheld: false,
+      }
+    }).sort((left, right) => right.latestActivityAt.localeCompare(left.latestActivityAt))
+    return HttpResponse.json({ total: items.length, items: items.slice(offset, offset + limit) })
   }),
 
   http.get(`${base}/jobs/:id`, async ({ params }) => {
@@ -4743,11 +5151,12 @@ export const handlers = [
       })
     }
 
+    // job-125 failed before its first file. The review history lists it as failed, and its job page shows the same status.
     if (id === 'job-125') {
       return HttpResponse.json({
         id,
         clientId: '1',
-        status: 3,
+        status: 'failed',
         submittedAt: new Date(Date.now() - 200000000).toISOString(),
         processingStartedAt: new Date(Date.now() - 190000000).toISOString(),
         completedAt: new Date(Date.now() - 180000000).toISOString(),
@@ -4946,6 +5355,11 @@ export const handlers = [
 
   http.get(`${base}/jobs/:id/protocol`, async ({ params }) => {
     await delay(600)
+
+    // job-125 failed before its first file and recorded no protocol, so the server answers 404.
+    if (params.id === 'job-125') {
+      return new HttpResponse(null, { status: 404 })
+    }
 
     if (params.id === 'job-124') {
         const events = []
@@ -5406,7 +5820,7 @@ export const handlers = [
       return HttpResponse.json([])
     }
 
-    return HttpResponse.json(retainedThreads)
+    return HttpResponse.json(retainedArchiveThreads)
   }),
 
   http.get(`${base}/clients/:clientId/review-archive/pull-requests/files`, async ({ request }) => {

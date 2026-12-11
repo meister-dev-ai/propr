@@ -53,6 +53,26 @@ public static class PremiumCapabilityKey
     /// </summary>
     public const string MultiTenancy = "multi-tenancy";
 
+    /// <summary>
+    ///     Capability key for writing on pull requests from the pull request hub with the personal token of a user: comments,
+    ///     replies, edits and deletions of comments, thread statuses, votes, merges and completions, closing, reopening,
+    ///     publishing a draft and converting to a draft, also as batch actions of the list. Reading pull requests and
+    ///     starting reviews are not gated on it, and neither are the reviewed marks of a user, which ProPR keeps itself.
+    /// </summary>
+    public const string PullRequestActions = "pull-request-actions";
+
+    /// <summary>
+    ///     Capability key for the AI chat of the pull request hub: the chat settings of tenants and clients, the
+    ///     conversations and the turns that read pull requests, files and repositories of the chat scope.
+    /// </summary>
+    public const string AiChat = "ai-chat";
+
+    /// <summary>
+    ///     Capability key for the agents of the AI chat: saving an agent and selecting it for a message. The instructions and
+    ///     the skills of the chat are part of <see cref="AiChat" />.
+    /// </summary>
+    public const string AiTasks = "ai-tasks";
+
     /// <summary>All known premium capability keys in their canonical order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -65,5 +85,8 @@ public static class PremiumCapabilityKey
         Budgeting,
         CodeInsights,
         MultiTenancy,
+        PullRequestActions,
+        AiChat,
+        AiTasks,
     ];
 }

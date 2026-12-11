@@ -55,6 +55,11 @@ public sealed class NoOpClientRegistry : IClientRegistry
         return Task.FromResult(false);
     }
 
+    public Task<FileReviewGroupingSettings> GetFileReviewGroupingSettingsAsync(Guid clientId, CancellationToken ct = default)
+    {
+        return Task.FromResult(FileReviewGroupingSettings.Default);
+    }
+
     public Task<bool> GetCodeInsightsCollectionEnabledAsync(Guid clientId, CancellationToken ct = default)
     {
         return Task.FromResult(false);

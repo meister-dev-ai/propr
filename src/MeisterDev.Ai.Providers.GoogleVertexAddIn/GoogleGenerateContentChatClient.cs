@@ -1,6 +1,9 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using System.Net;
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -34,6 +37,12 @@ public sealed class GoogleGenerateContentChatClient : INativeProtocolChatClient
 {
     /// <summary>The method this client calls on a model.</summary>
     public const string GenerateContentMethod = "generateContent";
+
+    /// <summary>The method this client calls on a model for a streamed answer.</summary>
+    public const string StreamGenerateContentMethod = "streamGenerateContent";
+
+    // Without "alt=sse", Google sends one JSON array that is complete only at the end of the answer.
+    private static readonly Dictionary<string, string> StreamedAnswer = new() { ["alt"] = "sse" };
 
     /// <summary>
     ///     The property a refused prompt's reason is carried under on the response, worded as Google worded it.
@@ -96,56 +105,77 @@ public sealed class GoogleGenerateContentChatClient : INativeProtocolChatClient
     {
         ArgumentNullException.ThrowIfNull(messages);
 
-        var payload = this.BuildRequest([.. messages], options);
         var uri = GoogleEndpointResolution.BuildModelUri(this._endpoint, this._model.RemoteModelId, GenerateContentMethod);
-
-        // The endpoint's default query parameters are applied here, the same way the shared handler applies them
-        // for a family that goes through it. This client builds its own request and reads the Vertex 'project'
-        // value while composing the path, so without this a gateway parameter or a query-carried credential the
-        // operator configured never reaches generateContent.
-        using var request = new HttpRequestMessage(
-            HttpMethod.Post,
-            ProviderEndpointAddress.WithDefaultQuery(uri, this._endpoint.DefaultQueryParams))
-        {
-            Content = new StringContent(payload.ToJsonString(SerializerOptions), Encoding.UTF8, "application/json"),
-        };
-        await this._credentials.AuthenticateAsync(request, this._endpoint, cancellationToken).ConfigureAwait(false);
-
-        foreach (var header in this._endpoint.DefaultHeaders ?? new Dictionary<string, string>())
-        {
-            request.Headers.TryAddWithoutValidation(header.Key, header.Value);
-        }
 
         // Taken per call. The factory hands back a thin client over the host's pooled handler chain, so holding
         // one saves nothing, and a field assigned with ??= is written by every call that finds it empty.
         using var client = GoogleTransport.Client(this._http, ProviderHttpPurpose.Runtime);
-        using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await this.SendAsync(client, uri, [.. messages], options, HttpCompletionOption.ResponseContentRead, null, cancellationToken)
+            .ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-        if (!response.IsSuccessStatusCode)
-        {
-            // Thrown with the status attached so the shared classifier can decide whether it is worth retrying,
-            // and with what Google wrote, which the driver puts on the verdict.
-            throw new GoogleRequestRefusedException(
-                $"Google rejected the request: {DescribeError(body) ?? response.ReasonPhrase}",
-                response.StatusCode,
-                DriverFailureMapper.ReadProviderMessage(body));
-        }
-
-        return ParseResponse(body, this._model.RemoteModelId);
+        return response.IsSuccessStatusCode
+            ? ParseResponse(ParseDocument(body), this._model.RemoteModelId)
+            : throw Refused(response.StatusCode, body, response.ReasonPhrase);
     }
 
     /// <inheritdoc />
     /// <remarks>
-    ///     Streaming is not implemented: the review loop does not stream, and a half-built reader that dropped
-    ///     tool calls would be worse than an honest refusal.
+    ///     Google sends the answer as a sequence of documents of the same shape as the complete answer. Each holds the
+    ///     parts that are new, and the last one the reason why the model stopped. A stream without that reason raises an
+    ///     error, because the part that arrived would otherwise pass for the complete answer. The usage goes out once, at
+    ///     the end: each document states the counts of the answer so far, and a caller adds up every usage of a stream.
     /// </remarks>
-    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
-        CancellationToken cancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        throw new NotSupportedException("The Google driver does not implement streaming responses. Use GetResponseAsync.");
+        ArgumentNullException.ThrowIfNull(messages);
+
+        var uri = GoogleEndpointResolution.BuildModelUri(this._endpoint, this._model.RemoteModelId, StreamGenerateContentMethod);
+        using var client = GoogleTransport.Client(this._http, ProviderHttpPurpose.Runtime);
+        using var response = await this.SendAsync(
+                client, uri, [.. messages], options, HttpCompletionOption.ResponseHeadersRead, StreamedAnswer, cancellationToken)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw Refused(response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false), response.ReasonPhrase);
+        }
+
+        ChatResponse? last = null;
+        UsageDetails? usage = null;
+        var calledATool = false;
+        var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await foreach (var item in SseParser.Create(body).EnumerateAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var document = ParseStreamedDocument(item.Data);
+            var part = ParseResponse(document, this._model.RemoteModelId);
+            var contents = part.Messages[0].Contents;
+            calledATool |= contents.Any(content => content is FunctionCallContent);
+            usage = part.Usage ?? usage;
+
+            // Only a document that states why the answer ended counts as its end. A later one can hold the usage alone.
+            if (StatesTheEnd(document))
+            {
+                last = part;
+            }
+
+            if (contents.Count > 0)
+            {
+                yield return UpdateOf(part, contents);
+            }
+        }
+
+        if (last is null)
+        {
+            throw new HttpRequestException("Google's answer ended before it was complete.");
+        }
+
+        var end = UpdateOf(last, usage is null ? [] : [new UsageContent(usage)]);
+        end.FinishReason = calledATool ? ChatFinishReason.ToolCalls : last.FinishReason;
+        end.AdditionalProperties = last.AdditionalProperties;
+        yield return end;
     }
 
     /// <inheritdoc />
@@ -168,6 +198,78 @@ public sealed class GoogleGenerateContentChatClient : INativeProtocolChatClient
     /// </remarks>
     public void Dispose()
     {
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpClient client,
+        Uri uri,
+        IReadOnlyList<ChatMessage> messages,
+        ChatOptions? options,
+        HttpCompletionOption completion,
+        IReadOnlyDictionary<string, string>? requiredQuery,
+        CancellationToken cancellationToken)
+    {
+        var payload = this.BuildRequest(messages, options);
+
+        // The endpoint's default query parameters are applied here, the same way the shared handler applies them
+        // for a family that goes through it. This client builds its own request and reads the Vertex 'project'
+        // value while composing the path, so without this a gateway parameter or a query-carried credential the
+        // operator configured never reaches the model. The parameters that the method requires come last, so a default
+        // value does not replace them.
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            ProviderEndpointAddress.WithDefaultQuery(ProviderEndpointAddress.WithDefaultQuery(uri, this._endpoint.DefaultQueryParams), requiredQuery))
+        {
+            Content = new StringContent(payload.ToJsonString(SerializerOptions), Encoding.UTF8, "application/json"),
+        };
+        await this._credentials.AuthenticateAsync(request, this._endpoint, cancellationToken).ConfigureAwait(false);
+
+        foreach (var header in this._endpoint.DefaultHeaders ?? new Dictionary<string, string>())
+        {
+            request.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+
+        return await client.SendAsync(request, completion, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Carries the status, so the shared classifier can decide whether a retry is worth it, and what Google wrote, which the
+    // driver puts on the verdict.
+    private static GoogleRequestRefusedException Refused(HttpStatusCode status, string body, string? reasonPhrase) =>
+        new($"Google rejected the request: {DescribeError(body) ?? reasonPhrase}", status, DriverFailureMapper.ReadProviderMessage(body));
+
+    private static ChatResponseUpdate UpdateOf(ChatResponse part, IList<AIContent> contents) =>
+        new(ChatRole.Assistant, contents) { ModelId = part.ModelId, ResponseId = part.ResponseId, MessageId = part.ResponseId };
+
+    private static bool StatesTheEnd(JsonObject document)
+    {
+        var candidate = (document["candidates"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault();
+        return GoogleJson.AsText(candidate is null ? GoogleJson.Field(document["promptFeedback"], "blockReason") : candidate["finishReason"]) is not null;
+    }
+
+    private static JsonObject ParseDocument(string body) =>
+        JsonNode.Parse(body) as JsonObject ?? throw new HttpRequestException("Google returned a response that was not an object.");
+
+    // A stream that already answered with HTTP 200 reports a later failure as a document with the error that a refused
+    // request has in its body.
+    private static JsonObject ParseStreamedDocument(string data)
+    {
+        JsonObject document;
+        try
+        {
+            document = ParseDocument(data);
+        }
+        catch (JsonException ex)
+        {
+            throw new HttpRequestException("Google sent an event that is not a JSON document.", ex, HttpStatusCode.BadGateway);
+        }
+
+        if (document["error"] is not JsonObject error)
+        {
+            return document;
+        }
+
+        var status = error["code"] is JsonValue value && value.TryGetValue<int>(out var code) ? (HttpStatusCode)code : HttpStatusCode.InternalServerError;
+        throw Refused(status, data, GoogleJson.AsText(error["status"]));
     }
 
     private JsonObject BuildRequest(IReadOnlyList<ChatMessage> messages, ChatOptions? options)
@@ -480,11 +582,8 @@ public sealed class GoogleGenerateContentChatClient : INativeProtocolChatClient
             : JsonSerializer.SerializeToNode(arguments, SerializerOptions);
     }
 
-    private static ChatResponse ParseResponse(string body, string modelId)
+    private static ChatResponse ParseResponse(JsonObject payload, string modelId)
     {
-        var payload = JsonNode.Parse(body) as JsonObject
-                      ?? throw new HttpRequestException("Google returned a response that was not an object.");
-
         var candidate = (payload["candidates"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault();
         var contents = new List<AIContent>();
         var calledATool = false;

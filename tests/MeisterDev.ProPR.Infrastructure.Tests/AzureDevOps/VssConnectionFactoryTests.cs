@@ -280,6 +280,38 @@ public class VssConnectionFactoryTests
         Assert.NotSame(conn1, conn2);
     }
 
+    // A personal token that a user checks is not kept by the factory: every call builds a new connection, and a later
+    // cached request with the same token does not receive one of them.
+    [Fact]
+    public async Task CreateUncachedPersonalAccessTokenConnection_IsNotCached()
+    {
+        var globalCredential = Substitute.For<TokenCredential>();
+        var factory = new VssConnectionFactory(globalCredential);
+        const string orgUrl = "https://dev.azure.com/testorg";
+
+        using var first = factory.CreateUncachedPersonalAccessTokenConnection(orgUrl, "user-pat");
+        using var second = factory.CreateUncachedPersonalAccessTokenConnection(orgUrl, "user-pat");
+        var cached = await factory.GetConnectionAsync(orgUrl, AdoConnectionCredentials.ForPersonalAccessToken("user-pat"));
+
+        Assert.NotSame(first, second);
+        Assert.NotSame(first, cached);
+        Assert.NotSame(second, cached);
+        Assert.IsType<VssBasicCredential>(first.Credentials.Federated);
+        await globalCredential.DidNotReceiveWithAnyArgs()
+            .GetTokenAsync(Arg.Any<TokenRequestContext>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void CreateUncachedPersonalAccessTokenConnection_PlainHttpToAPublicHost_IsRefused()
+    {
+        var factory = new VssConnectionFactory(Substitute.For<TokenCredential>(), EgressUrlPolicy.Locked);
+
+        var refused = Assert.Throws<InvalidOperationException>(() =>
+            factory.CreateUncachedPersonalAccessTokenConnection("http://ado.example.com/tfs", "user-pat"));
+
+        Assert.Contains("https", refused.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task GetConnectionAsync_SameUrl_ReturnsCachedConnection()
     {

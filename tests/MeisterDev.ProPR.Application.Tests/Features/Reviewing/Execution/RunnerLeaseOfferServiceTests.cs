@@ -83,12 +83,40 @@ public sealed class RunnerLeaseOfferServiceTests
     {
         var runner = this.EnrolledRunner();
         this._offers.GetOfferCandidatesAsync(
-                TenantId, Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                TenantId, Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns([]);
 
         var offer = await this.CreateService().OfferAsync(new RunnerLeaseRequest(runner.Id, 1, RunnerContractVersion.Current));
 
         Assert.Equal(RunnerLeaseRefusal.NoMatchingWork, offer.Refusal);
+    }
+
+    [Theory]
+    [InlineData(3, false)]
+    [InlineData(4, true)]
+    public async Task GroupedJobsAreClaimableOnlyByRunnersThatCanExecuteThem(int contractVersion, bool supportsGrouping)
+    {
+        var runner = this.EnrolledRunner();
+        var grouped = MakeJob();
+        grouped.SetFileReviewGrouping(new FileReviewGroupingSettings(true, 12_000));
+        var unchanged = MakeJob();
+        this.WithCandidates(runner, grouped, unchanged);
+        this.GrantClaimFor(grouped, runner);
+        this.GrantClaimFor(unchanged, runner);
+        this.PreparationSucceedsFor(grouped);
+        this.PreparationSucceedsFor(unchanged);
+        this.ManifestResolves();
+
+        var offer = await this.CreateService().OfferAsync(new RunnerLeaseRequest(runner.Id, 1, contractVersion));
+
+        Assert.True(offer.Granted);
+        Assert.Equal(contractVersion, offer.Manifest!.ContractVersion);
+        await this._offers.Received(1).GetOfferCandidatesAsync(
+            TenantId, Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<int>(), supportsGrouping, Arg.Any<CancellationToken>());
+        await this._leases.Received(1).TryClaimAsync(
+            supportsGrouping ? grouped.Id : unchanged.Id, runner.Id.ToString("D"), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        await this._leases.DidNotReceive().TryClaimAsync(
+            supportsGrouping ? unchanged.Id : grouped.Id, runner.Id.ToString("D"), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
     }
 
     // The ceiling has to mean across every host sharing the database, and in a runner fleet that is not the
@@ -122,7 +150,7 @@ public sealed class RunnerLeaseOfferServiceTests
         var executionStore = Substitute.For<IReviewJobExecutionStore>();
         executionStore.CountProcessingJobsAsync(Arg.Any<CancellationToken>()).Returns(2);
         this._offers.GetOfferCandidatesAsync(
-                TenantId, Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                TenantId, Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns([]);
 
         var atCeiling = await this.CreateService(limits: LicensedCeilingOf(2), executionStore: executionStore)
@@ -528,7 +556,8 @@ public sealed class RunnerLeaseOfferServiceTests
     private void WithCandidates(ReviewRunner runner, params ReviewJob[] jobs)
     {
         this._offers.GetOfferCandidatesAsync(
-                runner.TenantId, Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                runner.TenantId, Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<int>(), Arg.Any<bool>(),
+                Arg.Any<CancellationToken>())
             .Returns(jobs);
     }
 

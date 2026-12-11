@@ -57,7 +57,7 @@ public class AdoDiscoveryService(
         }
 
         var project = matches[0];
-        var repositories = await this.GetRepositoriesAsync(connection, project.Id.ToString(), ct).ConfigureAwait(false);
+        var repositories = await this.ListEnabledRepositoriesAsync(connection, project.Id.ToString(), ct).ConfigureAwait(false);
         return repositories.Select(repository => new RepositoryRef(
             new(this.Provider, savedOrganization), repository.Id.ToString(),
             project.Id.ToString(), project.Id.ToString(), repository.Name, project.Name)).ToArray();
@@ -200,7 +200,7 @@ public class AdoDiscoveryService(
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
 
         var (_, _, connection) = await this.ResolveSelectedScopeAsync(clientId, scopeId, connectionId, ct);
-        var repositories = await this.GetRepositoriesAsync(connection, projectId, ct);
+        var repositories = await this.ListEnabledRepositoriesAsync(connection, projectId, ct);
 
         return repositories
             .Select(repository => new ScmDiscoveryCrawlFilterOption(
@@ -217,7 +217,7 @@ public class AdoDiscoveryService(
         string projectId,
         CancellationToken ct)
     {
-        var repositories = await this.GetRepositoriesAsync(connection, projectId, ct);
+        var repositories = await this.ListEnabledRepositoriesAsync(connection, projectId, ct);
 
         return repositories
             .Select(repository => new ScmDiscoverySourceOption(
@@ -376,6 +376,14 @@ public class AdoDiscoveryService(
         var projectClient = await connection.GetClientAsync<ProjectHttpClient>(ct);
         var projects = await projectClient.GetProjects(top: 500, skip: 0, continuationToken: null);
         return projects.ToList().AsReadOnly();
+    }
+
+    // Azure DevOps lists disabled repositories as well, and refuses every read of one with TF401019. Discovery offers
+    // only the repositories that can be read.
+    private async Task<IReadOnlyList<GitRepository>> ListEnabledRepositoriesAsync(VssConnection connection, string projectId, CancellationToken ct)
+    {
+        var repositories = await this.GetRepositoriesAsync(connection, projectId, ct).ConfigureAwait(false);
+        return repositories.Where(repository => repository.IsDisabled != true).ToList().AsReadOnly();
     }
 
     protected internal virtual async Task<IReadOnlyList<GitRepository>> GetRepositoriesAsync(

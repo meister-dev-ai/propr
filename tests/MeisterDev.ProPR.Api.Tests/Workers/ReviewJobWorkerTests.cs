@@ -1,6 +1,7 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using System.Diagnostics;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Features.Admission.Models;
 using MeisterDev.Ai.Providers.Contracts;
@@ -488,6 +489,119 @@ public class ReviewJobWorkerTests
             .TryClaimAsync(job.Id, Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
     }
 
+    // The host stops when an exception leaves the worker loop, so a database that refuses connections for a while
+    // must not end the API with the worker. The worker waits after each failed cycle and claims the job once the
+    // database answers again. The poll interval of one minute shows that the next cycle starts when the wait after a
+    // failure ends, one and then two seconds, and not at the next tick of the timer.
+    [Fact]
+    public async Task Worker_KeepsRunning_AndClaimsTheJob_AfterTheCandidateReadFailedTwice()
+    {
+        var job = CreateJob(207);
+        var leaseStore = CreateLeaseStore();
+        var reads = 0;
+        leaseStore.GetClaimCandidatesAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                if (Interlocked.Increment(ref reads) <= 2)
+                {
+                    return Task.FromException<IReadOnlyList<ReviewJob>>(new Npgsql.NpgsqlException("The connection to the database timed out."));
+                }
+
+                return Task.FromResult<IReadOnlyList<ReviewJob>>(call.ArgAt<DateTimeOffset?>(1) is null ? [job] : []);
+            });
+
+        var worker = CreateWorkerWith(leaseStore, Substitute.For<IReviewJobExecutionStore>(), pollIntervalMilliseconds: 60_000);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        _ = worker.StartAsync(cts.Token);
+        try
+        {
+            await WaitUntilAsync(Claimed, TimeSpan.FromSeconds(20), "The worker never claimed the job after the database answered again.");
+
+            Assert.True(worker.IsRunning);
+            Assert.False(worker.ExecuteTask!.IsCompleted);
+        }
+        finally
+        {
+            await cts.CancelAsync();
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        bool Claimed() => leaseStore.ReceivedCalls()
+            .Select(call => call.GetMethodInfo().Name)
+            .Any(name => name is nameof(IReviewJobLeaseStore.TryClaimAsync) or nameof(IReviewJobLeaseStore.TryClaimWithinProcessingCapAsync));
+    }
+
+    // A command timeout raises an OperationCanceledException although the host is not stopping. The worker treats it
+    // as a failed cycle, not as the end of the loop.
+    [Fact]
+    public async Task Worker_KeepsRunning_WhenACommandTimeoutCancelsTheHoldRelease()
+    {
+        var repo = Substitute.For<IReviewJobExecutionStore>();
+        var releases = 0;
+        var releasedAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        repo.ReleaseDueAdmissionHoldsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                if (Interlocked.Increment(ref releases) == 1)
+                {
+                    return Task.FromException<int>(new OperationCanceledException("The command timed out."));
+                }
+
+                releasedAgain.TrySetResult();
+                return Task.FromResult(0);
+            });
+
+        var worker = CreateWorkerWith(CreateLeaseStore(), repo);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        _ = worker.StartAsync(cts.Token);
+        try
+        {
+            await releasedAgain.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.True(worker.IsRunning);
+            Assert.False(worker.ExecuteTask!.IsCompleted);
+        }
+        finally
+        {
+            await cts.CancelAsync();
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(3, 4)]
+    [InlineData(6, 32)]
+    [InlineData(7, 60)]
+    [InlineData(50, 60)]
+    public void DelayAfterFailedCycles_DoublesFromOneSecond_UpToOneMinute(int consecutiveFailedCycles, int expectedSeconds)
+    {
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), ReviewJobWorker.DelayAfterFailedCycles(consecutiveFailedCycles));
+    }
+
+    private static ReviewJobWorker CreateWorkerWith(
+        IReviewJobLeaseStore leaseStore,
+        IReviewJobExecutionStore repo,
+        int pollIntervalMilliseconds = 25)
+    {
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        var scope = Substitute.For<IServiceScope>();
+        var sp = Substitute.For<IServiceProvider>();
+        scopeFactory.CreateScope().Returns(scope);
+        scope.ServiceProvider.Returns(sp);
+        sp.GetService(typeof(IReviewJobExecutionStore)).Returns(repo);
+        sp.GetService(typeof(IReviewJobLeaseStore)).Returns(leaseStore);
+        sp.GetService(typeof(IReviewJobProcessor)).Returns(Substitute.For<IReviewJobProcessor>());
+
+        return new ReviewJobWorker(
+            scopeFactory, CreateWorkerOptions(pollIntervalMilliseconds), CreateLeaseOptions(),
+            CreateMetrics(), CreateCancellationRegistry(),
+            TimeProvider.System, Substitute.For<ILogger<ReviewJobWorker>>());
+    }
+
     [Fact]
     public async Task Worker_ReturnsJobsWhoseHoldHasPassed_ToTheQueueAtTheStartOfEachTick()
     {
@@ -783,6 +897,115 @@ public class ReviewJobWorkerTests
 
         await repo.Received(1).SetStoppedAsync(job.Id, Arg.Any<CancellationToken>());
         await leaseStore.DidNotReceive().TryReleaseAsync(Arg.Any<ReviewJobLease>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(JobStatus.Stopped, "stopped")]
+    [InlineData(JobStatus.Superseded, "superseded")]
+    public async Task Worker_PipelineReturnsForAJobStoppedOnAnotherInstance_RecordsTheStopWithoutASuccess(
+        JobStatus storedStatus,
+        string expectedOutcome)
+    {
+        var repo = Substitute.For<IReviewJobExecutionStore>();
+        var job = CreateJob(556);
+        var leaseStore = CreateLeaseStore(job);
+
+        // A status checkpoint of the pipeline found the stop that another instance stored, and the pipeline returned
+        // without an exception before the heartbeat reported the stop.
+        repo.GetStatusAsync(job.Id, Arg.Any<CancellationToken>()).Returns(storedStatus);
+        var processor = Substitute.For<IReviewJobProcessor>();
+        processor.ProcessAsync(Arg.Any<ReviewJob>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        var activity = await RunOneJobAndCaptureItsActivityAsync(job, repo, leaseStore, processor);
+
+        Assert.Equal(expectedOutcome, activity.GetTagItem("review_job.outcome"));
+        Assert.NotEqual(ActivityStatusCode.Ok, activity.Status);
+        await repo.DidNotReceive().SetStoppedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await repo.DidNotReceive().SetFailedAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await leaseStore.DidNotReceive().TryReleaseAsync(Arg.Any<ReviewJobLease>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(JobStatus.Completed)]
+    [InlineData(JobStatus.Cancelled)]
+    public async Task Worker_PipelineReturnsForAJobThatWasNotStopped_RecordsACompletedSuccess(JobStatus storedStatus)
+    {
+        var repo = Substitute.For<IReviewJobExecutionStore>();
+        var job = CreateJob(557);
+        var leaseStore = CreateLeaseStore(job);
+        repo.GetStatusAsync(job.Id, Arg.Any<CancellationToken>()).Returns(storedStatus);
+        var processor = Substitute.For<IReviewJobProcessor>();
+        processor.ProcessAsync(Arg.Any<ReviewJob>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        var activity = await RunOneJobAndCaptureItsActivityAsync(job, repo, leaseStore, processor);
+
+        Assert.Equal("completed", activity.GetTagItem("review_job.outcome"));
+        Assert.Equal(ActivityStatusCode.Ok, activity.Status);
+    }
+
+    [Fact]
+    public async Task Worker_StoredStatusUnreadableAfterThePipelineReturned_RecordsACompletedSuccessWithoutAFailure()
+    {
+        var repo = Substitute.For<IReviewJobExecutionStore>();
+        var job = CreateJob(558);
+        var leaseStore = CreateLeaseStore(job);
+        repo.GetStatusAsync(job.Id, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<JobStatus?>(new InvalidOperationException("The database is unreachable.")));
+        var processor = Substitute.For<IReviewJobProcessor>();
+        processor.ProcessAsync(Arg.Any<ReviewJob>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        var activity = await RunOneJobAndCaptureItsActivityAsync(job, repo, leaseStore, processor);
+
+        Assert.Equal("completed", activity.GetTagItem("review_job.outcome"));
+        await repo.DidNotReceive().SetFailedAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    ///     Runs the worker until it has processed <paramref name="job" /> and returns the stopped processing activity of
+    ///     that job. The listener selects the activity by its job id tag, because other tests start activities on the
+    ///     same source in parallel. It compares the source name with a literal: the activity source calls the listener
+    ///     while its static field is initialized, and a read of that field from the listener would find it null.
+    /// </summary>
+    private static async Task<Activity> RunOneJobAndCaptureItsActivityAsync(
+        ReviewJob job,
+        IReviewJobExecutionStore repo,
+        IReviewJobLeaseStore leaseStore,
+        IReviewJobProcessor processor)
+    {
+        var jobId = job.Id.ToString("D");
+        var stopped = new TaskCompletionSource<Activity>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "MeisterProPR.ReviewJobs",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (activity.OperationName == "review_job.process" && Equals(activity.GetTagItem("review_job.id"), jobId))
+                {
+                    stopped.TrySetResult(activity);
+                }
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        var scope = Substitute.For<IServiceScope>();
+        var sp = Substitute.For<IServiceProvider>();
+        scopeFactory.CreateScope().Returns(scope);
+        scope.ServiceProvider.Returns(sp);
+        sp.GetService(typeof(IReviewJobExecutionStore)).Returns(repo);
+        sp.GetService(typeof(IReviewJobLeaseStore)).Returns(leaseStore);
+        sp.GetService(typeof(IReviewJobProcessor)).Returns(processor);
+
+        var worker = new ReviewJobWorker(
+            scopeFactory, CreateWorkerOptions(), CreateLeaseOptions(),
+            CreateMetrics(), CreateCancellationRegistry(), TimeProvider.System, Substitute.For<ILogger<ReviewJobWorker>>());
+
+        using var hostCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        _ = worker.StartAsync(hostCts.Token);
+        var activity = await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await worker.StopAsync(CancellationToken.None);
+        return activity;
     }
 
     [Fact]

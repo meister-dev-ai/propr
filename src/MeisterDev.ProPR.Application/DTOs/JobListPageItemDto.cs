@@ -56,6 +56,11 @@ namespace MeisterDev.ProPR.Application.DTOs;
 /// <param name="Provider">Source-control provider family of the reviewed repository.</param>
 /// <param name="HostBaseUrl">Normalized provider host URL captured with the job, if known.</param>
 /// <param name="RepositoryProjectPath">Repository path on the provider host captured with the job, if known.</param>
+/// <param name="HasProtocol">
+///     Whether the job page can show a protocol of the job: the job recorded protocol rows, or it took over reviewed
+///     files of an earlier attempt, whose protocol the job page shows as inherited. A job that ended before it reached its
+///     first file has none.
+/// </param>
 public sealed record JobListPageItemDto(
     Guid Id,
     Guid? ClientId,
@@ -85,4 +90,5 @@ public sealed record JobListPageItemDto(
     bool BudgetSoftCapped,
     ScmProvider Provider,
     string? HostBaseUrl,
-    string? RepositoryProjectPath);
+    string? RepositoryProjectPath,
+    bool HasProtocol);

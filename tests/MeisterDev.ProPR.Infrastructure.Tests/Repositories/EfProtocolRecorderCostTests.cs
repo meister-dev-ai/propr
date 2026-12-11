@@ -82,6 +82,7 @@ public sealed class EfProtocolRecorderCostTests
         // Priced against a model the call did not name, so it is an attribution rather than a measurement.
         Assert.True(entry.CostIsApproximate);
         Assert.True(storedJob.CostIsApproximate);
+        Assert.True((await verify.ClientTokenUsageSamples.SingleAsync()).CostIsApproximate);
     }
 
     // Only when the job cannot name a model either is the spend genuinely unattributable.
@@ -136,6 +137,42 @@ public sealed class EfProtocolRecorderCostTests
 
         var sample = await verify.ClientTokenUsageSamples.FirstAsync(s => s.ClientId == clientId);
         Assert.Equal(7m, sample.EstimatedCostUsd);
+        Assert.False(sample.CostIsApproximate);
+    }
+
+    // A pricing lookup that finds no price for one of two calls of the same model and day leaves that call out of the
+    // sum of the daily sample. The sample is approximate in both orders of the calls, so the budget does not show the
+    // spend of the day as exact.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SetCompletedAsync_WhenOneOfTwoCallsOfTheSameModelAndDayHasNoPrice_KeepsTheSampleApproximate(bool unpricedFirst)
+    {
+        var options = CreateOptions();
+        var (jobId, protocolId, clientId) = await SeedJobAndProtocolAsync(options);
+        var laterProtocolId = await AddProtocolAsync(options, jobId);
+
+        var pricing = new ModelPricing(2m, 10m, 1m);
+        var resolver = Substitute.For<IModelPricingResolver>();
+        resolver.ResolveAsync(ConnectionId, AiConnectionModelCategory.HighEffort, "gpt-4o", Arg.Any<CancellationToken>())
+            .Returns(unpricedFirst ? null : pricing, unpricedFirst ? pricing : null);
+
+        var recorder = new EfProtocolRecorder(new TestDbContextFactory(options), NullLogger<EfProtocolRecorder>.Instance, resolver);
+
+        var pricedId = unpricedFirst ? laterProtocolId : protocolId;
+        var unpricedId = unpricedFirst ? protocolId : laterProtocolId;
+        (Guid Id, int Input, int Output)[] calls = [(pricedId, 1_000_000, 500_000), (unpricedId, 1_000, 500)];
+        foreach (var call in unpricedFirst ? calls.Reverse() : calls)
+        {
+            await recorder.SetCompletedAsync(call.Id, "Completed", call.Input, call.Output, 1, 1, null);
+        }
+
+        await using var verify = new MeisterProPRDbContext(options);
+        var samples = await verify.ClientTokenUsageSamples.Where(s => s.ClientId == clientId).ToListAsync();
+
+        // A day that changes between the two calls leads to two samples.
+        Assert.Equal((1_001_000L, 7m), (samples.Sum(sample => sample.InputTokens), samples.Sum(sample => sample.EstimatedCostUsd)));
+        Assert.Contains(samples, sample => sample.CostIsApproximate);
     }
 
     [Fact]
@@ -172,6 +209,7 @@ public sealed class EfProtocolRecorderCostTests
 
         var sample = await verify.ClientTokenUsageSamples.FirstAsync(s => s.ClientId == clientId);
         Assert.Null(sample.EstimatedCostUsd);
+        Assert.True(sample.CostIsApproximate);
     }
 
     [Fact]
@@ -253,6 +291,29 @@ public sealed class EfProtocolRecorderCostTests
         Assert.Equal(2_000_000, sample.InputTokens);
         Assert.Equal(500_000, sample.OutputTokens);
         Assert.Equal(9m, sample.EstimatedCostUsd);
+        Assert.False(sample.CostIsApproximate);
+    }
+
+    // A record without a model is priced with the model of its pass or mention, which the provider did not report.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SetCompletedAsync_WithTheModelOfThePassOrMention_MarksTheSampleApproximate(bool threadPass)
+    {
+        var options = CreateOptions();
+        var resolver = Substitute.For<IModelPricingResolver>();
+        resolver.ResolveAsync(ConnectionId, Arg.Any<AiConnectionModelCategory>(), "gpt-4o", Arg.Any<CancellationToken>())
+            .Returns(new ModelPricing(2m, 10m, 1m));
+        var recorder = new EfProtocolRecorder(new TestDbContextFactory(options), NullLogger<EfProtocolRecorder>.Instance, resolver);
+        var protocolId = threadPass
+            ? await recorder.BeginForThreadPassAsync((await SeedThreadPassAsync(options)).Id, 1, "thread-17-code-change", null)
+            : await recorder.BeginForMentionReplyAsync((await SeedMentionAsync(options)).Id, "mention-thread-17", null);
+
+        await recorder.SetCompletedAsync(protocolId, "Resolved", 1_000_000, 0, 1, 0, null);
+
+        await using var verify = new MeisterProPRDbContext(options);
+        var sample = await verify.ClientTokenUsageSamples.SingleAsync();
+        Assert.Equal((2m, true), (sample.EstimatedCostUsd, sample.CostIsApproximate));
     }
 
     [Fact]
@@ -274,6 +335,7 @@ public sealed class EfProtocolRecorderCostTests
         Assert.Equal(1000, storedPass.TotalInputTokens);
         Assert.Null(storedPass.TotalEstimatedCostUsd);
         Assert.True(storedPass.CostIsApproximate);
+        Assert.True((await verify.ClientTokenUsageSamples.SingleAsync()).CostIsApproximate);
     }
 
     [Fact]
@@ -328,6 +390,31 @@ public sealed class EfProtocolRecorderCostTests
         Assert.Equal(1_000_000, sample.InputTokens);
         Assert.Equal(500_000, sample.OutputTokens);
         Assert.Equal(7m, sample.EstimatedCostUsd);
+        Assert.False(sample.CostIsApproximate);
+    }
+
+    // The model has no rate for cached input, so the input rate stands in for it. The cost of the thread pass and of the
+    // mention answer is then approximate, and so is the daily sample that the budget reads.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SetCompletedAsync_WithAStandInRate_FlagsTheDailySampleApproximate(bool mentionAnswer)
+    {
+        var options = CreateOptions();
+        var resolver = Substitute.For<IModelPricingResolver>();
+        resolver.ResolveAsync(ConnectionId, Arg.Any<AiConnectionModelCategory>(), "gpt-4o", Arg.Any<CancellationToken>())
+            .Returns(new ModelPricing(2m, 10m));
+        var recorder = new EfProtocolRecorder(new TestDbContextFactory(options), NullLogger<EfProtocolRecorder>.Instance, resolver);
+        var protocolId = mentionAnswer
+            ? await recorder.BeginForMentionReplyAsync((await SeedMentionAsync(options)).Id, "mention-thread-17", "gpt-4o")
+            : await recorder.BeginForThreadPassAsync((await SeedThreadPassAsync(options)).Id, 1, "thread-17-code-change", "gpt-4o");
+
+        await recorder.SetCompletedAsync(protocolId, "completed", 1_000_000, 500_000, 1, 0, null, totalCachedInputTokens: 200_000);
+
+        await using var verify = new MeisterProPRDbContext(options);
+        var sample = await verify.ClientTokenUsageSamples.SingleAsync();
+        Assert.NotNull(sample.EstimatedCostUsd);
+        Assert.True(sample.CostIsApproximate);
     }
 
     [Fact]
@@ -373,6 +460,23 @@ public sealed class EfProtocolRecorderCostTests
         Assert.Equal(0, storedMention.TotalInputTokens);
         Assert.Null(storedMention.TotalEstimatedCostUsd);
         Assert.True(storedMention.CostIsApproximate);
+    }
+
+    private static async Task<Guid> AddProtocolAsync(DbContextOptions<MeisterProPRDbContext> options, Guid jobId)
+    {
+        await using var seed = new MeisterProPRDbContext(options);
+        var protocol = new ReviewJobProtocol
+        {
+            Id = Guid.NewGuid(),
+            JobId = jobId,
+            AttemptNumber = 2,
+            StartedAt = DateTimeOffset.UtcNow,
+            AiConnectionCategory = AiConnectionModelCategory.HighEffort,
+            ModelId = "gpt-4o",
+        };
+        seed.ReviewJobProtocols.Add(protocol);
+        await seed.SaveChangesAsync();
+        return protocol.Id;
     }
 
     private static async Task<MentionReplyJob> SeedMentionAsync(DbContextOptions<MeisterProPRDbContext> options)

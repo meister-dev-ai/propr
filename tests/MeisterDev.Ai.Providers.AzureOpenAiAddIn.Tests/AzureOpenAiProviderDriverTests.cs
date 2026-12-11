@@ -175,7 +175,7 @@ public sealed class AzureOpenAiProviderDriverTests
         var capabilities = Driver().GetChatRuntimeCapabilities(endpoint, model, protocolMode);
 
         Assert.Equal(
-            new ProviderRuntimeCapabilities(usesResponses, usesResponses, usesResponses, usesResponses, true, true),
+            new ProviderRuntimeCapabilities(usesResponses, usesResponses, usesResponses, usesResponses, true, true) { SupportsStreaming = true },
             capabilities);
     }
 

@@ -237,7 +237,8 @@ public sealed class OpenAiCompatibleProviderDriver : IAiProviderDriver
     /// <remarks>
     ///     Nothing is claimed on this family's behalf. Provider-managed sessions, background responses and prompt
     ///     caching are affordances of one vendor's own surface, and an arbitrary compatible server cannot be
-    ///     assumed to implement any of them.
+    ///     assumed to implement any of them. Streaming with <c>stream: true</c> is part of the Chat Completions API that
+    ///     every compatible server implements, and the SDK adapter streams, so the family claims it.
     /// </remarks>
     public ProviderRuntimeCapabilities GetChatRuntimeCapabilities(
         ProviderEndpoint endpoint,
@@ -248,7 +249,7 @@ public sealed class OpenAiCompatibleProviderDriver : IAiProviderDriver
         _ = model;
         _ = protocolMode;
 
-        return ProviderRuntimeCapabilities.None;
+        return ProviderRuntimeCapabilities.None with { SupportsStreaming = true };
     }
 
     /// <inheritdoc />

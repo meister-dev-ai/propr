@@ -3,6 +3,7 @@
 
 using MeisterDev.Ai.Providers.Declaration;
 using MeisterDev.Ai.Providers.Enums;
+using MeisterDev.Ai.Providers.Usage;
 using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
@@ -47,6 +48,27 @@ public sealed class CodeInsightModelUsageRecorderTests
         // Priced from the model that answered: 800 uncached input at $1/1M, 200 cached at $0.25/1M, 500 output
         // at $4/1M.
         Assert.Equal(0.00285m, sample.EstimatedCostUsd);
+        Assert.False(sample.CostIsApproximate);
+    }
+
+    // A driver that could not read the usage of a call reports estimated tokens. Their cost is approximate, so the daily
+    // sample is approximate too.
+    [Fact]
+    public async Task RecordAsync_WithEstimatedTokens_MarksTheSampleApproximate()
+    {
+        var options = CreateOptions();
+        var recorder = CreateRecorder(options);
+        var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, "{}"))
+        {
+            Usage = new ProviderTokenUsage(1_000, 500, IsEstimated: true).ToUsageDetails(),
+        };
+
+        await recorder.RecordAsync(ClientId, CreateRuntime(), response);
+
+        await using var db = new MeisterProPRDbContext(options);
+        var sample = Assert.Single(db.ClientTokenUsageSamples);
+        Assert.NotNull(sample.EstimatedCostUsd);
+        Assert.True(sample.CostIsApproximate);
     }
 
     [Fact]

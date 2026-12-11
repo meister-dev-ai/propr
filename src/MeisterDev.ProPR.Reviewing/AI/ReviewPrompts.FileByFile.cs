@@ -65,30 +65,9 @@ internal static partial class ReviewPrompts
                 BuildSecurityChecklistSection(context?.PerFileHint?.RiskMarkers, context?.PerFileHint?.FilePath),
                 BuildAgenticPlanSection(context?.PerFileHint),
                 context?.PerFileHint?.PrefetchedContextEvidence.Count > 0,
-                context?.PerFileHint?.PrefetchedContextEvidence.Select(item => new PromptTemplateModels.PromptPrefetchedContextEvidenceModel(
-                    item.Kind,
-                    item.Title,
-                    item.SourceId,
-                    item.Content,
-                    item.Truncated)).ToList() ?? [],
+                MapPrefetchedEvidence(context?.PerFileHint),
                 context?.PerFileHint?.AgenticInvestigations.Count > 0,
-                context?.PerFileHint?.AgenticInvestigations.Select(investigation => new PromptTemplateModels.PromptInvestigationResultModel(
-                    investigation.TaskId,
-                    investigation.Status,
-                    investigation.Evidence.Count > 0,
-                    investigation.Evidence.Select(evidence => new PromptTemplateModels.PromptSimpleEvidenceItemModel(
-                        evidence.Kind,
-                        evidence.Summary,
-                        evidence.SourceId ?? "no-source")).ToList(),
-                    investigation.CandidateFindings.Count > 0,
-                    investigation.CandidateFindings.Select(finding => new PromptTemplateModels.PromptPrWideCandidateFindingModel(
-                        finding.Id,
-                        finding.Message,
-                        finding.Category,
-                        $"{finding.Confidence.Concern}={finding.Confidence.Score}",
-                        string.Join(", ", finding.RelatedFilePaths), FormatRiskAssessment(finding.RiskAssessment),
-                        FormatSuggestedFix(finding.SuggestedFix), finding.FilePath ?? "(PR-level)", finding.LineNumber,
-                        FormatFindingClassification(finding.FindingClassification))).ToList())).ToList() ?? [],
+                MapInvestigationResults(context?.PerFileHint),
                 OutputKeyReminder,
                 designReviewScope));
 
@@ -141,7 +120,91 @@ internal static partial class ReviewPrompts
         return sb.ToString().TrimEnd();
     }
 
-    private static string? BuildAgenticPlanSection(PerFileReviewHint? hint)
+    internal static string BuildGroupedBaselinePolicy(ReviewSystemContext context)
+    {
+        var designReviewScope = context.Aggressiveness is ReviewAggressiveness.Balanced or ReviewAggressiveness.Assertive;
+        var policy = context.PromptOverrides.TryGetValue("PerFileContextPrompt", out var overrideText)
+            ? overrideText
+            : PromptTemplateRuntime.RenderTemplateFile(
+                "shared/partials/baseline-review-policy.hbs",
+                new { designReviewScope, groupedReview = true, groupedDesignReviewScope = designReviewScope });
+        return ComposePrompt(context, PromptStageKeys.PerFileContextSystem, PromptStageRole.System, policy);
+    }
+
+    private static IReadOnlyList<PromptTemplateModels.PromptPrefetchedContextEvidenceModel> MapPrefetchedEvidence(PerFileReviewHint? hint) =>
+        hint?.PrefetchedContextEvidence.Select(item => new PromptTemplateModels.PromptPrefetchedContextEvidenceModel(
+            item.Kind, item.Title, item.SourceId, item.Content, item.Truncated)).ToList() ?? [];
+
+    private static IReadOnlyList<PromptTemplateModels.PromptInvestigationResultModel> MapInvestigationResults(PerFileReviewHint? hint) =>
+        hint?.AgenticInvestigations.Select(investigation => new PromptTemplateModels.PromptInvestigationResultModel(
+            investigation.TaskId,
+            investigation.Status,
+            investigation.Evidence.Count > 0,
+            investigation.Evidence.Select(evidence => new PromptTemplateModels.PromptSimpleEvidenceItemModel(
+                evidence.Kind, evidence.Summary, evidence.SourceId ?? "no-source")).ToList(),
+            investigation.CandidateFindings.Count > 0,
+            investigation.CandidateFindings.Select(finding => new PromptTemplateModels.PromptPrWideCandidateFindingModel(
+                finding.Id,
+                finding.Message,
+                finding.Category,
+                $"{finding.Confidence.Concern}={finding.Confidence.Score}",
+                string.Join(", ", finding.RelatedFilePaths), FormatRiskAssessment(finding.RiskAssessment),
+                FormatSuggestedFix(finding.SuggestedFix), finding.FilePath ?? "(PR-level)", finding.LineNumber,
+                FormatFindingClassification(finding.FindingClassification))).ToList())).ToList() ?? [];
+
+    internal static string BuildGroupGuidance(IEnumerable<PerFileReviewHint> hints)
+    {
+        var guidance = new StringBuilder();
+        foreach (var hint in hints)
+        {
+            var focused = BuildFocusedReviewGuidanceSection(hint.FocusedReviewGuidance);
+            var security = BuildSecurityChecklistSection(hint.RiskMarkers, hint.FilePath);
+            var evidence = hint.PrefetchedContextEvidence.Count > 0
+                ? PromptTemplateRuntime.RenderTemplateFile(
+                    "shared/partials/prefetched-context-evidence.hbs",
+                    new { hasPrefetchedContextEvidence = true, prefetchedContextEvidence = MapPrefetchedEvidence(hint) })
+                : null;
+            var plan = BuildAgenticPlanSection(hint, includeInvestigationSummary: false);
+            var investigationResults = hint.AgenticInvestigations.Count > 0
+                ? PromptTemplateRuntime.RenderTemplateFile(
+                    "shared/partials/investigation-results.hbs", new { hasInvestigations = true, investigations = MapInvestigationResults(hint) })
+                : null;
+            if (focused is null && security is null && evidence is null && plan is null && investigationResults is null)
+            {
+                continue;
+            }
+
+            guidance.AppendLine().Append("Guidance for ").AppendLine(hint.FilePath);
+            if (focused is not null)
+            {
+                guidance.AppendLine(focused);
+            }
+
+            if (security is not null)
+            {
+                guidance.AppendLine(security);
+            }
+
+            if (plan is not null)
+            {
+                guidance.AppendLine(plan);
+            }
+
+            if (investigationResults is not null)
+            {
+                guidance.AppendLine(investigationResults);
+            }
+
+            if (evidence is not null)
+            {
+                guidance.AppendLine(evidence);
+            }
+        }
+
+        return guidance.ToString().Trim();
+    }
+
+    private static string? BuildAgenticPlanSection(PerFileReviewHint? hint, bool includeInvestigationSummary = true)
     {
         if (hint?.AgenticPlan is not { } plan)
         {
@@ -155,7 +218,10 @@ internal static partial class ReviewPrompts
 
         AppendConcerns(sb, plan.Concerns);
         AppendInvestigationTasksOrReason(sb, plan);
-        AppendInvestigationResults(sb, hint.AgenticInvestigations);
+        if (includeInvestigationSummary)
+        {
+            AppendInvestigationResults(sb, hint.AgenticInvestigations);
+        }
 
         return sb.ToString().TrimEnd();
     }

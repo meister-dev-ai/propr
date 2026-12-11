@@ -360,7 +360,8 @@ public sealed class BedrockProviderDriver : IAiProviderDriver
         // Caching is claimed per model rather than per provider: on Bedrock it is the model that supports it, and a
         // cache point sent to one that does not is a rejected request rather than a wasted marker. The host states
         // which models qualify, and the read side is already in place - Bedrock reports its cache buckets in usage.
-        return ProviderRuntimeCapabilities.None with { SupportsPromptCaching = model.SupportsPromptCaching };
+        // The chat client streams through ConverseStream and answers through Converse when Bedrock refuses the stream.
+        return ProviderRuntimeCapabilities.None with { SupportsPromptCaching = model.SupportsPromptCaching, SupportsStreaming = true };
     }
 
     /// <inheritdoc />

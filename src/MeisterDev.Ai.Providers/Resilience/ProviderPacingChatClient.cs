@@ -69,7 +69,7 @@ public sealed partial class ProviderPacingChatClient : DelegatingChatClient
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        await this._gate.WaitAsync(this._connectionKey, cancellationToken).ConfigureAwait(false);
+        await ProviderCallNotSentException.DuringAsync(this._gate.WaitAsync(this._connectionKey, cancellationToken)).ConfigureAwait(false);
 
         try
         {
@@ -88,7 +88,7 @@ public sealed partial class ProviderPacingChatClient : DelegatingChatClient
         ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        await this._gate.WaitAsync(this._connectionKey, cancellationToken).ConfigureAwait(false);
+        await ProviderCallNotSentException.DuringAsync(this._gate.WaitAsync(this._connectionKey, cancellationToken)).ConfigureAwait(false);
 
         IAsyncEnumerator<ChatResponseUpdate> stream;
         try

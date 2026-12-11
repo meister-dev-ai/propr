@@ -289,11 +289,12 @@ public sealed class OpenAiProviderDriver : IAiProviderDriver
         _ = endpoint;
         var usesResponses = UsesResponsesApi(protocolMode, model);
 
+        // The SDK adapters of both APIs stream, so the flag does not depend on the API.
         return new ProviderRuntimeCapabilities(
             usesResponses,
             usesResponses,
             usesResponses,
-            usesResponses);
+            usesResponses) { SupportsStreaming = true };
     }
 
     /// <inheritdoc />

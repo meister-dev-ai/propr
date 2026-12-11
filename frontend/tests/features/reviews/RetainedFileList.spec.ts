@@ -1,8 +1,10 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { reactive } from 'vue'
+import type { BrowserReviewMarks } from '@/features/reviews/browserReviewMarks'
 import RetainedFileList from '@/features/reviews/components/RetainedFileList.vue'
 import type { RetainedFile } from '@/features/reviews/composables/useRetainedPrData'
 
@@ -142,5 +144,102 @@ describe('RetainedFileList', () => {
     await wrapper.setProps({ files: [files[0], files[2]] })
     expect(wrapper.find('[data-file-path="README.md"]').exists()).toBe(true)
     expect(wrapper.find('[data-file-path="src/auth/tokens.ts"]').exists()).toBe(true)
+  })
+})
+
+describe('RetainedFileList with reviewed marks', () => {
+  const markedFiles: RetainedFile[] = [
+    { filePath: 'src/auth/tokens.ts', changeType: 'Modified', isBinary: false },
+    { filePath: 'src/auth/session.ts', changeType: 'Modified', isBinary: false },
+    { filePath: 'src/cart.ts', changeType: 'Modified', isBinary: false },
+    { filePath: 'README.md', changeType: 'Modified', isBinary: false },
+  ]
+
+  function mountMarked(reviewed: string[], options: { outdated?: string[]; canMark?: boolean } = {}) {
+    const state = reactive({ reviewed: new Set(reviewed) })
+    const marks: BrowserReviewMarks = {
+      canMark: () => options.canMark ?? true,
+      isReviewed: (path) => state.reviewed.has(path),
+      isOutdated: (path) => (options.outdated ?? []).includes(path),
+      toggle: vi.fn((paths: string[], value: boolean) => {
+        paths.forEach((path) => (value ? state.reviewed.add(path) : state.reviewed.delete(path)))
+      }),
+    }
+    const wrapper = mount(RetainedFileList, {
+      props: { files: markedFiles, commentCount: () => 0, threadCount: () => 0, marks },
+    })
+    return { wrapper, marks }
+  }
+
+  function checkbox(wrapper: ReturnType<typeof mount>, path: string) {
+    return wrapper.get(`[data-testid="review-mark-checkbox"][data-review-path="${path}"]`)
+  }
+
+  it('shows no checkboxes without marks', () => {
+    const wrapper = mountList()
+
+    expect(wrapper.find('[data-testid="review-mark-checkbox"]').exists()).toBe(false)
+  })
+
+  it('checks reviewed files and shows a folder with some reviewed files as mixed', () => {
+    const { wrapper } = mountMarked(['src/auth/tokens.ts'])
+
+    const tokens = checkbox(wrapper, 'src/auth/tokens.ts')
+    const session = checkbox(wrapper, 'src/auth/session.ts')
+    const auth = checkbox(wrapper, 'src/auth')
+    expect((tokens.element as HTMLInputElement).checked).toBe(true)
+    expect(tokens.attributes('aria-label')).toBe('Mark as unreviewed · src/auth/tokens.ts')
+    expect((session.element as HTMLInputElement).checked).toBe(false)
+    expect(session.attributes('aria-label')).toBe('Mark as reviewed · src/auth/session.ts')
+    expect((auth.element as HTMLInputElement).indeterminate).toBe(true)
+    expect(auth.attributes('aria-checked')).toBe('mixed')
+    expect(auth.attributes('data-mixed')).toBe('')
+    expect(auth.attributes('aria-label')).toBe('Mark as reviewed · src/auth')
+    expect(checkbox(wrapper, 'src').attributes('aria-checked')).toBe('mixed')
+    expect(wrapper.get('[data-file-path="src/auth/tokens.ts"]').classes()).toContain('retained-file-item--reviewed')
+  })
+
+  it('marks every file below a folder unless all of them are reviewed', async () => {
+    const { wrapper, marks } = mountMarked(['src/auth/tokens.ts'])
+
+    await checkbox(wrapper, 'src/auth').trigger('change')
+    expect(marks.toggle).toHaveBeenLastCalledWith(['src/auth/tokens.ts', 'src/auth/session.ts'], true)
+    const auth = checkbox(wrapper, 'src/auth')
+    expect((auth.element as HTMLInputElement).checked).toBe(true)
+    expect((auth.element as HTMLInputElement).indeterminate).toBe(false)
+    expect(auth.attributes('aria-checked')).toBe('true')
+    expect(auth.attributes('aria-label')).toBe('Mark as unreviewed · src/auth')
+
+    await auth.trigger('change')
+    expect(marks.toggle).toHaveBeenLastCalledWith(['src/auth/tokens.ts', 'src/auth/session.ts'], false)
+    expect((checkbox(wrapper, 'src/auth').element as HTMLInputElement).checked).toBe(false)
+    expect(checkbox(wrapper, 'src/auth').attributes('aria-checked')).toBe('false')
+  })
+
+  it('marks one file from its checkbox without selecting it', async () => {
+    const { wrapper, marks } = mountMarked([])
+
+    await checkbox(wrapper, 'README.md').trigger('click')
+    await checkbox(wrapper, 'README.md').trigger('change')
+
+    expect(marks.toggle).toHaveBeenCalledWith(['README.md'], true)
+    expect(wrapper.emitted('select')).toBeUndefined()
+  })
+
+  it('shows the files that changed since the review of the user', () => {
+    const { wrapper } = mountMarked([], { outdated: ['src/cart.ts'] })
+
+    const outdated = wrapper.findAll('[data-testid="retained-file-outdated"]')
+    expect(outdated).toHaveLength(1)
+    expect(outdated[0]!.attributes('title')).toBe('Changed since your review')
+    expect(wrapper.get('[data-file-path="src/cart.ts"]').find('[data-testid="retained-file-outdated"]').exists()).toBe(true)
+  })
+
+  it('disables the checkboxes while the user cannot mark files', () => {
+    const { wrapper } = mountMarked([], { canMark: false })
+
+    const boxes = wrapper.findAll('[data-testid="review-mark-checkbox"]')
+    expect(boxes.length).toBeGreaterThan(0)
+    expect(boxes.every((box) => box.attributes('disabled') !== undefined)).toBe(true)
   })
 })

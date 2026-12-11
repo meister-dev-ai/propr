@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 
 namespace MeisterDev.ProPR.Infrastructure.AI;
@@ -125,6 +126,9 @@ public static class ReviewContextBudget
     public static int EstimateMessagesTokens(string? tokenizerName, IEnumerable<ChatMessage> messages) =>
         messages.Sum(message => EstimateMessageTokens(tokenizerName, message));
 
+    internal static int EstimateGroupMessagesTokens(string? tokenizerName, IEnumerable<ChatMessage> messages) =>
+        messages.Sum(message => EstimateTokens(tokenizerName, GetMessageText(message, includeToolArguments: true)));
+
     /// <summary>
     ///     Classifies the initial review payload against the input budget. The minimal payload is the first
     ///     system message (persona / system prompt) plus the user messages (the diff); additional system
@@ -187,9 +191,19 @@ public static class ReviewContextBudget
     public static ToolHistoryTrimResult TrimToolHistoryToBudget(
         IReadOnlyList<ChatMessage> messages,
         string? tokenizerName,
-        int inputBudget)
+        int inputBudget) =>
+        TrimToolHistoryToBudget(messages, tokenizerName, inputBudget, includeToolArguments: false);
+
+    internal static ToolHistoryTrimResult TrimToolHistoryToBudget(
+        IReadOnlyList<ChatMessage> messages,
+        string? tokenizerName,
+        int inputBudget,
+        bool includeToolArguments)
     {
-        var (perMessageTokens, total) = MeasureMessageTokens(messages, tokenizerName);
+        int EstimateMessage(ChatMessage message) =>
+            EstimateTokens(tokenizerName, GetMessageText(message, includeToolArguments));
+
+        var (perMessageTokens, total) = MeasureMessageTokens(messages, EstimateMessage);
 
         var originalTotal = total;
         if (total <= inputBudget)
@@ -198,14 +212,14 @@ public static class ReviewContextBudget
         }
 
         var working = messages.ToList();
-        var compacted = CompactToolResultsPass(working, perMessageTokens, tokenizerName, ref total, inputBudget);
+        var compacted = CompactToolResultsPass(working, perMessageTokens, EstimateMessage, ref total, inputBudget);
 
         // Fallback: if compacting every tool result was not enough, compact older plain-text assistant turns
         // (oldest-first). The most recent assistant turn and any assistant message carrying a function call are
         // preserved so tool-call/result pairing and the latest reasoning survive.
         if (total > inputBudget)
         {
-            compacted += CompactOlderAssistantPass(working, perMessageTokens, tokenizerName, ref total, inputBudget);
+            compacted += CompactOlderAssistantPass(working, perMessageTokens, EstimateMessage, ref total, inputBudget);
         }
 
         return new ToolHistoryTrimResult(working, compacted > 0, originalTotal, total, compacted);
@@ -213,13 +227,13 @@ public static class ReviewContextBudget
 
     private static (int[] PerMessageTokens, int Total) MeasureMessageTokens(
         IReadOnlyList<ChatMessage> messages,
-        string? tokenizerName)
+        Func<ChatMessage, int> estimateMessage)
     {
         var perMessageTokens = new int[messages.Count];
         var total = 0;
         for (var i = 0; i < messages.Count; i++)
         {
-            perMessageTokens[i] = EstimateMessageTokens(tokenizerName, messages[i]);
+            perMessageTokens[i] = estimateMessage(messages[i]);
             total += perMessageTokens[i];
         }
 
@@ -229,7 +243,7 @@ public static class ReviewContextBudget
     private static int CompactToolResultsPass(
         List<ChatMessage> working,
         int[] perMessageTokens,
-        string? tokenizerName,
+        Func<ChatMessage, int> estimateMessage,
         ref int total,
         int inputBudget)
     {
@@ -243,7 +257,7 @@ public static class ReviewContextBudget
             }
 
             var compactedMessage = CompactToolMessage(message);
-            var newTokens = EstimateMessageTokens(tokenizerName, compactedMessage);
+            var newTokens = estimateMessage(compactedMessage);
             total += newTokens - perMessageTokens[i];
             perMessageTokens[i] = newTokens;
             working[i] = compactedMessage;
@@ -256,7 +270,7 @@ public static class ReviewContextBudget
     private static int CompactOlderAssistantPass(
         List<ChatMessage> working,
         int[] perMessageTokens,
-        string? tokenizerName,
+        Func<ChatMessage, int> estimateMessage,
         ref int total,
         int inputBudget)
     {
@@ -280,7 +294,7 @@ public static class ReviewContextBudget
             }
 
             var compactedMessage = new ChatMessage(ChatRole.Assistant, CompactedAssistantPlaceholder);
-            var newTokens = EstimateMessageTokens(tokenizerName, compactedMessage);
+            var newTokens = estimateMessage(compactedMessage);
             total += newTokens - perMessageTokens[i];
             perMessageTokens[i] = newTokens;
             working[i] = compactedMessage;
@@ -348,25 +362,32 @@ public static class ReviewContextBudget
         return new ChatMessage(ChatRole.Tool, newContents);
     }
 
-    private static string GetMessageText(ChatMessage message)
+    private static string GetMessageText(ChatMessage message, bool includeToolArguments = false)
     {
-        if (!string.IsNullOrEmpty(message.Text))
+        if (!includeToolArguments && !string.IsNullOrEmpty(message.Text))
         {
             return message.Text;
         }
 
         // Tool and assistant tool-call messages carry no plain text; approximate their size from the
         // function-result payloads and call names that actually consume context.
-        var builder = new StringBuilder();
+        var builder = new StringBuilder(message.Text);
         foreach (var content in message.Contents)
         {
             switch (content)
             {
                 case FunctionResultContent result:
-                    builder.Append(result.Result as string ?? result.Result?.ToString());
+                    builder.Append(
+                        result.Result as string
+                        ?? (includeToolArguments ? JsonSerializer.Serialize(result.Result) : result.Result?.ToString()));
                     break;
                 case FunctionCallContent call:
                     builder.Append(call.Name);
+                    if (includeToolArguments)
+                    {
+                        builder.Append(JsonSerializer.Serialize(call.Arguments));
+                    }
+
                     break;
             }
         }

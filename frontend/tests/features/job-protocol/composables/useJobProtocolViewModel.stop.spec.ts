@@ -88,6 +88,18 @@ function mockEndpoints(status: string) {
     })
 }
 
+// The API answers 404 for the protocol of a job that has no protocol rows yet, and for the result of a job that has
+// not completed.
+function mockEndpointsWithoutProtocol(status: string) {
+    const notFound = { data: undefined, error: { title: 'Not Found', status: 404 }, response: { ok: false, status: 404 } }
+    mockGet.mockImplementation((path: string) => {
+        if (path === '/jobs/{id}') {
+            return Promise.resolve({ data: detailWithStatus(status), response: { ok: true, status: 200 } })
+        }
+        return Promise.resolve(notFound)
+    })
+}
+
 const mountedApps: ReturnType<typeof createApp>[] = []
 
 async function mountViewModel(): Promise<ReturnType<typeof useJobProtocolViewModel>> {
@@ -128,6 +140,16 @@ describe('useJobProtocolViewModel — stop action', () => {
     it('offers Stop for a queued (pending) job', async () => {
         mockEndpoints('pending')
         const vm = await mountViewModel()
+        expect(vm.canStop).toBe(true)
+    })
+
+    // A link from the Pull Requests tab opens the page without a client. Before the first protocol row there is no
+    // result either, so the client of the role check comes from the job detail.
+    it('offers Stop for a running job without protocol rows that the page opened without a client', async () => {
+        mockRoute.query = {}
+        mockEndpointsWithoutProtocol('processing')
+        const vm = await mountViewModel()
+        expect(vm.protocols).toEqual([])
         expect(vm.canStop).toBe(true)
     })
 

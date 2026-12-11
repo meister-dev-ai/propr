@@ -362,13 +362,14 @@ public sealed class AzureOpenAiProviderDriver : IAiProviderDriver
         _ = model;
 
         var usesResponses = !ProviderVocabulary.ValuesEqual(protocolMode, ChatCompletionsProtocol);
+        // The SDK adapters of both APIs stream, so the flag does not depend on the API.
         return new ProviderRuntimeCapabilities(
             usesResponses,
             usesResponses,
             usesResponses,
             usesResponses,
             true,
-            true);
+            true) { SupportsStreaming = true };
     }
 
     /// <inheritdoc />

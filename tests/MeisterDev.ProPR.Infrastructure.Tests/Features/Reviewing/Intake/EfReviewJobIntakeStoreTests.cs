@@ -56,19 +56,22 @@ public sealed class EfReviewJobIntakeStoreTests(PostgresContainerFixture fixture
     }
 
     [Fact]
-    public async Task CreatePendingJobAsync_PersistsResolvedPipelineProfileSnapshot()
+    public async Task CreatePendingJobAsync_PersistsResolvedPipelineProfileAndGroupingSnapshot()
     {
         var request = new SubmitReviewJobRequestDto("https://dev.azure.com/org", "proj", "repo", 10, 1)
         {
             ResolvedReviewPipelineProfileId = ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId,
+            ResolvedFileReviewGrouping = new FileReviewGroupingSettings(true, 12_000),
             Provider = MeisterDev.ProPR.Domain.Enums.ScmProvider.AzureDevOps,
         };
 
         var job = await this._store.CreatePendingJobAsync(Guid.NewGuid(), request);
 
-        var persisted = await this._dbContext.ReviewJobs.FirstOrDefaultAsync(candidate => candidate.Id == job.Id);
+        var persisted = await this._dbContext.ReviewJobs.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.Id == job.Id);
         Assert.NotNull(persisted);
         Assert.Equal(ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId, persisted!.ReviewPipelineProfileId);
+        Assert.True(persisted.GroupFileReviews);
+        Assert.Equal(12_000, persisted.GroupFileReviewMaxInputTokens);
     }
 
     [Fact]
@@ -79,9 +82,11 @@ public sealed class EfReviewJobIntakeStoreTests(PostgresContainerFixture fixture
 
         var job = await this._store.CreatePendingJobAsync(Guid.NewGuid(), request);
 
-        var persisted = await this._dbContext.ReviewJobs.FirstOrDefaultAsync(candidate => candidate.Id == job.Id);
+        var persisted = await this._dbContext.ReviewJobs.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.Id == job.Id);
         Assert.NotNull(persisted);
         Assert.Equal(ReviewPipelineProfileCatalog.FileByFileBalancedProfileId, persisted!.ReviewPipelineProfileId);
+        Assert.False(persisted.GroupFileReviews);
+        Assert.Equal(80_000, persisted.GroupFileReviewMaxInputTokens);
     }
 
     [Fact]

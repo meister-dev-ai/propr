@@ -88,6 +88,10 @@
         <TenantReviewLimitsSection :tenant-id="vm.tenantId" />
       </div>
 
+      <div v-if="activeSection === 'chat-agents'">
+        <TenantChatAgentsSection :tenant-id="vm.tenantId" :has-connections="isEditable" />
+      </div>
+
       <template v-if="isEditable">
         <div v-if="activeSection === 'connections'">
           <TenantAiConnectionsSection :tenant-id="vm.tenantId" />
@@ -101,6 +105,11 @@
         <div v-if="activeSection === 'compliance'">
           <TenantProviderAllowListSection :tenant-id="vm.tenantId" />
           <TenantReasoningCaptureSection :tenant-id="vm.tenantId" />
+          <TenantPersonalTokensSection :tenant-id="vm.tenantId" />
+          <template v-if="chatOffered">
+            <TenantChatSection :tenant-id="vm.tenantId" />
+            <TenantChatConnectionsSection :tenant-id="vm.tenantId" />
+          </template>
         </div>
       </template>
 
@@ -142,17 +151,22 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { AppNavDrawer, PageWithSidebar } from '@/components'
 import { useSession } from '@/composables/useSession'
+import { useChatOffered } from '@/features/chat/chatLicense'
 import TenantAiConnectionsSection from '@/features/tenants/components/TenantAiConnectionsSection.vue'
 import TenantAuditHistorySection from '@/features/tenants/components/TenantAuditHistorySection.vue'
 import PlatformAdminElevationPanel from '@/features/elevations/components/PlatformAdminElevationPanel.vue'
 import { tenantNeedsElevation } from '@/composables/usePlatformAdminElevations'
 import TenantBudgetSection from '@/features/tenants/components/TenantBudgetSection.vue'
+import TenantChatAgentsSection from '@/features/tenants/components/TenantChatAgentsSection.vue'
+import TenantChatConnectionsSection from '@/features/tenants/components/TenantChatConnectionsSection.vue'
+import TenantChatSection from '@/features/tenants/components/TenantChatSection.vue'
 import TenantClientsSection from '@/features/tenants/components/TenantClientsSection.vue'
 import TenantLogicalModelsSection from '@/features/tenants/components/TenantLogicalModelsSection.vue'
 import TenantMembersSection from '@/features/tenants/components/TenantMembersSection.vue'
 import TenantModelCatalogSection from '@/features/tenants/components/TenantModelCatalogSection.vue'
 import TenantProviderAllowListSection from '@/features/tenants/components/TenantProviderAllowListSection.vue'
 import TenantReasoningCaptureSection from '@/features/tenants/components/TenantReasoningCaptureSection.vue'
+import TenantPersonalTokensSection from '@/features/tenants/components/TenantPersonalTokensSection.vue'
 import TenantReviewLimitsSection from '@/features/tenants/components/TenantReviewLimitsSection.vue'
 import TenantSpendSection from '@/features/tenants/components/TenantSpendSection.vue'
 import TenantSsoSection from '@/features/tenants/components/TenantSsoSection.vue'
@@ -162,6 +176,7 @@ type TenantSection =
   | 'overview'
   | 'clients'
   | 'review-limits'
+  | 'chat-agents'
   | 'connections'
   | 'logical-models'
   | 'pricing'
@@ -191,6 +206,7 @@ const vm = useTenantSettingsViewModel()
 
 const { isCapabilityAvailable, isAdmin } = useSession()
 const isBudgetingAvailable = computed(() => isCapabilityAvailable('budgeting'))
+const chatOffered = useChatOffered()
 
 // The System tenant owns no connections, catalog or policy of its own, so those sections are not offered for it
 // rather than offered and refused.
@@ -213,11 +229,19 @@ const groups = computed<SidebarGroup[]>(() => [
   },
   {
     title: 'Configuration',
-    available: () => isEditable.value,
+    available: () => isEditable.value || chatOffered.value,
     entries: [
-      { section: 'connections', label: 'Connections', icon: 'fi-rr-plug' },
-      { section: 'logical-models', label: 'Logical models', icon: 'fi-rr-cube' },
-      { section: 'pricing', label: 'Model pricing overrides', icon: 'fi-rr-dollar' },
+      ...(isEditable.value
+        ? [
+          { section: 'connections' as TenantSection, label: 'Connections', icon: 'fi-rr-plug' },
+          { section: 'logical-models' as TenantSection, label: 'Logical models', icon: 'fi-rr-cube' },
+          { section: 'pricing' as TenantSection, label: 'Model pricing overrides', icon: 'fi-rr-dollar' },
+        ]
+        : []),
+      // Offered for every tenant, because the clients of the System tenant chat as well.
+      ...(chatOffered.value
+        ? [{ section: 'chat-agents' as TenantSection, label: 'Chat agents', icon: 'fi-rr-comment-user' }]
+        : []),
     ],
   },
   {

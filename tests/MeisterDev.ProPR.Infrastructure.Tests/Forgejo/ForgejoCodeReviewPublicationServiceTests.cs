@@ -229,6 +229,162 @@ public sealed class ForgejoPublicationContextContractTests
         Assert.Equal(0, diagnostics.CandidateCount);
     }
 
+    // Two pending reviews of the reviewer stay from an earlier attempt, and a user stops the job on another instance
+    // after the first one is deleted. The check before the next write ends the publication, so the second pending
+    // review stays and no review is posted.
+    [Fact]
+    public async Task PublishReviewAsync_StopStoredAfterTheFirstPendingReviewDeletion_WritesNothingFurther()
+    {
+        var (clientId, review, revision, reviewer) = StopTestReview();
+        var deletions = 0;
+        var postedReviews = 0;
+        var httpClientFactory = ForgejoTestHelpers.CreateHttpClientFactory(request =>
+            StopTestResponse(
+                request,
+                [
+                    new { id = 7L, state = "PENDING", user = new { id = 99L, login = "meister-review-bot" } },
+                    new { id = 8L, state = "PENDING", user = new { id = 99L, login = "meister-review-bot" } },
+                ],
+                () => deletions++,
+                () => postedReviews++));
+        var sut = new ForgejoCodeReviewPublicationService(
+            new ForgejoConnectionVerifier(ForgejoTestHelpers.CreateConnectionRepository(clientId, review.Repository.Host), httpClientFactory),
+            httpClientFactory,
+            TestPostedCommentComposer.Distinctive);
+        using var publication = new CancellationTokenSource();
+        var context = new ReviewPublicationContext(review, revision, reviewer, [])
+        {
+            BeforeProviderWrite = StopCheck(() => deletions > 0, publication),
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sut.PublishReviewAsync(
+            clientId, review, revision, new ReviewResult("Looks solid overall.", []), reviewer, publication.Token, context));
+
+        Assert.Equal(1, deletions);
+        Assert.Equal(0, postedReviews);
+    }
+
+    // A pending review of the reviewer stays from an earlier attempt, and the stop is stored before the publication
+    // starts. The check before the deletion of the pending review ends the publication, so neither the deletion nor the
+    // post of the review reaches Forgejo.
+    [Fact]
+    public async Task PublishReviewAsync_StopStoredBeforeThePendingReviewCleanup_DeletesAndPostsNothing()
+    {
+        var (clientId, review, revision, reviewer) = StopTestReview();
+        var deletions = 0;
+        var postedReviews = 0;
+        var httpClientFactory = ForgejoTestHelpers.CreateHttpClientFactory(request =>
+            StopTestResponse(
+                request,
+                [new { id = 7L, state = "PENDING", user = new { id = 99L, login = "meister-review-bot" } }],
+                () => deletions++,
+                () => postedReviews++));
+        var sut = new ForgejoCodeReviewPublicationService(
+            new ForgejoConnectionVerifier(ForgejoTestHelpers.CreateConnectionRepository(clientId, review.Repository.Host), httpClientFactory),
+            httpClientFactory,
+            TestPostedCommentComposer.Distinctive);
+        using var publication = new CancellationTokenSource();
+        var context = new ReviewPublicationContext(review, revision, reviewer, [])
+        {
+            BeforeProviderWrite = StopCheck(() => true, publication),
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sut.PublishReviewAsync(
+            clientId, review, revision, new ReviewResult("Looks solid overall.", []), reviewer, publication.Token, context));
+
+        Assert.Equal(0, deletions);
+        Assert.Equal(0, postedReviews);
+    }
+
+    [Fact]
+    public async Task PublishReviewAsync_StopStoredBeforeThePublication_PostsNoReview()
+    {
+        var (clientId, review, revision, reviewer) = StopTestReview();
+        var postedReviews = 0;
+        var httpClientFactory = ForgejoTestHelpers.CreateHttpClientFactory(request =>
+            StopTestResponse(request, [], () => { }, () => postedReviews++));
+        var sut = new ForgejoCodeReviewPublicationService(
+            new ForgejoConnectionVerifier(ForgejoTestHelpers.CreateConnectionRepository(clientId, review.Repository.Host), httpClientFactory),
+            httpClientFactory,
+            TestPostedCommentComposer.Distinctive);
+        using var publication = new CancellationTokenSource();
+        var context = new ReviewPublicationContext(review, revision, reviewer, [])
+        {
+            BeforeProviderWrite = StopCheck(() => true, publication),
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sut.PublishReviewAsync(
+            clientId, review, revision, new ReviewResult("Looks solid overall.", []), reviewer, publication.Token, context));
+
+        Assert.Equal(0, postedReviews);
+    }
+
+    private static (Guid ClientId, CodeReviewRef Review, ReviewRevision Revision, ReviewerIdentity Reviewer) StopTestReview()
+    {
+        var host = new ProviderHostRef(ScmProvider.Forgejo, "https://codeberg.example.com");
+        var repository = new RepositoryRef(host, "101", "acme", "acme/propr");
+        var review = new CodeReviewRef(repository, CodeReviewPlatformKind.PullRequest, "4201", 42);
+        var revision = new ReviewRevision(
+            "aabbccddeeff00112233445566778899aabbccdd",
+            "00112233445566778899aabbccddeeff00112233",
+            "00112233445566778899aabbccddeeff00112233",
+            "aabbccddeeff00112233445566778899aabbccdd",
+            "00112233445566778899aabbccddeeff00112233...aabbccddeeff00112233445566778899aabbccdd");
+        var reviewer = new ReviewerIdentity(host, "99", "meister-review-bot", "Meister Review Bot", true);
+        return (Guid.NewGuid(), review, revision, reviewer);
+    }
+
+    private static HttpResponseMessage StopTestResponse(
+        HttpRequestMessage request,
+        object[] existingReviews,
+        Action onDeletion,
+        Action onPostedReview)
+    {
+        const string Reviews = "https://codeberg.example.com/api/v1/repos/acme/propr/pulls/42/reviews";
+        var uri = request.RequestUri!.AbsoluteUri;
+        if (uri == "https://codeberg.example.com/api/v1/user")
+        {
+            return ForgejoTestHelpers.CreateJsonResponse(new { login = "meister-dev" });
+        }
+
+        if (uri == Reviews + "?limit=100")
+        {
+            return ForgejoTestHelpers.CreateJsonResponse(existingReviews);
+        }
+
+        if (request.Method == HttpMethod.Delete && uri.StartsWith(Reviews + "/", StringComparison.Ordinal))
+        {
+            onDeletion();
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+
+        if (request.Method == HttpMethod.Post && uri == Reviews)
+        {
+            onPostedReview();
+            return ForgejoTestHelpers.CreateJsonResponse(new { id = 9001L });
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>
+    ///     The check that the orchestration runs before each provider write: it ends the publication once the stop flag
+    ///     is set, and it cancels the publication token first, as the orchestration does.
+    /// </summary>
+    private static Func<CancellationToken, Task> StopCheck(Func<bool> stopStored, CancellationTokenSource publication)
+    {
+        return async _ =>
+        {
+            if (!stopStored())
+            {
+                return;
+            }
+
+            await publication.CancelAsync();
+            publication.Token.ThrowIfCancellationRequested();
+        };
+    }
+
     [Fact]
     public async Task PublishReviewAsync_CapturesCreatedReviewCommentIds()
     {
@@ -260,7 +416,8 @@ public sealed class ForgejoPublicationContextContractTests
                     ForgejoTestHelpers.CreateJsonResponse(
                         new[]
                         {
-                            new { id = 4242, path = "src/file.ts", position = 18, original_position = (int?)null },
+                            // The position counts in the commit that added the line, and the excerpt ends at line 18 of the revision.
+                            new { id = 4242, path = "src/file.ts", position = 4, original_position = 0, diff_hunk = "@@ -16,1 +17,2 @@\n context\n+added" },
                         }),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
             });

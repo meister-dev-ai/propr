@@ -71,6 +71,16 @@ internal sealed class ForgejoConnectionVerifier(
         return await this.VerifyConnectionAsync(connection, host, ct, true, context.ProviderScopePath).ConfigureAwait(false);
     }
 
+    /// <summary>
+    ///     Verifies a credential that ProPR holds in memory, such as a user's personal token, the same way it verifies
+    ///     the credential of a client connection.
+    /// </summary>
+    /// <param name="credential">The credential to verify.</param>
+    /// <param name="host">The host the credential is used for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal Task<ForgejoConnectionContext> VerifyCredentialAsync(ClientScmConnectionCredentialDto credential, ProviderHostRef host, CancellationToken ct) =>
+        this.VerifyConnectionAsync(credential, host, ct);
+
     private async Task<ForgejoConnectionContext> VerifyConnectionAsync(
         ClientScmConnectionCredentialDto connection, ProviderHostRef host, CancellationToken ct, bool readOutcomes = false, string? scopePath = null)
     {
@@ -93,14 +103,21 @@ internal sealed class ForgejoConnectionVerifier(
             ForgejoReadFailures.ThrowIfDeniedOrThrottled(response, true);
         }
 
+        // A rate limit and an error answer raise the typed failure with the message of a failed verification, so the
+        // callers that handle a failed verification see no difference and the PR view tells them from rejected credentials.
+        var throttled = ForgejoReadFailures.IsThrottled(response);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
-            throw new InvalidOperationException("Forgejo connection authentication failed.");
+            const string authenticationFailed = "Forgejo connection authentication failed.";
+            throw throttled
+                ? new ProviderVerificationFailedException(authenticationFailed, response.StatusCode, true)
+                : new InvalidOperationException(authenticationFailed);
         }
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new InvalidOperationException($"Forgejo connection verification failed with status {(int)response.StatusCode}.");
+            throw new ProviderVerificationFailedException(
+                $"Forgejo connection verification failed with status {(int)response.StatusCode}.", response.StatusCode, throttled);
         }
 
         var user = await response.Content.ReadFromJsonAsync<ForgejoUserResponse>(ct);

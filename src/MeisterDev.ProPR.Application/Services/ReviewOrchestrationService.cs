@@ -73,7 +73,8 @@ public sealed partial class ReviewOrchestrationService(
     IExecutionScopeAccessor? executionScopeAccessor = null,
     IExecutionAdmission? executionAdmission = null,
     IFindingTypeVocabularyProvider? findingTypeVocabularyProvider = null,
-    IReviewTimeLimitReader? timeLimits = null) : IReviewJobProcessor, IReviewResultPublisher
+    IReviewTimeLimitReader? timeLimits = null,
+    ISkippedReviewJobStore? skippedJobs = null) : IReviewJobProcessor, IReviewResultPublisher
 {
     private const string LocalWorkspacePreparedEventName = "local_workspace_prepared";
     private const string LocalWorkspaceFailedEventName = "local_workspace_failed";
@@ -186,6 +187,24 @@ public sealed partial class ReviewOrchestrationService(
                 return;
             }
 
+            // A user stop persists Stopped and then cancels the token of the review; a host shutdown and the loss of
+            // the lease cancel the same token. None of them is a failure of the review. The worker tells them apart
+            // and finalizes the job, so the cancellation goes on to it.
+            if (ex is OperationCanceledException && ct.IsCancellationRequested)
+            {
+                LogReviewCancelled(logger, job.Id);
+                throw;
+            }
+
+            // A stopped job whose review ended with a cancellation before its token fired keeps its status. The stored
+            // status decides: the tracked job of this scope shows the status of its last load, and another scope stores
+            // the stop.
+            if (ex is OperationCanceledException && await jobs.GetStatusAsync(job.Id, CancellationToken.None) == JobStatus.Stopped)
+            {
+                LogReviewCancelled(logger, job.Id);
+                return;
+            }
+
             LogReviewFailed(logger, job.Id, ex);
             await jobs.SetFailedAsync(job.Id, ex.Message, ct);
             return;
@@ -198,9 +217,18 @@ public sealed partial class ReviewOrchestrationService(
             await this.EmitBudgetEventAsync(job, incrementSoftCapBreach, ct);
         }
 
-        if (pipelineResult is not null)
+        // The watermark moves only for a job that the store completed. A stop stored before the publication mark, a stop
+        // that ended the publication and a stop that made the store refuse the completion keep the job from completing,
+        // and the watermark then stays where it was, as for a stop that the lease heartbeat reports. The publication
+        // returns the answer of the store, so no status read is needed here, and a failed read cannot move the watermark
+        // of a job that did not complete.
+        if (pipelineResult is { Completed: true })
         {
             await this.SaveScanAsync(job, ct);
+        }
+        else if (pipelineResult is not null)
+        {
+            LogWatermarkKeptForUncompletedJob(logger, job.Id);
         }
     }
 
@@ -400,7 +428,7 @@ public sealed partial class ReviewOrchestrationService(
 
             pr = await this.AttachLinkedItemsAsync(job, pr, systemContext, ct);
 
-            if (this.IsJobStopped(job))
+            if (await this.IsJobStoppedAsync(job))
             {
                 LogJobCancelledBeforeFileReview(logger, job.Id);
                 return null;
@@ -413,7 +441,7 @@ public sealed partial class ReviewOrchestrationService(
             var result = await this.DispatchFileReviewAsync(job, pr, systemContext, overrideChatClient, ct);
             result = ReviewSuggestedFixValidator.Bind(result, pr, job.ReviewRevisionReference?.HeadSha);
 
-            if (this.IsJobStopped(job))
+            if (await this.IsJobStoppedAsync(job))
             {
                 LogJobCancelledAfterFileReview(logger, job.Id);
                 return null;
@@ -435,18 +463,23 @@ public sealed partial class ReviewOrchestrationService(
             // Final status re-check immediately before the only step that posts to the provider. In a
             // multi-instance deployment a manual stop may land on another instance and never reach this
             // instance's cancellation token, so the persisted status is the last line of defence against
-            // publishing the review of a job an administrator has stopped (or that was cancelled/superseded).
-            if (this.IsJobStopped(job))
+            // publishing the review of a job a user has stopped (or that was cancelled/superseded).
+            if (await this.IsJobStoppedAsync(job))
             {
                 LogJobCancelledAfterFileReview(logger, job.Id);
                 return null;
             }
 
-            await this.PublishReviewResultAsync(job, pr, result, publicationCompareToIterationId, ct);
+            var completed = await this.PublishReviewResultAsync(job, pr, result, publicationCompareToIterationId, ct);
 
-            await this.RetainIncrementDiffsAsync(job, pr, ct);
+            // The review archive and the activity of the pull request record completed reviews only, so a publication
+            // that a stop ended or whose completion the store refused retains no increment.
+            if (completed)
+            {
+                await this.RetainIncrementDiffsAsync(job, pr, ct);
+            }
 
-            return new ReviewPipelineResult(pr);
+            return new ReviewPipelineResult(pr, completed);
         }
         finally
         {
@@ -483,14 +516,21 @@ public sealed partial class ReviewOrchestrationService(
         CancellationToken ct)
     {
         logSkip();
-        await this.SaveScanAndDeleteJobAsync(job, ct);
+        await this.DeleteSkippedJobAndSaveScanAsync(job, ct);
         return null;
     }
 
-    private bool IsJobStopped(ReviewJob job)
+    // The status is read from the store. The tracked job keeps the status that this scope loaded, so it does not show a
+    // stop or a cancellation that another request or another instance stored.
+    private async Task<bool> IsJobStoppedAsync(ReviewJob job)
     {
-        return jobs.GetById(job.Id)?.Status is JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped or JobStatus.BudgetExceeded
-            or JobStatus.BudgetHeld or JobStatus.AdmissionRefused or JobStatus.AdmissionHeld;
+        return IsStopStatus(await jobs.GetStatusAsync(job.Id, CancellationToken.None));
+    }
+
+    private static bool IsStopStatus(JobStatus? status)
+    {
+        return status is JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped
+            or JobStatus.BudgetExceeded or JobStatus.BudgetHeld or JobStatus.AdmissionRefused or JobStatus.AdmissionHeld;
     }
 
     // Passive archive observer: when the producing connection opted in to diff retention, persist the
@@ -812,10 +852,31 @@ public sealed partial class ReviewOrchestrationService(
         };
     }
 
-    private async Task SaveScanAndDeleteJobAsync(ReviewJob job, CancellationToken ct)
+    // The delete compares the stored status, and the watermark moves only when the delete took place. A job that a user
+    // stopped on another instance before this one saw the stop keeps its row and leaves the watermark where it was, as a
+    // stop that the lease heartbeat reports does. With a database, the store deletes the job and saves the watermark in
+    // one transaction, so a crawl never finds the job gone and the watermark not yet moved. Without one, the delete runs
+    // first and the save logs its own failure.
+    private async Task DeleteSkippedJobAndSaveScanAsync(ReviewJob job, CancellationToken ct)
     {
+        if (skippedJobs is not null)
+        {
+            var revisionKey = ReviewRevisionKeys.GetStoredKey(job.ReviewRevisionReference, job.IterationId);
+            if (!await skippedJobs.DeleteAndSaveReviewWatermarkAsync(job, revisionKey, ct))
+            {
+                LogSkippedJobKept(logger, job.Id);
+            }
+
+            return;
+        }
+
+        if (!await jobs.DeleteAsync(job.Id, ct))
+        {
+            LogSkippedJobKept(logger, job.Id);
+            return;
+        }
+
         await this.SaveScanAsync(job, ct);
-        await jobs.DeleteAsync(job.Id, ct);
     }
 
     /// <summary>
@@ -846,7 +907,9 @@ public sealed partial class ReviewOrchestrationService(
         await this.PublishReviewResultAsync(job, pr, result, null, ct);
     }
 
-    private async Task PublishReviewResultAsync(
+    // Returns whether the store completed the job. A refused publication mark, a publication that a stop ended and a
+    // completion that the store refused return false.
+    private async Task<bool> PublishReviewResultAsync(
         ReviewJob job,
         PullRequest pr,
         ReviewResult result,
@@ -881,8 +944,47 @@ public sealed partial class ReviewOrchestrationService(
             }
 
             LogPublicationAbandoned(logger, job.Id);
-            return;
+            return false;
         }
+
+        // A stop stored after the mark reaches this instance through the lease heartbeat only at its next renewal, and
+        // the comments would keep going out until then. The provider adapter therefore runs this check before each
+        // write: it reads the stored status and ends the publication at the first stop it finds. The check cancels the
+        // token the publication runs under before it throws, so an adapter that keeps posting after a failed comment
+        // lets the stop through. One status read by primary key per write costs little next to the provider request
+        // that follows it. A failed read does not hold back the write, because the lease heartbeat still reports a
+        // stop at its next renewal.
+        using var publication = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        JobStatus? stoppedWith = null;
+        Func<CancellationToken, Task> endPublicationIfStopped = async _ =>
+        {
+            JobStatus? status;
+            try
+            {
+                status = await jobs.GetStatusAsync(job.Id, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                LogPublicationStopCheckFailed(logger, job.Id, ex);
+                return;
+            }
+
+            if (!IsStopStatus(status))
+            {
+                return;
+            }
+
+            stoppedWith = status;
+            await publication.CancelAsync();
+            publication.Token.ThrowIfCancellationRequested();
+        };
+
+        // These variables are declared outside the try block, so a publication that ends with a stop, a cancellation or
+        // an error still records the comments that the provider posted before the end.
+        ReviewResult? publishResult = null;
+        ReviewCommentPostingDiagnosticsDto? diagnostics = null;
+        var autoResolvedThreadIds = new HashSet<string>(StringComparer.Ordinal);
+        var postedCommentsRecorded = false;
 
         try
         {
@@ -902,16 +1004,15 @@ public sealed partial class ReviewOrchestrationService(
                 preparedResult,
                 publicationSettings,
                 this.TryBuildReviewRecordLink(job.Id));
-            var publishResult = publicationPolicy.PublishResult;
+            publishResult = publicationPolicy.PublishResult;
 
             // The persisted result differs from the prepared one only in a synthesized concern that the policy left out
             // because it restates posted findings: the record keeps it as a withheld finding with that reason.
             var publicationResult = publicationPolicy.RecordResult;
 
-            IReadOnlySet<string> autoResolvedThreadIds = new HashSet<string>(StringComparer.Ordinal);
             var scmCommentPostingEnabled = await clientRegistry.GetScmCommentPostingEnabledAsync(job.ClientId, ct);
             var publicationIdentity = ResolvePublicationIdentity(job, pr);
-            var diagnostics = ReviewCommentPostingDiagnosticsDto.Empty(
+            diagnostics = ReviewCommentPostingDiagnosticsDto.Empty(
                 publicationResult.Comments.Count + publicationResult.CarriedForwardCandidatesSkipped,
                 publicationResult.CarriedForwardCandidatesSkipped);
 
@@ -926,6 +1027,7 @@ public sealed partial class ReviewOrchestrationService(
                         compareToIterationId) with
                     {
                         FindingBadgeStyle = await clientRegistry.GetFindingBadgeStyleAsync(job.ClientId, ct).ConfigureAwait(false),
+                        BeforeProviderWrite = endPublicationIfStopped,
                     };
                 if (publishResult.Comments.Any(comment => comment.SuggestedFix is not null))
                 {
@@ -949,13 +1051,23 @@ public sealed partial class ReviewOrchestrationService(
                         publicationRevision,
                         publishResult,
                         publicationIdentity,
-                        ct,
+                        publication.Token,
                         publicationContext);
 
-                autoResolvedThreadIds = await this.AutoResolvePostedThreadsAsync(job, publishResult, diagnostics, ct);
+                await this.AutoResolvePostedThreadsAsync(
+                    job,
+                    publishResult,
+                    diagnostics,
+                    autoResolvedThreadIds,
+                    endPublicationIfStopped,
+                    publication.Token);
             }
 
-            await jobs.SetResultAsync(job.Id, publicationResult, ct);
+            // The store refuses the completion when the job was stopped after the last check of its stored status, for
+            // example while the provider posted the last comment. The comments that the publication posted exist on the
+            // pull request in both cases, so their origins and the index of posted findings are recorded. The
+            // code-insight findings describe a completed review, so the service collects them only for a completed job.
+            var completed = await jobs.SetResultAsync(job.Id, publicationResult, ct);
 
             await this.RecordPostedCommentOriginsAsync(job, diagnostics, ct);
 
@@ -963,8 +1075,12 @@ public sealed partial class ReviewOrchestrationService(
             // and reading back the ordinals the poster stamped, are only correct against that same list: the
             // publication policy above can drop findings, and every one it drops shifts the alignment.
             await this.IndexPostedFindingsAsync(job, publishResult, diagnostics, autoResolvedThreadIds, ct);
+            postedCommentsRecorded = true;
 
-            await this.CollectCodeInsightFindingsAsync(job, pr, publicationResult, diagnostics, publishResult, scmCommentPostingEnabled, ct);
+            if (completed)
+            {
+                await this.CollectCodeInsightFindingsAsync(job, pr, publicationResult, diagnostics, publishResult, scmCommentPostingEnabled, ct);
+            }
 
             if (protocolId.HasValue)
             {
@@ -982,13 +1098,50 @@ public sealed partial class ReviewOrchestrationService(
                     await this.RecordWithheldFindingsAsync(protocolId.Value, publicationPolicy, ct);
                 }
 
-                await protocolRecorder.SetCompletedAsync(protocolId.Value, "Completed", 0, 0, 0, 0, null, ct);
+                // A refused completion closes the posting protocol with the outcome that a stop writes to the open
+                // protocols of its job.
+                await protocolRecorder.SetCompletedAsync(protocolId.Value, completed ? "Completed" : "Abandoned", 0, 0, 0, 0, null, ct);
             }
 
-            LogReviewCompleted(logger, job.Id);
+            if (completed)
+            {
+                LogReviewCompleted(logger, job.Id);
+            }
+            else
+            {
+                LogStoppedBeforeCompletion(logger, job.Id);
+            }
+
+            return completed;
+        }
+        catch (OperationCanceledException ex) when (stoppedWith is { } status)
+        {
+            // The job keeps its stored status and is not completed, as for a stop that the lease heartbeat reports while
+            // the comments go out. The comments posted before the stop are recorded. The posting protocol is closed with
+            // the outcome that a stop writes to the open protocols of its job. A stop has closed it already, and a
+            // supersede at intake leaves it open.
+            if (!postedCommentsRecorded)
+            {
+                await this.RecordCommentsOfEndedPublicationAsync(job, protocolId, publishResult, diagnostics, autoResolvedThreadIds, ex);
+            }
+
+            if (protocolId.HasValue)
+            {
+                await protocolRecorder.SetCompletedAsync(protocolId.Value, "Abandoned", 0, 0, 0, 0, null, ct);
+            }
+
+            LogPublicationStopped(logger, job.Id, status);
+            return false;
         }
         catch (Exception ex)
         {
+            // A cancellation from the lease heartbeat or a shutdown, and an error after the provider posted comments, end
+            // the publication here. The comments that exist on the pull request are recorded before the failure is.
+            if (!postedCommentsRecorded)
+            {
+                await this.RecordCommentsOfEndedPublicationAsync(job, protocolId, publishResult, diagnostics, autoResolvedThreadIds, ex);
+            }
+
             if (protocolId.HasValue)
             {
                 // A total publication failure still carries the per-thread provider errors — record them so the
@@ -1028,6 +1181,35 @@ public sealed partial class ReviewOrchestrationService(
                 // token of its own: a cancelled review still has to give this protection back.
                 await leaseStore.ClearPublishingAsync(job.Id, CancellationToken.None);
             }
+        }
+    }
+
+    // Records the origins and the index of the comments that a publication posted before it ended without reaching its
+    // own recording, so a later review of the pull request does not post the same findings again. A provider adapter
+    // that a cancellation interrupts carries the comments it posted in its exception, and the posting protocol receives
+    // those diagnostics as well. After the adapter returned, the diagnostics it returned hold the posted comments. The
+    // writes run without the caller's token, because that token can be the cancelled one. Both index writes catch their
+    // own failures and are idempotent, so a write that ran before the end and runs again here adds nothing.
+    private async Task RecordCommentsOfEndedPublicationAsync(
+        ReviewJob job,
+        Guid? protocolId,
+        ReviewResult? publishResult,
+        ReviewCommentPostingDiagnosticsDto? diagnostics,
+        IReadOnlySet<string> autoResolvedThreadIds,
+        Exception end)
+    {
+        var interrupted = end as ReviewPublicationInterruptedException;
+        var posted = interrupted?.Diagnostics ?? diagnostics;
+        if (publishResult is null || posted is null)
+        {
+            return;
+        }
+
+        await this.RecordPostedCommentOriginsAsync(job, posted, CancellationToken.None);
+        await this.IndexPostedFindingsAsync(job, publishResult, posted, autoResolvedThreadIds, CancellationToken.None);
+        if (interrupted is not null && protocolId.HasValue)
+        {
+            await this.RecordPostingDiagnosticsAsync(protocolId.Value, interrupted.Diagnostics, CancellationToken.None);
         }
     }
 
@@ -1349,6 +1531,8 @@ public sealed partial class ReviewOrchestrationService(
             RuntimeConnectionId = job.AiConnectionId,
             RuntimeCapabilities = runtimeCapabilities,
             EnableMultiPassUnion = enableMultiPassUnion,
+            GroupFileReviews = job.GroupFileReviews,
+            GroupFileReviewMaxInputTokens = job.GroupFileReviewMaxInputTokens,
             IncludeLinkedItemsInContext = includeLinkedItemsInContext,
             ReviewPasses = reviewPasses,
             BaselineReasoningLevel = baselineReasoningLevel,
@@ -1834,31 +2018,33 @@ public sealed partial class ReviewOrchestrationService(
     // whose id/anchor the adapter did not surface, or a single failed resolve never fails the review job.
     /// <summary>
     ///     Auto-resolves the threads this pass posted whose findings are all at or below the client's
-    ///     auto-resolve severities, and returns the provider thread ids it actually closed.
+    ///     auto-resolve severities, and adds the provider thread ids it actually closed to
+    ///     <paramref name="autoResolvedThreadIds" />.
     /// </summary>
     /// <remarks>
-    ///     The returned set is what lets the posted-finding index record that ProPR closed a thread itself.
+    ///     The set is what lets the posted-finding index record that ProPR closed a thread itself.
     ///     At the provider that is indistinguishable from a reviewer's fix, and the two must lead to opposite
     ///     suppression decisions. Only threads whose status update succeeded are reported, so a thread left
-    ///     active by a failed update is not later treated as one ProPR closed.
+    ///     active by a failed update is not later treated as one ProPR closed. The caller owns the set, so the
+    ///     threads resolved before a stop are known when the stop ends the publication.
     /// </remarks>
-    private async Task<IReadOnlySet<string>> AutoResolvePostedThreadsAsync(
+    private async Task AutoResolvePostedThreadsAsync(
         ReviewJob job,
         ReviewResult publishResult,
         ReviewCommentPostingDiagnosticsDto diagnostics,
+        ISet<string> autoResolvedThreadIds,
+        Func<CancellationToken, Task> beforeProviderWrite,
         CancellationToken ct)
     {
-        var autoResolvedThreadIds = new HashSet<string>(StringComparer.Ordinal);
-
         if (diagnostics.PostedComments.Count == 0)
         {
-            return autoResolvedThreadIds;
+            return;
         }
 
         var autoResolveSeverities = await clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, ct);
         if (autoResolveSeverities is not { Count: > 0 })
         {
-            return autoResolvedThreadIds;
+            return;
         }
 
         var autoResolveSet = autoResolveSeverities.ToHashSet();
@@ -1887,7 +2073,7 @@ public sealed partial class ReviewOrchestrationService(
             // The client configured auto-resolve but this provider has no thread-resolution adapter (only Azure
             // DevOps registers one today). Log so the no-op is visible, then degrade without failing the job.
             LogAutoResolveUnsupported(logger, job.Provider, job.Id, ex);
-            return autoResolvedThreadIds;
+            return;
         }
 
         var resolvedThreadIds = new HashSet<string>(StringComparer.Ordinal);
@@ -1920,22 +2106,36 @@ public sealed partial class ReviewOrchestrationService(
                 posted.Line,
                 isReviewerOwned: true);
 
+            // The checks run outside the per-thread failure handling below, so a stop ends the publication. One check
+            // runs before the resolution and one before its note. A stop stored while the resolution runs therefore
+            // leaves the resolved thread without its note, because a stopped job writes nothing more to the provider.
+            await beforeProviderWrite(ct);
+
             try
             {
                 // Resolve before posting the note so a failed resolution does not produce a misleading reply.
                 await statusWriter.ResolveThreadAsync(job.ClientId, thread, ct);
                 autoResolvedThreadIds.Add(posted.ProviderThreadId);
-                var noteCommentId = await replyPublisher.ReplyAsync(job.ClientId, thread, AutoResolvedNote, ct);
-                await this.RecordPostedReplyOriginAsync(job, thread.ExternalThreadId, noteCommentId, ct);
             }
             catch (Exception ex)
             {
                 // Never fail the job because a single thread could not be auto-resolved.
                 LogAutoResolveThreadFailed(logger, posted.ProviderThreadId, job.Id, ex);
+                continue;
+            }
+
+            await beforeProviderWrite(ct);
+
+            try
+            {
+                var noteCommentId = await replyPublisher.ReplyAsync(job.ClientId, thread, AutoResolvedNote, ct);
+                await this.RecordPostedReplyOriginAsync(job, thread.ExternalThreadId, noteCommentId, ct);
+            }
+            catch (Exception ex)
+            {
+                LogAutoResolveThreadFailed(logger, posted.ProviderThreadId, job.Id, ex);
             }
         }
-
-        return autoResolvedThreadIds;
     }
 
     // Canonical case-insensitive key for a comment's (file, line) anchor, so a posted thread ref matches the
@@ -2167,7 +2367,7 @@ public sealed partial class ReviewOrchestrationService(
     private sealed record ResolvedReviewerContext(ReviewerIdentity? ConfiguredTriggerReviewer);
 
     /// <summary>What a completed pipeline hands back: the pull request it reviewed.</summary>
-    private sealed record ReviewPipelineResult(PullRequest PullRequest);
+    private sealed record ReviewPipelineResult(PullRequest PullRequest, bool Completed);
 
     /// <summary>
     ///     The pull request a pipeline run hands to the file reviews. The run sets it before the file reviews start,

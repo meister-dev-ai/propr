@@ -71,6 +71,9 @@ public partial record ReviewJobProtocolDto
     /// <summary>Terminal file outcome associated with this pass, when the protocol belongs to a file result.</summary>
     public ProtocolFileOutcomeDto? FileOutcome { get; init; }
 
+    /// <summary>File membership and initial input budget for a grouped review pass.</summary>
+    public ProtocolReviewGroupDto? ReviewGroup { get; init; }
+
     /// <summary>Follow-up usage and dependency visibility associated with this file-linked pass, when available.</summary>
     public ProtocolFollowUpDto? FollowUp { get; init; }
 
@@ -144,6 +147,7 @@ public partial record ReviewJobProtocolDto
         RepositoryId = value.RepositoryId,
         PullRequestId = value.PullRequestId,
         FileOutcome = value.FileOutcome,
+        ReviewGroup = value.ReviewGroup,
         FollowUp = value.FollowUp,
         RepeatedJudgment = value.RepeatedJudgment,
         ProRvPrefilter = value.ProRvPrefilter,

@@ -14,6 +14,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Application.Services;
 using MeisterDev.ProPR.Application.ValueObjects;
+using MeisterDev.ProPR.CodeInsights.Contracts;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -71,8 +72,14 @@ public partial class ReviewOrchestrationServiceTests
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
                 Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new PullRequestRef("feature/test", "main", PrStatus.Active)));
+
+        // The store deletes a skipped job and completes a published one unless its stored status records a stop, and
+        // these jobs record none.
+        var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.DeleteAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         return (
-            Substitute.For<IReviewJobExecutionStore>(),
+            jobs,
             prFetcher,
             Substitute.For<IFileByFileReviewOrchestrator>(),
             CreateCommentPoster(),
@@ -259,7 +266,9 @@ public partial class ReviewOrchestrationServiceTests
         IClientScmConnectionRepository? scmConnectionRepository = null,
         IPostedCommentOriginStore? postedCommentOriginStore = null,
         IReviewRepositoryWorkspaceManager? workspaceManager = null,
-        IReviewAdmissionNotice? admissionNotice = null)
+        IReviewAdmissionNotice? admissionNotice = null,
+        ICodeInsightFindingIngestionService? codeInsightFindingIngestionService = null,
+        ISkippedReviewJobStore? skippedJobs = null)
     {
         var fetcher = instructionFetcher ?? CreateDefaultInstructionFetcher();
         var evaluator = instructionEvaluator ?? CreateDefaultInstructionEvaluator();
@@ -291,7 +300,9 @@ public partial class ReviewOrchestrationServiceTests
             workspaceManager: workspaceManager ?? CreateDefaultWorkspaceManager(),
             scmConnectionRepository: scmConnectionRepository,
             postedCommentOriginStore: postedCommentOriginStore,
-            admissionNotice: admissionNotice);
+            admissionNotice: admissionNotice,
+            codeInsightFindingIngestionService: codeInsightFindingIngestionService,
+            skippedJobs: skippedJobs);
     }
 
     private static IReviewRepositoryWorkspaceManager CreateDefaultWorkspaceManager()
@@ -2931,6 +2942,7 @@ public partial class ReviewOrchestrationServiceTests
             job.IterationId);
         cancelledJob.Status = JobStatus.Cancelled;
         jobs.GetById(job.Id).Returns(cancelledJob);
+        jobs.GetStatusAsync(job.Id, Arg.Any<CancellationToken>()).Returns(JobStatus.Cancelled);
 
         var sut = CreateService(
             jobs,
@@ -2989,8 +3001,6 @@ public partial class ReviewOrchestrationServiceTests
                 Arg.Any<IChatClient?>())
             .Returns(Task.FromResult(reviewResult));
 
-        // Pre-review checkpoint: GetById returns non-Cancelled (let pre-check pass)
-        // Post-review checkpoint: GetById returns Cancelled
         var normalJob = new ReviewJob(
             job.Id,
             job.ClientId,
@@ -2999,17 +3009,10 @@ public partial class ReviewOrchestrationServiceTests
             job.RepositoryId,
             job.PullRequestId,
             job.IterationId);
-        var cancelledJob = new ReviewJob(
-            job.Id,
-            job.ClientId,
-            job.OrganizationUrl,
-            job.ProjectId,
-            job.RepositoryId,
-            job.PullRequestId,
-            job.IterationId);
-        cancelledJob.Status = JobStatus.Cancelled;
-        // First call (pre-review check) returns the normal job; second call (post-review check) returns Cancelled
-        jobs.GetById(job.Id).Returns(normalJob, cancelledJob);
+        // The pre-review checkpoint reads a running job from the store and the post-review checkpoint reads Cancelled.
+        // The tracked job keeps the status of its load, so the stored status decides.
+        jobs.GetById(job.Id).Returns(normalJob);
+        jobs.GetStatusAsync(job.Id, Arg.Any<CancellationToken>()).Returns(JobStatus.Processing, JobStatus.Cancelled);
 
         var sut = CreateService(
             jobs,
@@ -3065,6 +3068,7 @@ public partial class ReviewOrchestrationServiceTests
             job.IterationId);
         stoppedJob.Status = JobStatus.Stopped;
         jobs.GetById(job.Id).Returns(stoppedJob);
+        jobs.GetStatusAsync(job.Id, Arg.Any<CancellationToken>()).Returns(JobStatus.Stopped);
 
         var sut = CreateService(
             jobs,
@@ -3131,17 +3135,10 @@ public partial class ReviewOrchestrationServiceTests
             job.RepositoryId,
             job.PullRequestId,
             job.IterationId);
-        var stoppedJob = new ReviewJob(
-            job.Id,
-            job.ClientId,
-            job.OrganizationUrl,
-            job.ProjectId,
-            job.RepositoryId,
-            job.PullRequestId,
-            job.IterationId);
-        stoppedJob.Status = JobStatus.Stopped;
-        // Two file-review checkpoints see a running job; the pre-publish checkpoint sees Stopped.
-        jobs.GetById(job.Id).Returns(normalJob, normalJob, stoppedJob);
+        // Two file-review checkpoints read a running job from the store; the pre-publish checkpoint reads Stopped. The
+        // tracked job keeps the status of its load, so the stored status decides.
+        jobs.GetById(job.Id).Returns(normalJob);
+        jobs.GetStatusAsync(job.Id, Arg.Any<CancellationToken>()).Returns(JobStatus.Processing, JobStatus.Processing, JobStatus.Stopped);
 
         var sut = CreateService(
             jobs,

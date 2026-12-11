@@ -2,10 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Diagnostics;
-using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Serialization;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
@@ -82,30 +79,23 @@ internal sealed partial class ForgejoReviewThreadReplyPublisher(
         // mention configuration stores the repository the way guided selection recorded it, which is the
         // numeric id, and a pair built out of the owner and that id is shaped like a path while addressing
         // nothing.
-        var repositoryPath = await this.ResolveRepositoryPathAsync(
-            context,
+        var repositoryPath = await ForgejoCommentTransport.ResolveRepositoryPathAsync(
+            httpClientFactory,
             host,
+            context.Connection.Secret,
             thread.Review.Repository.ExternalRepositoryId,
             ct);
 
-        using var request = ForgejoConnectionVerifier.CreateAuthenticatedRequest(
-            ForgejoConnectionVerifier.BuildApiUri(
-                host,
-                $"/repos/{repositoryPath}/pulls/{thread.Review.Number.ToString(CultureInfo.InvariantCulture)}/reviews"),
-            context.Connection.Secret,
-            HttpMethod.Post);
-
         // A review carrying a body and no comments, submitted rather than left pending, which renders as one
-        // entry in the pull request's timeline. COMMENT rather than APPROVE or REJECT, because answering a
-        // question is not a verdict on the change.
-        request.Content = JsonContent.Create(
-            new
-            {
-                body = FormatReplyText(ReviewCommentQuoting.BuildQuotedReply(quotedComment, replyText), composer),
-                @event = "COMMENT",
-            });
-
-        using var response = await httpClientFactory.CreateClient("ForgejoProvider").SendAsync(request, ct);
+        // entry in the pull request's timeline.
+        using var response = await ForgejoCommentTransport.PostReviewBodyAsync(
+            httpClientFactory,
+            host,
+            context.Connection.Secret,
+            repositoryPath,
+            thread.Review.Number,
+            FormatReplyText(ReviewCommentQuoting.BuildQuotedReply(quotedComment, replyText), composer),
+            ct);
 
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
@@ -137,46 +127,8 @@ internal sealed partial class ForgejoReviewThreadReplyPublisher(
         return composer.Append(HtmlSanitizer.RenderForDisplay(replyText, ReviewBodyRenderingMode.ThreadReply).RenderedText);
     }
 
-    /// <summary>
-    ///     Turns the stored repository identifier into the <c>owner/name</c> pair the API is addressed by,
-    ///     looking it up when what was stored is the provider's own id.
-    /// </summary>
-    private async Task<string> ResolveRepositoryPathAsync(
-        ForgejoConnectionVerifier.ForgejoConnectionContext context,
-        ProviderHostRef host,
-        string repositoryId,
-        CancellationToken ct)
-    {
-        if (ProviderRepositoryPath.LooksLikeOwnerAndName(repositoryId))
-        {
-            return repositoryId.Trim();
-        }
-
-        using var request = ForgejoConnectionVerifier.CreateAuthenticatedRequest(
-            ForgejoConnectionVerifier.BuildApiUri(host, $"/repositories/{Uri.EscapeDataString(repositoryId)}"),
-            context.Connection.Secret);
-        using var response = await httpClientFactory.CreateClient("ForgejoProvider").SendAsync(request, ct);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new InvalidOperationException($"Forgejo repository lookup for {repositoryId} failed with status {(int)response.StatusCode}.");
-        }
-
-        var payload = await response.Content.ReadFromJsonAsync<ForgejoRepositoryResponse>(ct);
-        if (string.IsNullOrWhiteSpace(payload?.FullName))
-        {
-            throw new InvalidOperationException($"Forgejo repository lookup for {repositoryId} returned no repository name.");
-        }
-
-        return payload.FullName.Trim();
-    }
-
     [LoggerMessage(
         Level = LogLevel.Information,
         Message = "ForgejoReviewThreadReplyPublisher: replied on PR#{PullRequestNumber}")]
     private static partial void LogReplied(ILogger logger, int pullRequestNumber);
-
-    private sealed record ForgejoRepositoryResponse(
-        [property: JsonPropertyName("full_name")]
-        string? FullName);
 }

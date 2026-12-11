@@ -38,4 +38,7 @@ public sealed record SubmitReviewJobRequestDto(
     ///     persistence. Snapshotted onto the created job so the file-by-file pipeline runs the intended profile.
     /// </summary>
     public string? ResolvedReviewPipelineProfileId { get; init; }
+
+    /// <summary>The client grouping settings resolved before the job is queued.</summary>
+    public FileReviewGroupingSettings? ResolvedFileReviewGrouping { get; init; }
 }

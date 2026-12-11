@@ -133,178 +133,27 @@ internal sealed partial class FileReviewer(
 
         var fileResult = await this.InitializeFileResultAsync(job, file, existingResult, ct);
 
-        // Classify file complexity early so we can record tier in the protocol.
         var triageVerdict = await this.ClassifyTierAsync(job, file, baseContext, ct);
-        var tier = triageVerdict.Tier;
-
-        var tierCategory = tier switch
-        {
-            FileComplexityTier.Low => AiConnectionModelCategory.LowEffort,
-            FileComplexityTier.Medium => AiConnectionModelCategory.MediumEffort,
-            FileComplexityTier.High => AiConnectionModelCategory.HighEffort,
-            _ => AiConnectionModelCategory.MediumEffort,
-        };
-
-        var tierPurpose = GetTierPurpose(tier);
-
-        var (tierClient, tierModelId, tierCapabilities, tierMaxContextTokens, tierTokenizerName, tierLogicalModelName, tierConnectionId, tierConfiguredModelId
-                ) =
-            await this.ResolveTierClientAsync(job, tierPurpose, ct);
-
-        var protocolId = await this.BeginNewProtocolAsync(job, file, fileResult, tierCategory, tierModelId, tierLogicalModelName, ct);
-
+        var tierRuntime = await this.ResolveTierRuntimeAsync(job, triageVerdict.Tier, ct);
+        var protocolId = await this.BeginBaselineProtocolAsync(job, file.Path, fileResult.Id, triageVerdict.Tier, tierRuntime, ct);
         ReviewSystemContext? fileContext = null;
         var generationStartedAt = DateTimeOffset.UtcNow;
         var generationReturned = false;
 
         try
         {
-            var relevantThreads = FilterThreadsForFile(pr.ExistingThreads, file.Path);
-            var filePr = new PullRequest(
-                pr.OrganizationUrl,
-                pr.ProjectId,
-                pr.RepositoryId,
-                pr.RepositoryName,
-                pr.PullRequestId,
-                pr.IterationId,
-                pr.Title,
-                pr.Description,
-                pr.SourceBranch,
-                pr.TargetBranch,
-                [file],
-                pr.Status,
-                relevantThreads);
-
-            fileContext = this.CreateFileContext(
-                job,
-                pr,
-                file,
-                fileIndex,
-                totalFiles,
-                baseContext,
-                protocolId,
-                tier,
-                tierModelId,
-                tierClient,
-                tierCapabilities,
-                tierMaxContextTokens,
-                tierTokenizerName,
-                effectiveClient,
-                []);
-
-            fileContext.ModelEvidenceCheckpoint = fileResult;
-            fileContext.RuntimeConnectionId = tierClient is null ? baseContext.RuntimeConnectionId : tierConnectionId;
-            fileContext.ConfiguredModelId = tierClient is null ? baseContext.ConfiguredModelId : tierConfiguredModelId;
-            fileContext.LogicalModelName = tierClient is null ? baseContext.LogicalModelName : tierLogicalModelName;
-            if (this._sourcePolicies is not null)
-            {
-                fileContext.ProviderScope = ProviderSourceIdentity.FromReviewJob(job, this._sourcePolicies.GetSourceIdentityPolicy(job.Provider)).Value;
-            }
-
-            var pipelineProfile = ResolvePipelineProfile(job, pipelineProfileProvider);
-            fileContext.Aggressiveness = pipelineProfile.Aggressiveness;
-            // The baseline (tier) pass takes the reasoning level of its tier purpose's assignment, then of the logical
-            // model that purpose resolved to, then the client-level baseline level, then the default level of the
-            // configured model. A file that falls back to the default client takes the same order on the default review
-            // model. Set before the dispatch pipeline so it survives on the same context the review core reads.
-            var levelSource = tierClient is not null && tierCapabilities is not null ? tierCapabilities : baseContext.RuntimeCapabilities;
-            fileContext.ActiveReasoningLevel = ReasoningLevelSelection.FirstSet(
-                levelSource.ConfiguredReasoningLevel,
-                baseContext.BaselineReasoningLevel,
-                levelSource.DefaultReasoningLevel);
-            await this.RecordPipelineProfileAsync(protocolId, file.Path, pipelineProfile, ct);
-            fileContext = await this.RunDispatchPipelineAsync(
-                job,
-                file,
-                fileResult,
-                fileContext,
-                protocolId,
-                pipelineProfile,
-                ct);
-
-            await RecordFocusedGuidanceUsageAsync(protocolRecorder, protocolId, file.Path, fileContext, "per_file_review", ct);
-            await this.RecordTriageDecisionEventAsync(fileContext, protocolId, file.Path, triageVerdict, ct);
-
-            await this.PrepareModelInventoryAsync(
-                job, file, fileContext, tier,
-                SecurityFloor.IsFlagged(file.Path, fileContext.PerFileHint?.RiskMarkers ?? FileRiskMarkers.None, triageVerdict.SecurityEscalate), ct);
+            var profile = ResolvePipelineProfile(job, pipelineProfileProvider);
+            fileContext = this.CreateBaselineContext(
+                job, pr, file, fileIndex, totalFiles, baseContext, protocolId, triageVerdict.Tier, tierRuntime, effectiveClient, profile);
+            var baseline = await this.PrepareBaselineFileAsync(job, pr, file, fileIndex, totalFiles, fileResult, fileContext, triageVerdict, profile, ct);
+            fileContext = baseline.Context;
 
             generationStartedAt = DateTimeOffset.UtcNow;
             await this.CheckpointGenerationAsync(job, file, fileContext, 1, generationStartedAt, ModelGenerationDisposition.Unknown, [], false, ct);
-            var result = await this.ReviewFileCoreAsync(
-                filePr,
-                fileContext,
-                ct);
+            var result = await this.ReviewFileCoreAsync(baseline.PullRequest, fileContext, ct);
             generationReturned = true;
-            await this.CheckpointGenerationAsync(
-                job, file, fileContext, 1, generationStartedAt, result.GenerationDisposition ?? ModelGenerationDisposition.Unknown, result.Comments, false, ct);
-            var baselinePreFilterCount = result.Comments.Count;
-
-            var pipelineState = new ReviewResultPipelineState(
-                job,
-                file,
-                filePr,
-                fileResult,
-                fileContext,
-                protocolId,
-                reviewInvariantFactProviders?.SelectMany(provider => provider.GetFacts()).ToList() ?? [])
-            {
-                LinkedItems = pr.LinkedItems,
-            };
-
-            result = await this.RunReviewResultPipelineAsync(pipelineState, result, pipelineProfile, ct);
-
-            // Attribute this file's findings to the model that produced them, before any additional pass unions its
-            // own in. The context's own model is the one the loop actually called: the tier model when a tier
-            // runtime resolved, and otherwise whatever the job was configured with. Only comments that carry no
-            // model yet are stamped, so a pass can never be relabelled by a later stage: whichever pass produced a
-            // finding is the one that owns it.
-            result = result with
-            {
-                Comments = StampOriginModel(result.Comments, fileContext.ModelId, fileContext.LogicalModelName),
-                WithheldFindings = StampWithheldMetadata(
-                    result.WithheldFindings,
-                    comments => StampWithheldScopeAndPass(
-                        StampOriginModel(comments, fileContext.ModelId, fileContext.LogicalModelName), file.Path, pr.ChangedFiles)),
-            };
-
-            // The full deterministic security floor for this file (path + content-marker + model-escalate legs).
-            // A security-lens pass is scoped to flagged files regardless of tier, so it is carried into the fan-out
-            // even when the main-path tier stays Low. RiskMarkers were populated by the dispatch pipeline above.
-            var securityFlagged = SecurityFloor.IsFlagged(
-                file.Path,
-                fileContext.PerFileHint?.RiskMarkers ?? FileRiskMarkers.None,
-                triageVerdict.SecurityEscalate);
-
-            // When the client opts into multi-pass union, run additional independent passes and union their
-            // locally-verified comments into this result before it is persisted, so the synthesis inlet sees the
-            // union rather than a single pass. Ordinary passes run only on Medium/High tiers; a security-lens pass
-            // runs on any tier when the file is security-flagged. Flag off (or nothing in scope) returns the
-            // baseline result untouched, so behavior is identical to a single-pass review.
-            result = await this.MaybeApplyMultiPassUnionAsync(
-                new MultiPassUnionInputs(
-                    job,
-                    pr,
-                    filePr,
-                    file,
-                    fileIndex,
-                    totalFiles,
-                    fileContext,
-                    protocolId,
-                    tier,
-                    securityFlagged,
-                    tierModelId,
-                    tierClient,
-                    tierCapabilities,
-                    effectiveClient,
-                    pipelineProfile,
-                    result,
-                    baselinePreFilterCount,
-                    ct));
-
-            result = ReviewSuggestedFixValidator.Bind(result, pr, job.ReviewRevisionReference?.HeadSha);
-            await this.CompleteReviewAsync(job, fileResult, fileContext, protocolId, result, ct);
-
+            await this.RecordBaselineGenerationAsync(job, baseline, result, generationStartedAt, ct);
+            await this.FinishBaselineFileAsync(job, pr, baseline, tierRuntime, effectiveClient, result, protocolId, ct);
             LogFileReviewCompleted(logger, file.Path, job.Id);
         }
         catch (Exception ex)
@@ -318,9 +167,122 @@ internal sealed partial class FileReviewer(
             }
 
             await this.FailReviewAsync(fileResult, fileContext, protocolId, ex, ct);
-
             throw;
         }
+    }
+
+    private ReviewSystemContext CreateBaselineContext(
+        ReviewJob job,
+        PullRequest pr,
+        ChangedFile file,
+        int fileIndex,
+        int totalFiles,
+        ReviewSystemContext baseContext,
+        Guid? protocolId,
+        FileComplexityTier tier,
+        IResolvedAiChatRuntime? runtime,
+        IChatClient effectiveClient,
+        ReviewPipelineProfile profile)
+    {
+        var context = this.CreateFileContext(
+            job, pr, file, fileIndex, totalFiles, baseContext, protocolId, tier,
+            runtime?.Model.RemoteModelId, runtime?.ChatClient, runtime?.Capabilities, runtime?.Model.MaxContextTokens,
+            runtime?.Model.TokenizerName, effectiveClient, []);
+        if (runtime is not null)
+        {
+            context.RuntimeConnectionId = runtime.Connection?.Id;
+            context.ConfiguredModelId = runtime.Model.Id;
+            context.LogicalModelName = runtime.LogicalModelName;
+        }
+
+        if (this._sourcePolicies is not null)
+        {
+            context.ProviderScope = ProviderSourceIdentity.FromReviewJob(job, this._sourcePolicies.GetSourceIdentityPolicy(job.Provider)).Value;
+        }
+
+        context.Aggressiveness = profile.Aggressiveness;
+        var capabilities = context.RuntimeCapabilities;
+        context.ActiveReasoningLevel = ReasoningLevelSelection.FirstSet(
+            capabilities.ConfiguredReasoningLevel, baseContext.BaselineReasoningLevel, capabilities.DefaultReasoningLevel);
+        return context;
+    }
+
+    private async Task<PreparedBaselineFile> PrepareBaselineFileAsync(
+        ReviewJob job,
+        PullRequest pr,
+        ChangedFile file,
+        int fileIndex,
+        int totalFiles,
+        ReviewFileResult checkpoint,
+        ReviewSystemContext context,
+        TriageVerdict verdict,
+        ReviewPipelineProfile profile,
+        CancellationToken ct,
+        bool recordFocusedGuidance = true)
+    {
+        var protocolId = context.ActiveProtocolId;
+        context.ModelEvidenceCheckpoint = checkpoint;
+        await this.RecordPipelineProfileAsync(protocolId, file.Path, profile, ct);
+        context = await this.RunDispatchPipelineAsync(job, file, checkpoint, context, protocolId, profile, ct);
+        if (recordFocusedGuidance)
+        {
+            await RecordFocusedGuidanceUsageAsync(protocolRecorder, protocolId, file.Path, context, "per_file_review", ct);
+        }
+
+        await this.RecordTriageDecisionEventAsync(context, protocolId, file.Path, verdict, ct);
+
+        var securityFlagged = SecurityFloor.IsFlagged(file.Path, context.PerFileHint?.RiskMarkers ?? FileRiskMarkers.None, verdict.SecurityEscalate);
+        await this.PrepareModelInventoryAsync(job, file, context, verdict.Tier, securityFlagged, ct);
+
+        var filePr = new PullRequest(
+            pr.OrganizationUrl, pr.ProjectId, pr.RepositoryId, pr.RepositoryName, pr.PullRequestId, pr.IterationId,
+            pr.Title, pr.Description, pr.SourceBranch, pr.TargetBranch, [file], pr.Status, FilterThreadsForFile(pr.ExistingThreads, file.Path));
+        return new PreparedBaselineFile(file, filePr, checkpoint, context, fileIndex, totalFiles, verdict.Tier, securityFlagged, profile);
+    }
+
+    private Task RecordBaselineGenerationAsync(
+        ReviewJob job, PreparedBaselineFile baseline, ReviewResult result, DateTimeOffset startedAt, CancellationToken ct)
+    {
+        return this.CheckpointGenerationAsync(
+            job, baseline.File, baseline.Context, 1, startedAt, result.GenerationDisposition ?? ModelGenerationDisposition.Unknown, result.Comments, false, ct);
+    }
+
+    private async Task FinishBaselineFileAsync(
+        ReviewJob job,
+        PullRequest pr,
+        PreparedBaselineFile baseline,
+        IResolvedAiChatRuntime? runtime,
+        IChatClient effectiveClient,
+        ReviewResult result,
+        Guid? completionProtocolId,
+        CancellationToken ct)
+    {
+        var file = baseline.File;
+        var context = baseline.Context;
+        var baselinePreFilterCount = result.Comments.Count;
+
+        var pipelineState = new ReviewResultPipelineState(
+            job, file, baseline.PullRequest, baseline.Checkpoint, context, context.ActiveProtocolId,
+            reviewInvariantFactProviders?.SelectMany(provider => provider.GetFacts()).ToList() ?? [])
+        {
+            LinkedItems = pr.LinkedItems,
+        };
+        result = await this.RunReviewResultPipelineAsync(pipelineState, result, baseline.Profile, ct);
+        result = result with
+        {
+            Comments = StampOriginModel(result.Comments, context.ModelId, context.LogicalModelName),
+            WithheldFindings = StampWithheldMetadata(
+                result.WithheldFindings,
+                comments => StampWithheldScopeAndPass(StampOriginModel(comments, context.ModelId, context.LogicalModelName), file.Path, pr.ChangedFiles)),
+        };
+
+        result = await this.MaybeApplyMultiPassUnionAsync(
+            new MultiPassUnionInputs(
+                job, pr, baseline.PullRequest, file, baseline.Index, baseline.TotalFiles, context, context.ActiveProtocolId,
+                baseline.Tier, baseline.SecurityFlagged, runtime?.Model.RemoteModelId, runtime?.ChatClient, runtime?.Capabilities,
+                effectiveClient, baseline.Profile, result, baselinePreFilterCount, ct));
+        result = ReviewSuggestedFixValidator.Bind(result, pr, job.ReviewRevisionReference?.HeadSha);
+        await this.CompleteReviewAsync(job, baseline.Checkpoint, context, completionProtocolId, result, ct);
     }
 
     private async Task<ReviewFileResult> InitializeFileResultAsync(
@@ -329,11 +291,10 @@ internal sealed partial class FileReviewer(
         ReviewFileResult? existingResult,
         CancellationToken ct)
     {
-        if (existingResult is { IsComplete: false })
+        if (existingResult is not null)
         {
-            // Reuse the existing row. This covers both jobs killed mid-flight (interrupted)
-            // and previously failed rows (IsFailed=true, IsComplete=false).
-            // Reset it so MarkCompleted / MarkFailed work correctly.
+            // Selection can reopen a checkpoint when the pass list changes.
+            // Reuse the row for this job and path on every attempt.
             existingResult.ResetForRetry();
             await jobRepository.UpdateFileResultAsync(existingResult, ct);
             return existingResult;
@@ -417,6 +378,7 @@ internal sealed partial class FileReviewer(
             EnableMultiPassUnion = baseContext.EnableMultiPassUnion,
             MultiPassUnionPassCount = baseContext.MultiPassUnionPassCount,
             ReviewPasses = baseContext.ReviewPasses,
+            GroupFileReviewMaxInputTokens = baseContext.GroupFileReviewMaxInputTokens,
             MultiPassDiversity = baseContext.MultiPassDiversity,
             PassKind = baseContext.PassKind,
             PromptExperiment = baseContext.PromptExperiment,
@@ -1843,31 +1805,23 @@ internal sealed partial class FileReviewer(
             m?.TotalReasoningTokens ?? 0);
     }
 
-    private async Task<Guid?> BeginNewProtocolAsync(
+    private async Task<Guid?> BeginBaselineProtocolAsync(
         ReviewJob job,
-        ChangedFile file,
-        ReviewFileResult fileResult,
-        AiConnectionModelCategory tierCategory,
-        string? tierModelId,
-        string? tierLogicalModelName,
+        string label,
+        Guid? fileResultId,
+        FileComplexityTier tier,
+        IResolvedAiChatRuntime? runtime,
         CancellationToken ct)
     {
         try
         {
             return await protocolRecorder.BeginAsync(
-                job.Id,
-                job.RetryCount + 1,
-                file.Path,
-                fileResult.Id,
-                tierCategory,
-                tierModelId,
-                ct,
-                ReviewPassKind.Baseline,
-                logicalModelName: tierLogicalModelName);
+                job.Id, job.RetryCount + 1, label, fileResultId, TierCategory(tier),
+                runtime?.Model.RemoteModelId, ct, ReviewPassKind.Baseline, logicalModelName: runtime?.LogicalModelName);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            LogProtocolBeginFailed(logger, file.Path, job.Id, ex);
+            LogProtocolBeginFailed(logger, label, job.Id, ex);
             return null;
         }
     }
@@ -1925,6 +1879,8 @@ internal sealed partial class FileReviewer(
                 spend.CacheWriteTokens,
                 spend.ReasoningTokens,
                 spend.LogicalModelName);
+            // A group that falls back can reuse the verdict in a file review after this charge.
+            this._triageCache.TryUpdate(filePath, verdict with { Spend = null }, verdict);
         }
     }
 
@@ -1939,53 +1895,19 @@ internal sealed partial class FileReviewer(
         };
     }
 
-    private async Task<(IChatClient? tierClient, string? tierModelId, AgentReviewRuntimeCapabilities? tierCapabilities, int? tierMaxContextTokens, string?
-            tierTokenizerName, string? tierLogicalModelName, Guid? connectionId, Guid? configuredModelId)>
-        ResolveTierClientAsync(
-            ReviewJob job,
-            AiPurpose tierPurpose,
-            CancellationToken ct)
+    private async Task<IResolvedAiChatRuntime?> ResolveTierRuntimeAsync(ReviewJob job, FileComplexityTier tier, CancellationToken ct)
     {
-        IChatClient? tierClient = null;
-        string? tierModelId = null;
-        AgentReviewRuntimeCapabilities? tierCapabilities = null;
-        int? tierMaxContextTokens = null;
-        string? tierTokenizerName = null;
-        string? tierLogicalModelName = null;
-        Guid? connectionId = null;
-        Guid? configuredModelId = null;
-
-        // The tier runtime is resolved, never constructed here. Two cases produce a null client: a host composed
-        // without a runtime resolver, and a resolver with no binding for this tier. The caller treats a null
-        // client as an instruction to review the file on the default client.
-        if (aiRuntimeResolver is not null)
+        try
         {
-            try
-            {
-                var tierRuntime = await aiRuntimeResolver.ResolveChatRuntimeAsync(job.ClientId, tierPurpose, ct);
-                tierClient = tierRuntime.ChatClient;
-                tierModelId = tierRuntime.Model.RemoteModelId;
-                tierCapabilities = tierRuntime.Capabilities;
-                tierMaxContextTokens = tierRuntime.Model.MaxContextTokens;
-                tierTokenizerName = tierRuntime.Model.TokenizerName;
-                tierLogicalModelName = tierRuntime.LogicalModelName;
-                connectionId = tierRuntime.Connection?.Id;
-                configuredModelId = tierRuntime.Model.Id;
-            }
-            catch
-            {
-                tierClient = null;
-                tierModelId = null;
-                tierCapabilities = null;
-                tierMaxContextTokens = null;
-                tierTokenizerName = null;
-                tierLogicalModelName = null;
-                connectionId = null;
-                configuredModelId = null;
-            }
+            var runtime = aiRuntimeResolver is null
+                ? null
+                : await aiRuntimeResolver.ResolveChatRuntimeAsync(job.ClientId, GetTierPurpose(tier), ct);
+            return runtime?.Model is null ? null : runtime;
         }
-
-        return (tierClient, tierModelId, tierCapabilities, tierMaxContextTokens, tierTokenizerName, tierLogicalModelName, connectionId, configuredModelId);
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     private static IReadOnlyList<PrCommentThread> FilterThreadsForFile(
@@ -2061,6 +1983,17 @@ internal sealed partial class FileReviewer(
 
         return downgradedCount;
     }
+
+    private sealed record PreparedBaselineFile(
+        ChangedFile File,
+        PullRequest PullRequest,
+        ReviewFileResult Checkpoint,
+        ReviewSystemContext Context,
+        int Index,
+        int TotalFiles,
+        FileComplexityTier Tier,
+        bool SecurityFlagged,
+        ReviewPipelineProfile Profile);
 
     private sealed record ReviewResultPipelineState(
         ReviewJob Job,

@@ -30,6 +30,19 @@
             <h2>Job Protocol</h2>
         </AppTopBar>
 
+        <!-- The error message is interpolated as text, so markup in it appears as written. -->
+        <div
+            v-if="vm.jobStatus === 'failed'"
+            class="budget-banner budget-banner--failed"
+            data-testid="job-failure-banner"
+        >
+            <span class="budget-banner-icon" aria-hidden="true">✕</span>
+            <div class="budget-banner-body">
+                <strong>Failed</strong>
+                <p v-if="vm.failureMessage" class="budget-banner-message job-failure-message" data-testid="job-failure-message">{{ vm.failureMessage }}</p>
+            </div>
+        </div>
+
         <div
             v-if="vm.isBudgetBlocked && vm.budgetBlockMessage"
             class="budget-banner"
@@ -103,7 +116,13 @@
             @started="vm.reload()"
         />
         <p v-else-if="vm.error" class="error">{{ vm.error }}</p>
-        <p v-else-if="vm.protocols.length === 0" class="empty-state">No protocol available for this job.</p>
+        <p v-else-if="vm.isWaitingForProtocol" class="empty-state" data-testid="protocol-waiting">
+            ProPR has not written a protocol for this job yet.
+            {{ vm.isBudgetBlocked ? 'It writes the protocol after a restart of the review.' : 'The page updates while the review runs.' }}
+        </p>
+        <p v-else-if="vm.protocols.length === 0" class="empty-state" data-testid="protocol-none">
+            ProPR recorded no protocol for this review, because the review ended before it reached its first file.
+        </p>
 
         <template v-else>
             <div class="job-stat-strip compact-stats">
@@ -187,6 +206,18 @@ const vm = useJobProtocolViewModel()
     background: rgba(245, 158, 11, 0.1);
     border-color: rgba(245, 158, 11, 0.35);
     color: var(--color-warning);
+}
+
+.budget-banner--failed {
+    background: var(--color-danger-soft);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: var(--color-danger);
+}
+
+/* An error message can hold line breaks and long words such as addresses, so it keeps its breaks and wraps anywhere. */
+.job-failure-message {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .budget-banner-icon {

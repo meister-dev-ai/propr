@@ -8,6 +8,10 @@ using MeisterDev.Ai.Providers.Drivers;
 using MeisterDev.DataProtection;
 using MeisterDev.ProPR.Api.Controllers;
 using MeisterDev.ProPR.Api.Extensions;
+using MeisterDev.ProPR.Api.Features.Chat;
+using MeisterDev.ProPR.Api.Features.Chat.Workers;
+using MeisterDev.ProPR.Api.Features.PullRequestIndex;
+using MeisterDev.ProPR.Api.Features.PullRequestView;
 using MeisterDev.ProPR.Api.Features.Clients.Controllers;
 using MeisterDev.ProPR.Api.Features.Crawling.Webhooks.Validators;
 using MeisterDev.ProPR.Api.Features.IdentityAndAccess;
@@ -25,6 +29,7 @@ using MeisterDev.ProPR.Api.Telemetry;
 using MeisterDev.ProPR.Api.Validators;
 using MeisterDev.ProPR.Api.Workers;
 using MeisterDev.ProPR.Application.DTOs;
+using MeisterDev.ProPR.Application.Features.Chat;
 using MeisterDev.ProPR.Application.Features.Licensing.Models;
 using MeisterDev.ProPR.Application.Features.Licensing.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
@@ -38,6 +43,8 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Auth;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
+using MeisterDev.ProPR.Infrastructure.Features.PullRequestIndex;
+using MeisterDev.ProPR.Infrastructure.Features.Chat;
 using MeisterDev.ProPR.Infrastructure.Features.Clients;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling;
 using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
@@ -172,7 +179,14 @@ public static class ProPRHost
                 builder.Environment,
                 Program.GetSelectedCommentRelevanceFilterId());
             builder.Services.AddReviewWorkspaceServices(builder.Configuration);
+            if (!isTesting && !disableHostedServices)
+            {
+                builder.Services.AddReviewWorkspaceCleanupWorker();
+            }
+
             builder.Services.AddCrawlingModule(builder.Configuration, builder.Environment);
+            builder.Services.AddPullRequestIndexModule(builder.Configuration);
+            builder.Services.AddChatModule(builder.Configuration);
             builder.Services.AddClientsModule(builder.Configuration, builder.Environment);
             builder.Services.AddIdentityAndAccessModule(builder.Configuration, builder.Environment);
             builder.Services.AddMentionsModule(builder.Configuration, builder.Environment);
@@ -343,6 +357,9 @@ public static class ProPRHost
             {
                 builder.Services.AddHostedService<WebhookDeliveryWorker>();
                 builder.Services.AddHostedService<DiscussionRefreshWorker>();
+                builder.Services.AddHostedService<PullRequestIndexRefreshWorker>();
+                builder.Services.AddHostedService<PullRequestIndexPruneWorker>();
+                builder.Services.AddHostedService<PullRequestViewCopyPurgeWorker>();
             }
 
             // AdoPrCrawlerWorker needs persistent crawl-configuration storage.
@@ -495,6 +512,23 @@ public static class ProPRHost
                 builder.Services.AddHostedService<ProtocolRetentionWorker>();
             }
 
+            // ChatConversationPurgeWorker deletes the chat conversations whose last message is older than the retention
+            // period of their tenant or of the installation. It runs without the licensed capability ai-chat, because the
+            // retention period limits how long ProPR keeps the personal data in the conversations.
+            if (hasDatabaseConnectionString && !isTesting && !disableHostedServices)
+            {
+                builder.Services.AddHostedService<ChatConversationPurgeWorker>();
+            }
+
+            // ChatTurnWorker runs the chat turns of this instance in the background: the turns that the message endpoint of
+            // the instance hands to it, the turns that waited for a slot and the turns that a stopped instance left behind.
+            // On a planned stop it hands its running turns back to the queue.
+            if (hasDatabaseConnectionString && !isTesting && !disableHostedServices)
+            {
+                builder.Services.AddSingleton<ChatTurnWorker>();
+                builder.Services.AddHostedService(sp => sp.GetRequiredService<ChatTurnWorker>());
+            }
+
             builder.Services.AddSingleton<CodeInsightCatchUpWorker>();
             if (hasDatabaseConnectionString && !isTesting && !disableHostedServices)
             {
@@ -604,6 +638,10 @@ public static class ProPRHost
                 options.Providers.Add<BrotliCompressionProvider>();
                 options.Providers.Add<GzipCompressionProvider>();
                 options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["application/json"]);
+
+                // A compressing stream holds back the bytes of a server-sent event until its block is full, so the events
+                // of a chat turn would arrive late or only at the end of the turn.
+                options.ExcludedMimeTypes = ["text/event-stream"];
             });
             // Brotli is preferred by browsers when both are offered, so its level decides what most callers get.
             // At the fastest setting it compresses this API's list responses to roughly twice the size gzip
@@ -634,6 +672,7 @@ public static class ProPRHost
                     "MeisterProPR.Webhooks",
                     "MeisterProPR.Crawling",
                     "MeisterProPR.Infrastructure",
+                    ChatTelemetry.ActivitySourceName,
                 ],
                 ["MeisterDEV.ProPR"]);
 
@@ -644,6 +683,10 @@ public static class ProPRHost
                 options.SchemaFilter<LicensingNullableReferenceSchemaFilter>();
                 options.SchemaFilter<NullableReferenceSchemaFilter>();
                 options.SchemaFilter<WithheldReviewFindingSchemaFilter>();
+                options.SchemaFilter<ChatRequestSchemaFilter>();
+                options.RequestBodyFilter<ChatRequestSchemaFilter>();
+                options.OperationFilter<PremiumFeatureUnavailableOperationFilter>();
+                options.OperationFilter<EventStreamOperationFilter>();
                 // Matches every first-party assembly, not just MeisterDev.ProPR.*, so types contributed by the
                 // extracted provider library keep their documentation in the emitted contract. A narrower glob drops
                 // those descriptions silently: the schema still generates, it just loses its prose.

@@ -9,6 +9,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
 
 namespace MeisterDev.ProPR.Runner.Execution;
 
@@ -39,6 +40,15 @@ public sealed class SpoolingProtocolRecorder(JobSpool spool, TimeProvider timePr
     /// </summary>
     private readonly ConcurrentDictionary<Guid, string> _protocolModels = new();
 
+    private readonly ConcurrentDictionary<Guid, OpenGroupProtocol> _groupProtocols = new();
+
+    private sealed record OpenGroupProtocol(
+        int AttemptNumber,
+        string Label,
+        string? ModelId,
+        string? LogicalModelName,
+        RunnerGroupTraceMetadata? Group = null);
+
     /// <inheritdoc />
     public Task<Guid> BeginAsync(
         Guid jobId,
@@ -58,6 +68,11 @@ public sealed class SpoolingProtocolRecorder(JobSpool spool, TimeProvider timePr
         if (!string.IsNullOrWhiteSpace(logicalModelName))
         {
             this._protocolModels[protocolId] = logicalModelName;
+        }
+
+        if (fileResultId is null && passKind == ReviewPassKind.Baseline && !string.IsNullOrWhiteSpace(label))
+        {
+            this._groupProtocols[protocolId] = new OpenGroupProtocol(attemptNumber, label, modelId, logicalModelName);
         }
 
         this.Record(
@@ -264,6 +279,17 @@ public sealed class SpoolingProtocolRecorder(JobSpool spool, TimeProvider timePr
                 totalReasoningTokens,
             });
 
+        if (this._groupProtocols.TryRemove(protocolId, out var opened) && opened.Group is { } group)
+        {
+            var marker = new RunnerGroupTraceMarker(
+                protocolId, opened.AttemptNumber, group, outcome, opened.ModelId, opened.LogicalModelName,
+                iterationCount, toolCallCount, finalConfidence);
+            if (marker.Serialize() is { } details)
+            {
+                spool.Add(RunnerGroupTraceMarker.EventName, details, timeProvider.GetUtcNow());
+            }
+        }
+
         return Task.CompletedTask;
     }
 
@@ -349,6 +375,14 @@ public sealed class SpoolingProtocolRecorder(JobSpool spool, TimeProvider timePr
     public Task RecordReviewStrategyEventAsync(
         Guid protocolId, string eventName, string? details, string? output, string? error, CancellationToken ct = default)
     {
+        if (eventName == ReviewProtocolEventNames.ReviewGroupStarted
+            && this._groupProtocols.TryGetValue(protocolId, out var opened)
+            && RunnerGroupTraceMarker.ReadGroup(output) is { } group
+            && string.Equals(group.Label, opened.Label, StringComparison.Ordinal))
+        {
+            this._groupProtocols.TryUpdate(protocolId, opened with { Group = group }, opened);
+        }
+
         return this.RecordStage("protocol.review_strategy", protocolId, eventName, details, output, error);
     }
 

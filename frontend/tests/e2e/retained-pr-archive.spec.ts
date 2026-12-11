@@ -37,27 +37,36 @@ function prReviewUrl(overrides: Record<string, string> = {}): string {
 test('renders retained threads, files, badges, and the selected file diff across the tabs', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (error) => pageErrors.push(error.message))
+  // The mock reads the changes of this pull request live. Here the provider refuses the credentials, so the Changes tab
+  // shows the retained files and diffs.
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
+      if (!url.pathname.endsWith('/pull-requests/view/files')) return original(input, init)
+      const refused = { source: 'unavailable', readAt: null, liveFailure: 'refused', liveFailureMessage: null, revision: null, compareTo: null, lastReviewedHeadSha: null, files: [] }
+      return new Response(JSON.stringify(refused), { headers: { 'Content-Type': 'application/json' } })
+    }
+  })
 
   await login(page)
   await page.goto(prReviewUrl())
 
-  await expect(page.getByRole('heading', { name: 'PR Review View' })).toBeVisible()
+  await expect(page.getByTestId('pr-view-title')).toBeVisible()
 
-  // Stats is the default tab.
-  await expect(page.getByTestId('pr-tab-stats')).toHaveClass(/tab-active/)
-  await expect(page.getByText('Review Jobs')).toBeVisible()
+  // Conversation is the default tab.
+  await expect(page.getByTestId('pr-tab-conversation')).toHaveClass(/tab-active/)
 
   // --- Conversation tab: PR-level discussion + file-anchored threads shown together. ---
   await page.getByTestId('pr-tab-conversation').click()
 
-  // Assertions are scoped to the active panel: both retained panels stay mounted (v-show), so
-  // querying the page globally would match the inactive panel's elements too.
+  // Assertions are scoped to the active panel: both panels stay mounted (v-show), so querying the page globally would
+  // match the inactive panel's elements too.
   const conversation = page.getByTestId('pr-panel-conversation')
-  await expect(conversation.getByTestId('retained-archive-section')).toBeVisible()
 
-  // Data loaded: no empty or error notice shows.
-  await expect(conversation.getByTestId('retained-empty')).toHaveCount(0)
-  await expect(conversation.getByTestId('retained-error')).toHaveCount(0)
+  // No pull request list of the client covers the repository, so the conversation comes from the retained threads.
+  await expect(conversation.getByTestId('conversation-source-notice')).toContainText('The threads below come from the data that ProPR retained for this client.')
+  await expect(conversation.getByTestId('conversation-error')).toHaveCount(0)
 
   // The pull-request-level discussion is part of the conversation.
   await expect(conversation.getByText('Can we double-check the token refresh path before merging?')).toBeVisible()
@@ -79,34 +88,38 @@ test('renders retained threads, files, badges, and the selected file diff across
   const humanComment = conversation.getByTestId('retained-comment-human').first()
   await expect(humanComment.getByTestId('comment-trace-link')).toHaveCount(0)
 
-  // --- Browser tab: file list + change-type/comment badges + diffs of all files or the selected file. ---
-  await page.getByTestId('pr-tab-browser').click()
+  // --- Changes tab: file list + change-type/comment badges + diffs of all files or the selected file. ---
+  await page.getByTestId('pr-tab-changes').click()
 
-  const browser = page.getByTestId('pr-panel-browser')
-  await expect(browser.getByTestId('retained-archive-section')).toBeVisible()
+  const changes = page.getByTestId('pr-panel-changes')
+  await expect(changes.getByTestId('retained-archive-section')).toBeVisible()
+  await expect(changes.getByTestId('changes-source-text')).toHaveText(
+    'ProPR could not read the changes from the provider. The provider refused the credentials of the source control connection of this client.'
+    + ' The files and diffs below come from the data that ProPR retained for this client.')
+  await expect(changes.getByTestId('changes-comparison')).toHaveCount(0)
 
-  const fileItems = browser.getByTestId('retained-file-item')
+  const fileItems = changes.getByTestId('retained-file-item')
   await expect(fileItems).toHaveCount(2)
-  await expect(browser.locator('[data-file-path="src/auth/middleware.ts"]')).toBeVisible()
-  await expect(browser.locator('[data-file-path="src/auth/tokens.ts"]')).toBeVisible()
-  await expect(browser.getByTestId('retained-file-change-type').first()).toBeVisible()
-  await expect(browser.getByTestId('retained-file-comment-badge')).toBeVisible()
+  await expect(changes.locator('[data-file-path="src/auth/middleware.ts"]')).toBeVisible()
+  await expect(changes.locator('[data-file-path="src/auth/tokens.ts"]')).toBeVisible()
+  await expect(changes.getByTestId('retained-file-change-type').first()).toBeVisible()
+  await expect(changes.getByTestId('retained-file-comment-badge')).toBeVisible()
 
   // Without a selection, the diff pane shows the diffs of all changed files.
-  await expect(browser.getByTestId('browser-diff-section')).toHaveCount(2)
-  await expect(browser.locator('[data-diff-file-path="src/auth/middleware.ts"]')).toContainText('UnauthorizedError')
-  await expect(browser.locator('[data-diff-file-path="src/auth/tokens.ts"]')).toContainText('return decode(token)')
+  await expect(changes.getByTestId('browser-diff-section')).toHaveCount(2)
+  await expect(changes.locator('[data-diff-file-path="src/auth/middleware.ts"]')).toContainText('UnauthorizedError')
+  await expect(changes.locator('[data-diff-file-path="src/auth/tokens.ts"]')).toContainText('return decode(token)')
 
   // Selecting a file shows only its diff.
-  await browser.locator('[data-file-path="src/auth/middleware.ts"]').click()
+  await changes.locator('[data-file-path="src/auth/middleware.ts"]').click()
 
-  await expect(browser.getByTestId('browser-diff-section')).toHaveCount(1)
-  await expect(browser.getByTestId('diff-viewer')).toBeVisible()
-  await expect(browser.getByTestId('diff-file-path')).toContainText('src/auth/middleware.ts')
-  await expect(browser.getByTestId('diff-viewer')).toContainText('UnauthorizedError')
+  await expect(changes.getByTestId('browser-diff-section')).toHaveCount(1)
+  await expect(changes.getByTestId('diff-viewer')).toBeVisible()
+  await expect(changes.getByTestId('diff-file-path')).toContainText('src/auth/middleware.ts')
+  await expect(changes.getByTestId('diff-viewer')).toContainText('UnauthorizedError')
 
   // The file-anchored thread (line 42) renders INLINE, inside the diff, at its line.
-  const inlineThread = browser.getByTestId('diff-viewer').getByTestId('inline-thread')
+  const inlineThread = changes.getByTestId('diff-viewer').getByTestId('inline-thread')
   await expect(inlineThread).toBeVisible()
   await expect(inlineThread).toHaveAttribute('data-line', '42')
   await expect(inlineThread).toContainText('This handler swallows the rejected token error')
@@ -121,12 +134,12 @@ test('renders retained threads, files, badges, and the selected file diff across
   await expect(inlineThread.getByTestId('inline-comment-human').getByTestId('comment-trace-link')).toHaveCount(0)
 
   // Every thread for this file anchored, so the below-diff unanchored fallback is absent.
-  await expect(browser.getByTestId('retained-thread-panel')).toHaveCount(0)
+  await expect(changes.getByTestId('retained-thread-panel')).toHaveCount(0)
 
   expect(pageErrors).toEqual([])
 })
 
-test('shows the empty notice within a retained tab when no data is retained for the pull request', async ({ page }) => {
+test('shows the empty notices of the conversation and the Changes tab when no data is retained for the pull request', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (error) => pageErrors.push(error.message))
 
@@ -136,24 +149,25 @@ test('shows the empty notice within a retained tab when no data is retained for 
   // (and 404 for diffs), so the tab degrades to a calm empty notice.
   await page.goto(prReviewUrl({ repositoryId: 'unknown-repo' }))
 
-  await expect(page.getByRole('heading', { name: 'PR Review View' })).toBeVisible()
+  await expect(page.getByTestId('pr-view-title')).toBeVisible()
 
-  // The degrade is visible within the Conversation tab.
   await page.getByTestId('pr-tab-conversation').click()
 
+  // ProPR could not read the conversation and retained no threads, so the conversation shows a notice and stays empty.
   const conversation = page.getByTestId('pr-panel-conversation')
-  await expect(conversation.getByTestId('retained-archive-section')).toBeVisible()
-  await expect(conversation.getByTestId('retained-empty')).toBeVisible()
+  await expect(conversation.getByTestId('conversation-source-notice')).toContainText('it retained no threads of this pull request for this client')
+  await expect(conversation.getByTestId('retained-thread-empty')).toHaveText('ProPR could not read the conversation and retained no threads of this pull request.')
 
-  // No error state, no file list, no diff: a clean degrade, not a failure.
-  await expect(conversation.getByTestId('retained-error')).toHaveCount(0)
-  await expect(conversation.getByTestId('retained-file-item')).toHaveCount(0)
+  // No error state and no diff: a clean degrade, not a failure.
+  await expect(conversation.getByTestId('conversation-error')).toHaveCount(0)
   await expect(conversation.getByTestId('diff-viewer')).toHaveCount(0)
 
-  // The Browser tab degrades the same way.
-  await page.getByTestId('pr-tab-browser').click()
-  const browser = page.getByTestId('pr-panel-browser')
-  await expect(browser.getByTestId('retained-empty')).toBeVisible()
+  // The Changes tab degrades the same way: ProPR could not read the changes live and retained no diffs.
+  await page.getByTestId('pr-tab-changes').click()
+  const changes = page.getByTestId('pr-panel-changes')
+  await expect(changes.getByTestId('changes-source-text')).toHaveText(
+    'ProPR could not read the changes from the provider. No crawl configuration, webhook configuration or enabled scope of this client covers the repository.')
+  await expect(changes.getByTestId('retained-empty')).toBeVisible()
 
   expect(pageErrors).toEqual([])
 })

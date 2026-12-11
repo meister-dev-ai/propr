@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const getAuthOptionsMock = vi.fn()
 const establishSessionMock = vi.fn()
 const pushMock = vi.fn()
+const routeQuery: Record<string, unknown> = {}
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({
     push: pushMock,
     resolve: () => ({ href: '/login/callback' }),
   }),
+  useRoute: () => ({ query: routeQuery }),
 }))
 
 vi.mock('@/composables/useSession', () => ({
@@ -62,6 +64,34 @@ describe('LoginView with the identity providers of the installation', () => {
       `/api/auth/platform-admin/challenge?returnUrl=${encodeURIComponent(`${window.location.origin}/login/callback`)}`,
     )
   })
+
+  it.each(['platform-admin-sign-in-link', 'provisioned-user-sign-in-link'])(
+    'stores the destination of the sign-in when the user follows the %s',
+    async (testId) => {
+      routeQuery.redirect = '/reviews?state=open'
+      getAuthOptionsMock.mockResolvedValue({
+        edition: 'commercial',
+        availableSignInMethods: [],
+        capabilities: [],
+        platformAdminSignIn: { displayName: 'Meister DEV staff' },
+        provisionedUserSignIn: { displayName: 'Meister DEV' },
+      })
+      const { takeSignInDestination } = await import('@/features/auth/signInDestination')
+      takeSignInDestination()
+      // jsdom does not navigate; the test stops the navigation to the identity provider after the handler of the page.
+      const stopNavigation = (event: Event) => event.preventDefault()
+      document.addEventListener('click', stopNavigation)
+
+      const wrapper = await mountView()
+      await flushPromises()
+      if (testId === 'platform-admin-sign-in-link') await wrapper.get('[data-testid="staff-access-toggle"]').trigger('click')
+      await wrapper.get(`[data-testid="${testId}"]`).trigger('click')
+      document.removeEventListener('click', stopNavigation)
+      delete routeQuery.redirect
+
+      expect(takeSignInDestination()).toBe('/reviews?state=open')
+    },
+  )
 
   it('prioritizes customer sign-in and reveals the staff provider through an explicit secondary action', async () => {
     getAuthOptionsMock.mockResolvedValue({

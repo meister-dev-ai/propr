@@ -26,10 +26,15 @@ namespace MeisterDev.ProPR.Domain.ValueObjects;
 ///     Other items this item links to (related/parent/child work items, cross-referenced issues).
 ///     Resolvable on demand through the linked-item review tools. Never <c>null</c>; empty when none.
 /// </param>
+/// <param name="State">
+///     The state of the item as the provider names it, such as <c>Active</c> or <c>Done</c> for an Azure DevOps work
+///     item and <c>open</c> or <c>closed</c> for an issue, or <c>null</c> when the provider returned none.
+/// </param>
 public sealed record LinkedItem(
     string ProviderKey,
     string ItemType,
     string Title,
     string? Description,
     string? Url,
-    IReadOnlyList<LinkedItemRef> RelatedLinks);
+    IReadOnlyList<LinkedItemRef> RelatedLinks,
+    string? State = null);

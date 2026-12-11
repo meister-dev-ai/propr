@@ -116,8 +116,10 @@ public sealed partial class MentionScanWorker(
             outcome = "cancelled";
             throw;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
+            // Also takes an OperationCanceledException that an HTTP timeout raises while the host keeps running, so
+            // that the next tick scans again.
             outcome = "failed";
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             activity?.SetTag("error.type", ex.GetType().FullName ?? ex.GetType().Name);

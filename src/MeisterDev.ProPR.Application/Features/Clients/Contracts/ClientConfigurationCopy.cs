@@ -15,7 +15,8 @@ public sealed record ClientConfigurationCopyRequest(
     bool ProCursorSettings = false,
     bool CodeInsightsSettings = false,
     IReadOnlyList<Guid>? ScmConnectionIds = null,
-    IReadOnlyList<Guid>? AiConnectionIds = null);
+    IReadOnlyList<Guid>? AiConnectionIds = null,
+    bool AiDefinitions = false);
 
 public sealed record ClientConfigurationSource(Guid Id, string DisplayName, string? TenantDisplayName);
 

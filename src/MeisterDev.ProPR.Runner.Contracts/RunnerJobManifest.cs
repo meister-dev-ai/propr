@@ -157,6 +157,10 @@ public sealed record RunnerLinkedItemRef(
 ///     and is made on the control plane. Null from an older control plane leaves the runner's own switch in
 ///     charge, which is how the review behaved before the field existed.
 /// </param>
+/// <param name="MaxFileSizeBytes">The tenant's review file size limit.</param>
+/// <param name="MaxStructuralParseBytes">The tenant's structural analysis input size limit.</param>
+/// <param name="GroupFileReviews">Whether this job reviews related changed files together.</param>
+/// <param name="GroupFileReviewMaxInputTokens">The group input token limit captured when the job was queued.</param>
 public sealed record RunnerReviewBehaviour(
     bool EnableMultiPassUnion,
     bool IncludeLinkedItemsInContext,
@@ -164,7 +168,9 @@ public sealed record RunnerReviewBehaviour(
     string? ReviewPipelineProfileId,
     bool? CaptureReasoning = null,
     int? MaxFileSizeBytes = null,
-    int? MaxStructuralParseBytes = null);
+    int? MaxStructuralParseBytes = null,
+    bool GroupFileReviews = false,
+    int? GroupFileReviewMaxInputTokens = null);
 
 /// <summary>
 ///     One repository instruction, carried whole. Flattening these into a single blob would lose the

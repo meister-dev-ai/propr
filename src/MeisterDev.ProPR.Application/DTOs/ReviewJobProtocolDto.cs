@@ -70,6 +70,9 @@ public partial record ReviewJobProtocolDto
     /// <summary>Terminal file outcome associated with this pass, when the protocol belongs to a file result.</summary>
     public ProtocolFileOutcomeDto? FileOutcome { get; init; }
 
+    /// <summary>File membership and initial input budget for a grouped review pass.</summary>
+    public ProtocolReviewGroupDto? ReviewGroup { get; init; }
+
     /// <summary>Follow-up usage and dependency visibility associated with this file-linked pass, when available.</summary>
     public ProtocolFollowUpDto? FollowUp { get; init; }
 
@@ -122,6 +125,17 @@ public sealed record ProtocolInheritanceDto(
     Guid? SourceFileResultId,
     Guid SourceProtocolId,
     DateTimeOffset? SourceCompletedAt);
+
+/// <summary>Files reviewed together in one execution pass.</summary>
+/// <param name="Label">Display label for the group in this attempt.</param>
+/// <param name="FilePaths">Repository-relative paths in the group.</param>
+/// <param name="EstimatedInputTokens">Estimated input tokens for the initial review prompt.</param>
+/// <param name="InputTokenBudget">Effective input token limit for this review pass.</param>
+public sealed record ProtocolReviewGroupDto(
+    string Label,
+    IReadOnlyList<string> FilePaths,
+    int EstimatedInputTokens,
+    int InputTokenBudget);
 
 /// <summary>
 ///     Carries data for a single event in a review protocol.

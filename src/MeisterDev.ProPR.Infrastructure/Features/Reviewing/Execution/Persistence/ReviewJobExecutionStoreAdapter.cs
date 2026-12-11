@@ -21,6 +21,11 @@ public sealed class ReviewJobExecutionStoreAdapter(IJobRepository inner) : IRevi
         return inner.GetById(id);
     }
 
+    public Task<JobStatus?> GetStatusAsync(Guid id, CancellationToken ct = default)
+    {
+        return inner.GetStatusAsync(id, ct);
+    }
+
     public Task<ReviewJob?> GetByIdWithFileResultsAsync(Guid id, CancellationToken ct = default)
     {
         return inner.GetByIdWithFileResultsAsync(id, ct);
@@ -51,12 +56,12 @@ public sealed class ReviewJobExecutionStoreAdapter(IJobRepository inner) : IRevi
         return inner.SetFailedAsync(id, errorMessage, ct);
     }
 
-    public Task DeleteAsync(Guid id, CancellationToken ct = default)
+    public Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
     {
         return inner.DeleteAsync(id, ct);
     }
 
-    public Task SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default)
+    public Task<bool> SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default)
     {
         return inner.SetResultAsync(id, result, ct);
     }

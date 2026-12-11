@@ -13,6 +13,8 @@ const createTenantSsoProviderMock = vi.fn()
 const updateTenantSsoProviderMock = vi.fn()
 const deleteTenantSsoProviderMock = vi.fn()
 const notifyMock = vi.fn()
+const listAiDefinitionsMock = vi.fn()
+const listTenantChatConnectionsMock = vi.fn()
 const ssoCapabilityRef = ref({ isAvailable: true, message: null as string | null })
 
 vi.mock('vue-router', async () => {
@@ -49,6 +51,16 @@ vi.mock('@/services/tenantSsoProvidersService', () => ({
   deleteTenantSsoProvider: deleteTenantSsoProviderMock,
 }))
 
+vi.mock('@/services/aiDefinitionsService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/aiDefinitionsService')>()),
+  listAiDefinitions: listAiDefinitionsMock,
+}))
+
+vi.mock('@/services/chatSettingsService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/chatSettingsService')>()),
+  listTenantChatConnections: listTenantChatConnectionsMock,
+}))
+
 vi.mock('@/composables/useNotification', () => ({
   useNotification: () => ({
     notify: notifyMock,
@@ -60,6 +72,7 @@ vi.mock('@/composables/useSession', () => ({
     getCapability: () => ssoCapabilityRef.value,
     isCapabilityAvailable: () => true,
     isAdmin: ref(false),
+    isProCursorConfigured: ref(false),
   }),
 }))
 
@@ -166,6 +179,32 @@ describe('TenantDetailView', () => {
 
     expect(wrapper.get('[data-testid="tenant-max-concurrent-reviews-readout"]').text()).toBe('1 review at a time')
     expect(wrapper.get('[data-testid="tenant-max-review-duration-readout"]').text()).toBe('1 hour')
+  })
+
+  it('offers the chat agents of the System tenant, which has no other configuration', async () => {
+    listAiDefinitionsMock.mockResolvedValue([
+      { id: 'tone', owner: 'tenant', kind: 'instruction', name: 'Tone', enabled: true, available: true, version: 1, estimatedTokens: 5 },
+    ])
+    getTenantMock.mockResolvedValue({
+      id: 'tenant-1',
+      slug: 'system',
+      displayName: 'System',
+      isActive: true,
+      localLoginEnabled: true,
+      isEditable: false,
+      createdAt: '2026-04-24T12:00:00Z',
+      updatedAt: '2026-04-24T12:00:00Z',
+    })
+
+    const wrapper = await mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="tenant-nav-connections"]').exists()).toBe(false)
+    await openSection(wrapper, 'chat-agents')
+
+    expect(listAiDefinitionsMock).toHaveBeenCalledWith({ kind: 'tenant', id: 'tenant-1' })
+    expect(wrapper.get('[data-testid="ai-definition-row"]').text()).toContain('Tone')
+    // The System tenant has no AI connections, so the page does not ask for them.
+    expect(listTenantChatConnectionsMock).not.toHaveBeenCalled()
   })
 
   it('shows the stable tenant redirect URI for provider registration', async () => {

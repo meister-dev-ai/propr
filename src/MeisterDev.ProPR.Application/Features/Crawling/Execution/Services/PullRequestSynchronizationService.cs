@@ -47,7 +47,8 @@ public sealed class PullRequestSynchronizationService(
     ICodeInsightHarvestCoverageRecorder? harvestCoverageRecorder = null,
     IThreadPassJobRepository? threadPassJobs = null,
     IReviewPrScanPendingReviewWriter? prScanPendingReviewWriter = null,
-    IDiscussionSynchronizationService? discussions = null) : IPullRequestSynchronizationService
+    IDiscussionSynchronizationService? discussions = null,
+    IPullRequestReviewSuppressionStore? reviewSuppressionStore = null) : IPullRequestSynchronizationService
 {
     private const string ActivationSourceTagName = "pull_request.activation_source";
     private static readonly ActivitySource CrawlingActivitySource = new("MeisterProPR.Crawling", "1.0.0");
@@ -136,6 +137,12 @@ public sealed class PullRequestSynchronizationService(
                             ["Discussion evidence was refreshed; the pull request remains blocked from review processing."]));
                 }
 
+                var onlySuppression = await this.EvaluateSuppressionAsync(liveRequest, ct);
+                if (onlySuppression is not null)
+                {
+                    return CompleteOutcome(activity, startedAt, liveRequest, onlySuppression);
+                }
+
                 var onlyStatuses = new ReviewerThreadStatusSnapshot(liveRequest, new ThreadOwnershipSnapshot(this, liveRequest), observed);
                 var onlyIteration = await this.ResolveIterationIdAsync(liveRequest, ct);
                 var onlyThreadPass = await this.EvaluateThreadPassAsync(liveRequest, onlyIteration, onlyStatuses, ct);
@@ -183,6 +190,12 @@ public sealed class PullRequestSynchronizationService(
             if (request.PullRequestStatus != PrStatus.Active)
             {
                 return CompleteOutcome(activity, startedAt, request, await this.SynchronizeLifecycleAsync(request, ct, observation));
+            }
+
+            var suppression = await this.EvaluateSuppressionAsync(request, ct);
+            if (suppression is not null)
+            {
+                return CompleteOutcome(activity, startedAt, request, suppression);
             }
 
             var ownership = new ThreadOwnershipSnapshot(this, request);
@@ -247,6 +260,12 @@ public sealed class PullRequestSynchronizationService(
             return new PreparedPullRequestSynchronization(request, (_, _) => Task.FromResult(lifecycle));
         }
 
+        var suppressed = await this.EvaluateSuppressionAsync(request, ct);
+        if (suppressed is not null)
+        {
+            return new PreparedPullRequestSynchronization(request, (_, _) => Task.FromResult(suppressed));
+        }
+
         var ownership = new ThreadOwnershipSnapshot(this, request);
         var threadStatuses = new ReviewerThreadStatusSnapshot(request, ownership, observation);
         if (discussions is null)
@@ -292,6 +311,135 @@ public sealed class PullRequestSynchronizationService(
                 }
             });
     }
+
+    /// <summary>
+    ///     Returns the outcome of an automatic pass over a pull request whose review a user stopped at the head commit
+    ///     the pass would review, or <see langword="null" /> when the pass may continue.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Only the crawl and the webhooks are held back; a review someone asks for ends the suppression in its own
+    ///         handler. A new head commit ends the suppression here, and the pass continues as if no review had been
+    ///         stopped. A pass that cannot tell the head commit keeps the suppression, because it cannot see that the pull
+    ///         request changed. A suppression recorded without a head commit takes the head of the first pass that knows
+    ///         one, so the next push ends it. Both writes apply only while the stored suppression is still the one that
+    ///         the pass read, with the same head and the same time, so a user who stops the pull request again in the
+    ///         meantime keeps the later suppression.
+    ///     </para>
+    ///     <para>
+    ///         A failure to read the suppression lets the pass continue. The suppression saves review cost; it must not
+    ///         stop the reviews of every other pull request when the database cannot answer.
+    ///     </para>
+    /// </remarks>
+    private async Task<PullRequestSynchronizationOutcome?> EvaluateSuppressionAsync(
+        PullRequestSynchronizationRequest request,
+        CancellationToken ct)
+    {
+        if (reviewSuppressionStore is null ||
+            request.ActivationSource is not (PullRequestActivationSource.Crawl or PullRequestActivationSource.Webhook))
+        {
+            return null;
+        }
+
+        var key = new PullRequestReviewSuppressionKey(
+            request.ClientId, request.ProviderScopePath, request.ProviderProjectKey, request.RepositoryId, request.PullRequestId);
+        try
+        {
+            var suppression = await reviewSuppressionStore.GetAsync(key, ct);
+            if (suppression is null)
+            {
+                return null;
+            }
+
+            var head = request.ReviewRevision?.HeadSha;
+            if (!SuppressesHead(suppression, head))
+            {
+                await reviewSuppressionStore.ClearIfUnchangedAsync(suppression, ct);
+                logger.LogInformation(
+                    "Automatic reviews of PR #{PullRequestId} resume during {SummaryLabel}: the head moved from {StoppedHead} to {Head} since a user stopped its review.",
+                    request.PullRequestId, request.SummaryLabel, suppression.HeadSha, head);
+                return null;
+            }
+
+            if (head is not null && suppression.HeadSha is null)
+            {
+                await reviewSuppressionStore.RecordHeadAsync(suppression, head, ct);
+            }
+
+            logger.LogInformation(
+                "Skipping automatic review of PR #{PullRequestId} during {SummaryLabel}: a user stopped its review and the head has not changed.",
+                request.PullRequestId, request.SummaryLabel);
+            return SuppressedOutcome(request);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                ex,
+                "Shared synchronization could not read whether automatic reviews of PR {PullRequestId} are paused; the pass continues.",
+                request.PullRequestId);
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     Reads the suppression once more right before an automatic pass queues its review job, and returns the outcome
+    ///     of a suppressed pass when a user stopped the pull request at the head the job would review since the first
+    ///     read.
+    /// </summary>
+    /// <remarks>
+    ///     A stop writes the suppression and then reads the active jobs of the pull request once more. A pass that read
+    ///     no suppression earlier either queues its job before that second read, and the stop finds and stops the job, or
+    ///     it reads the suppression here and queues nothing. The read changes nothing: the first evaluation of the pass
+    ///     already ended a suppression of another head or recorded a missing head. A failure to read lets the pass
+    ///     continue, for the reason given on <see cref="EvaluateSuppressionAsync" />.
+    /// </remarks>
+    private async Task<PullRequestSynchronizationOutcome?> RecheckSuppressionBeforeQueueingAsync(
+        PullRequestSynchronizationRequest request,
+        CancellationToken ct)
+    {
+        if (reviewSuppressionStore is null ||
+            request.ActivationSource is not (PullRequestActivationSource.Crawl or PullRequestActivationSource.Webhook))
+        {
+            return null;
+        }
+
+        try
+        {
+            var suppression = await reviewSuppressionStore.GetAsync(
+                new PullRequestReviewSuppressionKey(
+                    request.ClientId, request.ProviderScopePath, request.ProviderProjectKey, request.RepositoryId, request.PullRequestId),
+                ct);
+            if (suppression is null || !SuppressesHead(suppression, request.ReviewRevision?.HeadSha))
+            {
+                return null;
+            }
+
+            logger.LogInformation(
+                "Skipping automatic review of PR #{PullRequestId} during {SummaryLabel}: a user stopped its review while the pass prepared it.",
+                request.PullRequestId, request.SummaryLabel);
+            return SuppressedOutcome(request);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                ex,
+                "Shared synchronization could not read again whether automatic reviews of PR {PullRequestId} are paused; the pass continues.",
+                request.PullRequestId);
+            return null;
+        }
+    }
+
+    // A suppression holds while the pass sees the head that the stop recorded, or while one of the two heads is unknown.
+    private static bool SuppressesHead(PullRequestReviewSuppression suppression, string? head) =>
+        head is null || suppression.HeadSha is null || string.Equals(head, suppression.HeadSha, StringComparison.OrdinalIgnoreCase);
+
+    private static PullRequestSynchronizationOutcome SuppressedOutcome(PullRequestSynchronizationRequest request) =>
+        new(
+            PullRequestSynchronizationReviewDecision.AutomaticReviewsSuppressed,
+            PullRequestSynchronizationLifecycleDecision.None,
+            [
+                $"Automatic reviews of PR #{request.PullRequestId} are paused until the next push because a user stopped its review; no review job was created during {request.SummaryLabel}.",
+            ]);
 
     private static PullRequestSynchronizationRequest ApplyObservation(PullRequestSynchronizationRequest request, PullRequestThreadSnapshot? observation) =>
         observation is null
@@ -529,6 +677,10 @@ public sealed class PullRequestSynchronizationService(
             iterationId);
 
         job.SetReviewPipelineProfile(await this.ResolveReviewPipelineProfileIdAsync(request, ct));
+        if (clientRegistry is not null)
+        {
+            job.SetFileReviewGrouping(await clientRegistry.GetFileReviewGroupingSettingsAsync(request.ClientId, ct));
+        }
 
         // The same "nothing has changed here" rule runs again when the job executes, where it deletes the
         // job rather than recording a skip. Clearing only the intake copy would leave an explicit request
@@ -554,6 +706,12 @@ public sealed class PullRequestSynchronizationService(
         if (scopeOutcome is not null)
         {
             return MergeOutcome(activeJobReconciliation, scopeOutcome);
+        }
+
+        var suppressed = await this.RecheckSuppressionBeforeQueueingAsync(request, ct);
+        if (suppressed is not null)
+        {
+            return MergeOutcome(activeJobReconciliation, suppressed);
         }
 
         var addResult = await jobs.TryAddIfNoActiveDuplicateAsync(job, ct);
@@ -722,6 +880,7 @@ public sealed class PullRequestSynchronizationService(
         // can see through the job repository. The thread pass is its own entity with its own repository, so it
         // is cancelled here, in the same pass, before the outcome is returned.
         var cancelledThreadPasses = await this.CancelActiveThreadPassesAsync(request, ct);
+        await this.RemoveSuppressionOfClosedPullRequestAsync(request, ct);
 
         var pullRequestStatus = request.PullRequestStatus.ToString().ToLowerInvariant();
         var actionSummaries = new List<string>(2);
@@ -752,6 +911,37 @@ public sealed class PullRequestSynchronizationService(
             PullRequestSynchronizationReviewDecision.None,
             PullRequestSynchronizationLifecycleDecision.CancelledActiveJobs,
             actionSummaries);
+    }
+
+    /// <summary>
+    ///     Removes the pause of automatic reviews that a stop recorded for a pull request that is now merged or closed.
+    ///     No automatic pass reviews such a pull request again, so the pause has no effect left.
+    /// </summary>
+    /// <remarks>
+    ///     A failure is logged and the lifecycle pass continues. The next refresh of the pull request list removes the
+    ///     pause of a pull request that it reads as merged or closed.
+    /// </remarks>
+    private async Task RemoveSuppressionOfClosedPullRequestAsync(PullRequestSynchronizationRequest request, CancellationToken ct)
+    {
+        if (reviewSuppressionStore is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await reviewSuppressionStore.ClearAsync(
+                new PullRequestReviewSuppressionKey(
+                    request.ClientId, request.ProviderScopePath, request.ProviderProjectKey, request.RepositoryId, request.PullRequestId),
+                ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                ex,
+                "Shared synchronization could not remove the pause of automatic reviews of closed PR {PullRequestId}.",
+                request.PullRequestId);
+        }
     }
 
     private async Task<int> CancelActiveThreadPassesAsync(

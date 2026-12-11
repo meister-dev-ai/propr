@@ -439,7 +439,7 @@ public sealed partial class AdoPrFetcher(
             : ToRepoRelativePath(change.Item.Path);
     }
 
-    internal static ChangedFileSummary? CreateSummaryFromChange(GitPullRequestChange change)
+    internal static ChangedFileSummary? CreateSummaryFromChange(GitChange change)
     {
         if (change.Item?.IsFolder == true || string.IsNullOrEmpty(change.Item?.Path))
         {

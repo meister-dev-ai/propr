@@ -94,7 +94,7 @@ mirror's object store. The worktree is removed when the job is released or
 published, and where that removal fails the directory stays until the retention sweep takes it, so a
 checkout can outlive its review by `REVIEW_WORKSPACE_RETENTION_MINUTES`. The mirror is not removed when
 the job ends: it is kept for the next review of that repository, and evicted only when the mirrors
-together exceed `REVIEW_WORKSPACE_MAX_CACHE_SIZE_MEGABYTES`. A runner keeps one working copy per job
+and the checkouts of the chat together exceed `REVIEW_WORKSPACE_MAX_CACHE_SIZE_MEGABYTES`. A runner keeps one working copy per job
 under `RUNNER_WORK_ROOT`, in plain text, for as long as the job runs. The host owns the remanence
 window; see the note in [configuration.md](../operate/configuration.md).
 

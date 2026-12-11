@@ -144,7 +144,8 @@ public sealed class AdoCommentPoster(
                     token)
                 : null,
             cancellationToken,
-            publicationContext?.SourceHeadSha, badgeStyle);
+            publicationContext?.SourceHeadSha, badgeStyle,
+            publicationContext?.BeforeWrite);
     }
 
     /// <summary>
@@ -170,8 +171,31 @@ public sealed class AdoCommentPoster(
         ReviewerIdentity? publicationIdentity,
         AdoReplyFactory? replyFactory,
         CancellationToken cancellationToken,
-        string? sourceHeadSha = null, FindingBadgeStyle badgeStyle = FindingBadgeStyle.ShieldsIo)
+        string? sourceHeadSha = null, FindingBadgeStyle badgeStyle = FindingBadgeStyle.ShieldsIo,
+        Func<CancellationToken, Task>? beforeWrite = null)
     {
+        // Every thread and every reply goes out through one of the two factories, so the check before each write wraps
+        // them. The check cancels the token it is given when it ends the publication, which lets its exception past the
+        // per-thread failure handling.
+        if (beforeWrite is not null)
+        {
+            var createThread = threadFactory;
+            threadFactory = async (message, threadContext, prThreadContext, token) =>
+            {
+                await beforeWrite(token);
+                return await createThread(message, threadContext, prThreadContext, token);
+            };
+
+            if (replyFactory is { } createReply)
+            {
+                replyFactory = async (threadId, message, token) =>
+                {
+                    await beforeWrite(token);
+                    return await createReply(threadId, message, token);
+                };
+            }
+        }
+
         var diagnostics = new PostingDiagnosticsBuilder(
             result.Comments.Count + result.CarriedForwardCandidatesSkipped,
             result.CarriedForwardCandidatesSkipped,
@@ -180,37 +204,49 @@ public sealed class AdoCommentPoster(
 
         var state = new PostingState { SourceHeadSha = sourceHeadSha, BadgeStyle = badgeStyle };
 
-        await this.PostSummaryThreadIfNeededAsync(
-            result,
-            existingThreads,
-            botId,
-            publicationIdentity,
-            threadFactory,
-            replyFactory,
-            diagnostics,
-            state,
-            cancellationToken);
-
-        for (var ordinal = 0; ordinal < result.Comments.Count; ordinal++)
+        try
         {
-            diagnostics.CurrentOrdinal = ordinal;
-            await this.PostInlineCommentIfNotSuppressedAsync(
-                result.Comments[ordinal],
-                ordinal,
+            await this.PostSummaryThreadIfNeededAsync(
+                result,
                 existingThreads,
                 botId,
-                clientId,
-                organizationUrl,
-                projectId,
-                repositoryId,
-                pullRequestId,
-                iterationId,
-                compareToIterationId,
-                changeTrackingIds,
+                publicationIdentity,
                 threadFactory,
+                replyFactory,
                 diagnostics,
                 state,
                 cancellationToken);
+
+            for (var ordinal = 0; ordinal < result.Comments.Count; ordinal++)
+            {
+                diagnostics.CurrentOrdinal = ordinal;
+                await this.PostInlineCommentIfNotSuppressedAsync(
+                    result.Comments[ordinal],
+                    ordinal,
+                    existingThreads,
+                    botId,
+                    clientId,
+                    organizationUrl,
+                    projectId,
+                    repositoryId,
+                    pullRequestId,
+                    iterationId,
+                    compareToIterationId,
+                    changeTrackingIds,
+                    threadFactory,
+                    diagnostics,
+                    state,
+                    cancellationToken);
+            }
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+        {
+            // The threads posted before the cancellation exist on the pull request. The exception carries their
+            // diagnostics, so the orchestration records them and a later review does not post the same findings again.
+            // A request that was in flight when the token was cancelled can fail with an error that is not a
+            // cancellation. The per-thread failure handling does not catch errors while the token is cancelled, so the
+            // error arrives here, and the publication ended through the cancellation in that case as well.
+            throw new ReviewPublicationInterruptedException(diagnostics.Build(), ex, cancellationToken);
         }
 
         var built = diagnostics.Build();

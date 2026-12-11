@@ -17,6 +17,10 @@ public interface IClientTokenUsageRepository
     ///     attributable to a logical model (raw model / non-logical-model call), and for
     ///     <paramref name="providerKind" /> when the provider behind the call could not be determined.
     /// </summary>
+    /// <remarks>
+    ///     The row is approximate when <paramref name="costIsApproximate" /> is set or <paramref name="estimatedCostUsd" />
+    ///     is null, and it stays approximate for the rest of the day, because its sum holds the approximate part.
+    /// </remarks>
     Task UpsertAsync(
         Guid clientId,
         string modelId,
@@ -29,7 +33,8 @@ public interface IClientTokenUsageRepository
         long reasoningTokens = 0,
         decimal? estimatedCostUsd = null,
         string logicalModelName = "",
-        string providerKind = "");
+        string providerKind = "",
+        bool costIsApproximate = false);
 
     /// <summary>
     ///     Returns all samples for <paramref name="clientId" /> whose date falls within the

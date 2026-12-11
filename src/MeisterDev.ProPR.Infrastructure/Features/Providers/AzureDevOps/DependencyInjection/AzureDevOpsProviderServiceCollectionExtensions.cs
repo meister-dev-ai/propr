@@ -1,6 +1,9 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.Features.PullRequestIndex;
+using MeisterDev.ProPR.Application.Features.PullRequestView;
+using MeisterDev.ProPR.Application.Features.PersonalScmCredentials;
 using Azure.Core;
 using MeisterDev.Ai.Providers.Egress;
 using MeisterDev.ProPR.Application.Features.Crawling.Webhooks.Ports;
@@ -21,6 +24,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Webhooks;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.SubmitReviewJob;
 using Microsoft.Extensions.Logging;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Persistence;
+using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Discovery;
 
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.DependencyInjection;
@@ -113,6 +117,17 @@ internal static class AzureDevOpsProviderServiceCollectionExtensions
         services.TryAddScoped<AdoThreadClient>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewThreadStatusWriter, AdoThreadClient>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IProviderReviewerThreadStatusFetcher, AdoReviewerThreadStatusFetcher>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPersonalScmTokenProbe, AdoPersonalTokenProbe>());
+
+        // The pull request index and the PR view read Azure DevOps through the connection factory, which the stub mode
+        // does not register. Without these providers the index reports Azure DevOps repositories as not listable, and
+        // the PR view reads no Azure DevOps pull request live.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestIndexProvider, AdoPullRequestIndexProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestClassificationProvider, AdoPullRequestClassificationProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestViewReader, AdoPullRequestViewReader>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestReadinessReader, AdoPullRequestViewReader>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestCommentWriter, AdoPullRequestCommentWriter>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestActionWriter, AdoPullRequestActionWriter>());
 
         return services;
     }

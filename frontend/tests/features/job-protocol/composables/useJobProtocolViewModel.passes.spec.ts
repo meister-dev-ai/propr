@@ -20,6 +20,11 @@ vi.mock('@/services/api', () => ({
     UnauthorizedError: class UnauthorizedError extends Error {},
 }))
 
+const mockFetchFindingClassifications = vi.fn()
+vi.mock('@/services/codeInsightFindingsService', () => ({
+    fetchFindingClassifications: (...args: unknown[]) => mockFetchFindingClassifications(...args),
+}))
+
 vi.mock('markdown-it', () => ({
     default: class {
         render(s: string) {
@@ -57,7 +62,10 @@ const sampleDetail = {
     completedAt: '2024-01-01T00:01:00Z',
 }
 
-function mockProtocols(protocols: Array<Record<string, unknown>>) {
+function mockProtocols(
+    protocols: Array<Record<string, unknown>>,
+    result: { status: string; result: { summary: string; comments: Array<Record<string, unknown>> } } = sampleResult,
+) {
     mockGet.mockImplementation((path: string, options?: { params?: { path?: { protocolId?: string } } }) => {
         if (path === '/jobs/{id}/protocol/{protocolId}') {
             const id = options?.params?.path?.protocolId
@@ -70,7 +78,7 @@ function mockProtocols(protocols: Array<Record<string, unknown>>) {
         if (path === '/jobs/{id}') {
             return Promise.resolve({ data: sampleDetail, response: { ok: true } })
         }
-        return Promise.resolve({ data: sampleResult, response: { ok: true } })
+        return Promise.resolve({ data: result, response: { ok: true } })
     })
 }
 
@@ -258,6 +266,104 @@ describe('useJobProtocolViewModel — URL deep-link sync', () => {
         expect(vm.activeTab).toBe('traces')
         expect(vm.activePassId).toBe('pass-bar')
         expect(vm.activeFile?.path).toBe('src/bar.ts')
+    })
+
+    it('opens the current grouped baseline for a file-only trace URL', async () => {
+        const file = 'src/caller.ts'
+        mockRoute.query = { file, view: 'traces' }
+        mockProtocols([
+            { ...baseProtocol, id: 'previous-file', label: file, attemptNumber: 1, passKind: 'Baseline' },
+            { ...baseProtocol, id: 'inherited-file', label: file, attemptNumber: 5, passKind: 'Baseline', isInherited: true },
+            {
+                ...baseProtocol,
+                id: 'group',
+                label: 'Group 1',
+                attemptNumber: 2,
+                passKind: 'Baseline',
+                reviewGroup: {
+                    label: 'Group 1',
+                    filePaths: [file, 'src/callee.ts'],
+                    estimatedInputTokens: 200,
+                    inputTokenBudget: 800,
+                },
+            },
+            {
+                ...baseProtocol,
+                id: 'augmentation',
+                label: file,
+                attemptNumber: 2,
+                passKind: 'MultiPassUnion',
+                startedAt: '2024-01-01T00:02:00Z',
+            },
+        ])
+
+        const vm = await mountViewModel()
+        expect(vm.activePassId).toBe('group')
+
+        mockRoute.query = { file, pass: 'augmentation', view: 'traces' }
+        await flushPromises()
+        expect(vm.activePassId).toBe('augmentation')
+
+        mockRoute.query = { file, view: 'traces' }
+        await flushPromises()
+        expect(vm.activePassId).toBe('group')
+    })
+
+    it('opens a newer standalone baseline after an earlier grouped attempt', async () => {
+        const file = 'src/caller.ts'
+        mockRoute.query = { file, view: 'traces' }
+        mockProtocols([
+            {
+                ...baseProtocol,
+                id: 'group',
+                label: 'Group 1',
+                attemptNumber: 1,
+                passKind: 'Baseline',
+                reviewGroup: {
+                    label: 'Group 1',
+                    filePaths: [file, 'src/callee.ts'],
+                    estimatedInputTokens: 200,
+                    inputTokenBudget: 800,
+                },
+            },
+            { ...baseProtocol, id: 'current-file', label: file, attemptNumber: 2, passKind: 'Baseline' },
+        ])
+
+        const vm = await mountViewModel()
+        expect(vm.activePassId).toBe('current-file')
+    })
+
+    it('keeps the selected pass when classifications finish loading during a refresh', async () => {
+        const passes = [
+            { ...baseProtocol, id: 'pass-foo', label: 'src/foo.ts', passKind: 'Baseline' },
+            { ...baseProtocol, id: 'pass-bar', label: 'src/bar.ts', passKind: 'Baseline' },
+        ]
+        mockRoute.query = { pass: 'pass-foo', view: 'traces' }
+        mockProtocols(passes)
+        const vm = await mountViewModel()
+        expect(vm.activePassId).toBe('pass-foo')
+
+        let completeClassifications!: (classifications: []) => void
+        mockFetchFindingClassifications.mockReturnValueOnce(new Promise<[]>(resolve => {
+            completeClassifications = resolve
+        }))
+        mockProtocols(passes, {
+            status: 'completed',
+            result: { summary: 'ok', comments: [{ filePath: 'src/foo.ts', message: 'Finding' }] },
+        })
+
+        const reload = vm.reload()
+        await flushPromises()
+        expect(mockFetchFindingClassifications).toHaveBeenCalledWith('job-abc')
+
+        vm.selectFile('src/bar.ts')
+        await flushPromises()
+        completeClassifications([])
+        await reload
+        await flushPromises()
+
+        expect(vm.activePassId).toBe('pass-bar')
+        expect(mockReplace.mock.lastCall?.[0]?.query?.pass).toBe('pass-bar')
     })
 
     it('mirrors selection changes into the URL via router.replace', async () => {

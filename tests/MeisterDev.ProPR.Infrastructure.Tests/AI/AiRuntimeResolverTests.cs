@@ -1,15 +1,20 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.Ai.Providers.Declaration;
 using MeisterDev.Ai.Providers.Drivers;
 using MeisterDev.Ai.Providers.Enums;
 using MeisterDev.ProPR.Application.AI;
 using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Exceptions;
+using MeisterDev.ProPR.Application.Features.Chat;
+using MeisterDev.ProPR.Application.Features.Licensing.Models;
+using MeisterDev.ProPR.Application.Features.Licensing.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.AI;
+using MeisterDev.ProPR.Infrastructure.Repositories;
 using MeisterDev.ProPR.Infrastructure.Tests.Repositories;
 using Microsoft.Extensions.AI;
 using NSubstitute;
@@ -24,6 +29,8 @@ namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 /// </summary>
 public sealed class AiRuntimeResolverTests
 {
+    private const string UnlicensedMessage = "This installation's license does not cover the AI chat.";
+
     private static readonly Guid ClientId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000042");
 
     private readonly IAiConnectionRepository _repository = Substitute.For<IAiConnectionRepository>();
@@ -473,11 +480,275 @@ public sealed class AiRuntimeResolverTests
     // Every resolver is built against a stated policy. A test that is not about the policy states an unrestricted
     // one, so nothing here depends on what an absent policy provider would have done. The registry defaults to
     // one that serves no family, so a test about the base URL is not also a test about a declaration.
+    // A client uses a model of a tenant connection for chat: the resolver loads the connection by its identifier, because
+    // a tenant connection belongs to no client, and builds the runtime with the level of the stored permission.
+    [Fact]
+    public async Task ResolveChatRuntimeForUseAsync_BuildsTheRuntimeOfATenantConnectionModel()
+    {
+        var tenantId = Guid.NewGuid();
+        var (connection, model) = TenantChatConnection(tenantId);
+        var (uses, guard, clients) = this.ChatUse(model, connection, tenantId, "high");
+        var expected = Substitute.For<IResolvedAiChatRuntime>();
+        this._runtimeFactory.CreateChatRuntime(
+                connection,
+                model,
+                Arg.Is<AiPurposeBindingDto>(binding => binding.ReasoningLevel == "high" && binding.ProtocolMode == ProviderDeclaredProtocolModes.Auto),
+                Arg.Any<string?>())
+            .Returns(expected);
+
+        var runtime = await this.Sut(clientModelUses: uses, scopeGuard: guard, clients: clients)
+            .ResolveChatRuntimeForUseAsync(ClientId, model.Id, ClientAiModelUse.Chat, ct: CancellationToken.None);
+
+        Assert.Same(expected, runtime);
+    }
+
+    [Fact]
+    public async Task ResolveChatRuntimeForUseAsync_RefusesAModelOfAnotherTenant()
+    {
+        var (connection, model) = TenantChatConnection(Guid.NewGuid());
+        var (uses, guard, clients) = this.ChatUse(model, connection, Guid.NewGuid(), null);
+
+        var exception = await Assert.ThrowsAsync<ChatModelNotAllowedException>(() => this.Sut(clientModelUses: uses, scopeGuard: guard, clients: clients)
+            .ResolveChatRuntimeForUseAsync(ClientId, model.Id, ClientAiModelUse.Chat, ct: CancellationToken.None));
+
+        Assert.Equal("The connection belongs to another tenant.", exception.Message);
+        Assert.Equal("model_not_allowed", exception.Code);
+        this._runtimeFactory.DidNotReceiveWithAnyArgs().CreateChatRuntime(null!, null!, null!);
+    }
+
+    // A model that the client no longer allows is refused even though its connection is still usable.
+    [Fact]
+    public async Task ResolveChatRuntimeForUseAsync_RefusesAModelWithoutAStoredPermission()
+    {
+        var tenantId = Guid.NewGuid();
+        var (connection, model) = TenantChatConnection(tenantId);
+        var (uses, guard, clients) = this.ChatUse(model, connection, tenantId, null);
+        uses.GetModelUseAsync(ClientId, model.Id, ClientAiModelUse.Chat, Arg.Any<CancellationToken>()).Returns((ChatModelUseRow?)null);
+
+        await Assert.ThrowsAsync<ChatModelNotAllowedException>(() => this.Sut(clientModelUses: uses, scopeGuard: guard, clients: clients)
+            .ResolveChatRuntimeForUseAsync(ClientId, model.Id, ClientAiModelUse.Chat, ct: CancellationToken.None));
+        this._runtimeFactory.DidNotReceiveWithAnyArgs().CreateChatRuntime(null!, null!, null!);
+    }
+
+    // The level of the stored permission reaches the request that the runtime sends, as the level of a logical model does.
+    [Fact]
+    public async Task ResolveChatRuntimeForUseAsync_AppliesTheLevelOfTheStoredPermission()
+    {
+        var tenantId = Guid.NewGuid();
+        var (connection, model) = TenantChatConnection(tenantId);
+        var (uses, guard, clients) = this.ChatUse(model, connection, tenantId, "high");
+        var inner = Substitute.For<IChatClient>();
+        ChatOptions? sent = null;
+        inner.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Do<ChatOptions?>(options => sent = options), Arg.Any<CancellationToken>())
+            .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")));
+        this._runtimeFactory.CreateChatRuntime(connection, model, Arg.Any<AiPurposeBindingDto>(), Arg.Any<string?>())
+            .Returns(call => new ResolvedAiChatRuntime(
+                connection,
+                model,
+                call.ArgAt<AiPurposeBindingDto>(2),
+                inner,
+                new AgentReviewRuntimeCapabilities(false, false, false, PrefersResponsesApi: true)));
+
+        var runtime = await this.Sut(clientModelUses: uses, scopeGuard: guard, clients: clients)
+            .ResolveChatRuntimeForUseAsync(ClientId, model.Id, ClientAiModelUse.Chat, ct: CancellationToken.None);
+        await runtime.ChatClient.GetResponseAsync([new ChatMessage(ChatRole.User, "question")], new ChatOptions());
+
+        Assert.Equal("high", runtime.LogicalModelReasoningLevel);
+        Assert.Equal("high", sent!.ShapedReasoningLevel());
+    }
+
+    // A queued chat turn stored the level of the permission when ProPR accepted the message, and that level replaces the
+    // level that the permission holds now. A turn that stored no level answers with the default level of the model. The
+    // permission itself is still checked.
+    [Theory]
+    [InlineData("low", "low")]
+    [InlineData(null, null)]
+    public async Task ResolveChatRuntimeForUseAsync_AppliesAStoredLevelInPlaceOfTheLevelOfThePermission(string? stored, string? expected)
+    {
+        var tenantId = Guid.NewGuid();
+        var (connection, model) = TenantChatConnection(tenantId);
+        var (uses, guard, clients) = this.ChatUse(model, connection, tenantId, "high");
+        var inner = Substitute.For<IChatClient>();
+        ChatOptions? sent = null;
+        inner.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Do<ChatOptions?>(options => sent = options), Arg.Any<CancellationToken>())
+            .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")));
+        this._runtimeFactory.CreateChatRuntime(connection, model, Arg.Any<AiPurposeBindingDto>(), Arg.Any<string?>())
+            .Returns(call => new ResolvedAiChatRuntime(
+                connection,
+                model,
+                call.ArgAt<AiPurposeBindingDto>(2),
+                inner,
+                new AgentReviewRuntimeCapabilities(false, false, false, PrefersResponsesApi: true)));
+
+        var runtime = await this.Sut(clientModelUses: uses, scopeGuard: guard, clients: clients)
+            .ResolveChatRuntimeForUseAsync(ClientId, model.Id, ClientAiModelUse.Chat, new AiReasoningLevelOverride(stored), CancellationToken.None);
+        await runtime.ChatClient.GetResponseAsync([new ChatMessage(ChatRole.User, "question")], new ChatOptions());
+
+        Assert.Equal(expected, runtime.LogicalModelReasoningLevel);
+        Assert.Equal(expected, sent!.ShapedReasoningLevel());
+        await uses.Received(1).GetModelUseAsync(ClientId, model.Id, ClientAiModelUse.Chat, Arg.Any<CancellationToken>());
+    }
+
+    // The real scope guard applies the tenant's list of provider families. A permission stored before the tenant changed
+    // the list is refused with the reason of the policy, before a runtime is built.
+    [Fact]
+    public async Task ResolveChatRuntimeForUseAsync_RefusesAProviderThatTheTenantDoesNotPermit()
+    {
+        var tenantId = Guid.NewGuid();
+        var (connection, model) = TenantChatConnection(tenantId);
+        var (uses, _, clients) = this.ChatUse(model, connection, tenantId, null);
+
+        // The policy is read before the substitute policy provider is configured, as in the tests above.
+        var restricted = TenantProviderPolicy.FromStored(["Acme.Llm"], [], DeclaringProviderFamilies.None());
+        var policies = Substitute.For<ITenantProviderPolicyProvider>();
+        policies.GetForTenantAsync(tenantId, Arg.Any<CancellationToken>()).Returns(restricted);
+        var guard = new AiConnectionScopeGuard(clients, policies, DeclaringProviderFamilies.None());
+
+        var exception = await Assert.ThrowsAsync<ChatModelNotAllowedException>(() => this.Sut(clientModelUses: uses, scopeGuard: guard, clients: clients)
+            .ResolveChatRuntimeForUseAsync(ClientId, model.Id, ClientAiModelUse.Chat, ct: CancellationToken.None));
+
+        Assert.Contains("'Acme.Llm'", exception.Message, StringComparison.Ordinal);
+        Assert.StartsWith("Connection ", exception.Message, StringComparison.Ordinal);
+        this._runtimeFactory.DidNotReceiveWithAnyArgs().CreateChatRuntime(null!, null!, null!);
+    }
+
+    // Without the capability ai-chat, the resolver refuses a chat model before it reads the permission of the client, so a
+    // model that the client selected while the capability was available is refused as well.
+    [Fact]
+    public async Task ResolveChatRuntimeForUseAsync_WithoutTheCapabilityRefusesBeforeItReadsThePermission()
+    {
+        var tenantId = Guid.NewGuid();
+        var (connection, model) = TenantChatConnection(tenantId);
+        var (uses, guard, clients) = this.ChatUse(model, connection, tenantId, null);
+
+        var exception = await Assert.ThrowsAsync<ChatUnlicensedException>(() => this
+            .Sut(clientModelUses: uses, scopeGuard: guard, clients: clients, licensing: Licensing(aiChat: false))
+            .ResolveChatRuntimeForUseAsync(ClientId, model.Id, ClientAiModelUse.Chat, ct: CancellationToken.None));
+
+        Assert.Equal("chat_unlicensed", exception.Code);
+        Assert.Equal(UnlicensedMessage, exception.Message);
+        await uses.DidNotReceiveWithAnyArgs().GetModelUseAsync(default, default, default, default);
+        await this._repository.DidNotReceiveWithAnyArgs().GetByIdAsync(default, default);
+        this._runtimeFactory.DidNotReceiveWithAnyArgs().CreateChatRuntime(null!, null!, null!);
+    }
+
+    // The capability ai-chat covers the chat and not the use Fix of change jobs, so a model of that use reaches the rules of
+    // the permission without the capability.
+    [Fact]
+    public async Task ResolveChatRuntimeForUseAsync_WithoutTheCapabilityReadsThePermissionOfAFixModel()
+    {
+        var tenantId = Guid.NewGuid();
+        var (connection, model) = TenantChatConnection(tenantId);
+        var (uses, guard, clients) = this.ChatUse(model, connection, tenantId, null);
+
+        var exception = await Assert.ThrowsAsync<ChatModelNotAllowedException>(() => this
+            .Sut(clientModelUses: uses, scopeGuard: guard, clients: clients, licensing: Licensing(aiChat: false))
+            .ResolveChatRuntimeForUseAsync(ClientId, model.Id, ClientAiModelUse.Fix, ct: CancellationToken.None));
+
+        Assert.Equal("The client does not allow this model for fixes.", exception.Message);
+        await uses.Received(1).GetModelUseAsync(ClientId, model.Id, ClientAiModelUse.Fix, Arg.Any<CancellationToken>());
+    }
+
+    // Without the capability, a model that the client allows for fixes resolves to the runtime of its connection, with the
+    // level of the stored permission.
+    [Fact]
+    public async Task ResolveChatRuntimeForUseAsync_WithoutTheCapabilityResolvesAFixModel()
+    {
+        var tenantId = Guid.NewGuid();
+        var (connection, model) = TenantChatConnection(tenantId);
+        var (uses, guard, clients) = this.ChatUse(model, connection, tenantId, "high", ClientAiModelUse.Fix);
+        var expected = Substitute.For<IResolvedAiChatRuntime>();
+        this._runtimeFactory.CreateChatRuntime(
+                connection,
+                model,
+                Arg.Is<AiPurposeBindingDto>(binding => binding.ReasoningLevel == "high"),
+                Arg.Any<string?>())
+            .Returns(expected);
+
+        var runtime = await this.Sut(clientModelUses: uses, scopeGuard: guard, clients: clients, licensing: Licensing(aiChat: false))
+            .ResolveChatRuntimeForUseAsync(ClientId, model.Id, ClientAiModelUse.Fix, ct: CancellationToken.None);
+
+        Assert.Same(expected, runtime);
+    }
+
+    // A composition without the licensing service resolves no model of a client use, as one without the chat settings
+    // store does, so no chat model passes without the check of the license.
+    [Fact]
+    public async Task ResolveChatRuntimeForUseAsync_WithoutTheLicensingServiceRefusesEveryUse()
+    {
+        var tenantId = Guid.NewGuid();
+        var (connection, model) = TenantChatConnection(tenantId);
+        var (uses, guard, clients) = this.ChatUse(model, connection, tenantId, null);
+        var resolver = new AiRuntimeResolver(
+            this._repository,
+            this._runtimeFactory,
+            Policies(),
+            DeclaringProviderFamilies.None(),
+            clientModelUses: uses,
+            scopeGuard: guard,
+            clients: clients);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            resolver.ResolveChatRuntimeForUseAsync(ClientId, model.Id, ClientAiModelUse.Chat, ct: CancellationToken.None));
+        await uses.DidNotReceiveWithAnyArgs().GetModelUseAsync(default, default, default, default);
+    }
+
+    // Every capability is available except ai-chat when aiChat is false, so a check of another capability does not refuse.
+    private static ILicensingCapabilityService Licensing(bool aiChat)
+    {
+        var licensing = Substitute.For<ILicensingCapabilityService>();
+        licensing.GetCapabilityAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var key = call.ArgAt<string>(0);
+            var available = aiChat || !string.Equals(key, PremiumCapabilityKey.AiChat, StringComparison.Ordinal);
+            return new CapabilitySnapshot(
+                key, key, true, PremiumCapabilityOverrideState.Default, available, available ? null : UnlicensedMessage,
+                available ? null : PremiumCapabilityUnavailableReason.NotInLicense);
+        });
+        return licensing;
+    }
+
+    private static (AiConnectionDto Connection, AiConfiguredModelDto Model) TenantChatConnection(Guid tenantId)
+    {
+        var model = AiConnectionTestFactory.CreateChatModel("gpt-chat");
+        var connection = AiConnectionTestFactory.CreateConnection(ClientId, [model]) with
+        {
+            ClientId = null,
+            TenantId = tenantId,
+            IsActive = false,
+            ChatUseAllowed = true,
+            Verification = new AiVerificationResultDto(AiVerificationStatus.Verified),
+        };
+        return (connection, model);
+    }
+
+    private (IChatSettingsStore Uses, IAiConnectionScopeGuard Guard, IClientRegistry Clients) ChatUse(
+        AiConfiguredModelDto model,
+        AiConnectionDto connection,
+        Guid clientTenantId,
+        string? level,
+        ClientAiModelUse use = ClientAiModelUse.Chat)
+    {
+        var uses = Substitute.For<IChatSettingsStore>();
+        uses.GetModelUseAsync(ClientId, model.Id, use, Arg.Any<CancellationToken>())
+            .Returns(new ChatModelUseRow(model.Id, connection.Id, true, level));
+        this._repository.GetByIdAsync(connection.Id, Arg.Any<CancellationToken>()).Returns(connection);
+        var clients = Substitute.For<IClientRegistry>();
+        clients.GetTenantIdAsync(ClientId, Arg.Any<CancellationToken>()).Returns(clientTenantId);
+        var guard = Substitute.For<IAiConnectionScopeGuard>();
+        guard.ValidateAsync(connection, clientTenantId, Arg.Any<CancellationToken>()).Returns((string?)null);
+        return (uses, guard, clients);
+    }
+
     private AiRuntimeResolver Sut(
         ILogicalModelResolver? logicalModelResolver = null,
         ILogicalModelCatalogRepository? logicalModelCatalog = null,
         ITenantProviderPolicyProvider? providerPolicies = null,
-        IAiProviderDriverRegistry? providerDrivers = null)
+        IAiProviderDriverRegistry? providerDrivers = null,
+        IChatSettingsStore? clientModelUses = null,
+        IAiConnectionScopeGuard? scopeGuard = null,
+        IClientRegistry? clients = null,
+        ILicensingCapabilityService? licensing = null)
     {
         return new AiRuntimeResolver(
             this._repository,
@@ -485,6 +756,10 @@ public sealed class AiRuntimeResolverTests
             providerPolicies ?? Policies(),
             providerDrivers ?? DeclaringProviderFamilies.None(),
             logicalModelResolver,
-            logicalModelCatalog);
+            logicalModelCatalog,
+            clientModelUses,
+            scopeGuard,
+            clients,
+            licensing ?? Licensing(aiChat: true));
     }
 }

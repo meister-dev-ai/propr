@@ -80,7 +80,8 @@ public sealed partial class ClientTokenUsageController(
                 s.ReasoningTokens,
                 s.EstimatedCostUsd,
                 s.LogicalModelName,
-                s.ProviderKind))
+                s.ProviderKind,
+                s.CostIsApproximate))
             .ToList();
 
         var totalEstimatedCostUsd = sampleDtos.Any(s => s.EstimatedCostUsd.HasValue)
@@ -97,7 +98,8 @@ public sealed partial class ClientTokenUsageController(
             sampleDtos.Sum(s => s.CachedInputTokens),
             sampleDtos.Sum(s => s.CacheWriteTokens),
             sampleDtos.Sum(s => s.ReasoningTokens),
-            totalEstimatedCostUsd);
+            totalEstimatedCostUsd,
+            sampleDtos.Any(s => s.CostIsApproximate));
 
         LogTokenUsageQueried(logger, clientId, fromDate, toDate);
         return this.Ok(dto);

@@ -358,6 +358,14 @@ public sealed class GoogleVertexProviderDriverTests
         Assert.True(Driver().GetChatRuntimeCapabilities(GeminiEndpoint(), model, ProviderDeclaredProtocolModes.Auto).SupportsPromptCaching);
     }
 
+    [Fact]
+    public void StreamingIsClaimed()
+    {
+        var model = new ProviderModelDescriptor(Guid.NewGuid(), "gemini-3-pro", [ProviderDeclaredProtocolModes.Auto]);
+
+        Assert.True(Driver().GetChatRuntimeCapabilities(GeminiEndpoint(), model, ProviderDeclaredProtocolModes.Auto).SupportsStreaming);
+    }
+
     // The transport rides on the endpoint, because the driver is constructed once for the family and every
     // connection of it is reached through the client factory the host attaches to that connection.
     private static ProviderEndpoint GeminiEndpoint(HttpMessageHandler? wire = null)

@@ -15,7 +15,7 @@ using Microsoft.Extensions.Options;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
 
-internal sealed class GitReviewRepositoryWorkspaceManager(
+internal sealed partial class GitReviewRepositoryWorkspaceManager(
     IOptions<ReviewWorkspaceOptions> options,
     IReviewWorkspaceRemoteResolver remoteResolver,
     GitCommandRunner gitCommandRunner,
@@ -85,6 +85,10 @@ internal sealed class GitReviewRepositoryWorkspaceManager(
             await mirrorLock.WaitAsync(ct);
             try
             {
+                // The mirror and the workspace count as held from here until the lease holds them, so a cleanup sweep
+                // that runs while the workspace is prepared, also the periodic one, leaves both in place.
+                using var mirrorHold = cleanupService.HoldForPreparation(this.GetMirrorPath(remote));
+                using var workspaceHold = cleanupService.HoldForPreparation(this.GetWorkspaceRoot(request, remote));
                 var lease = await this.PrepareWorkspaceAsync(request, remote, transportArguments, ct);
                 cleanupService.RegisterLease(lease);
                 var workspace = new GitReviewRepositoryWorkspace(
@@ -142,82 +146,9 @@ internal sealed class GitReviewRepositoryWorkspaceManager(
         IReadOnlyList<string> transportArguments,
         CancellationToken ct)
     {
-        var mirrorsRoot = Path.Combine(options.Value.RootPath, "mirrors");
-        var workspacesRoot = Path.Combine(options.Value.RootPath, "workspaces");
-        Directory.CreateDirectory(mirrorsRoot);
-        Directory.CreateDirectory(workspacesRoot);
-
-        var mirrorPath = Path.Combine(mirrorsRoot, ComputeStableKey(remote.RepositoryKey));
-        if (!Directory.Exists(mirrorPath))
-        {
-            Directory.CreateDirectory(mirrorPath);
-            var initResult = await gitCommandRunner.RunAsync(
-                mirrorPath,
-                ["init", "--bare"],
-                null,
-                ct);
-            initResult.EnsureSuccess("init bare mirror", "git init --bare");
-        }
-
+        Directory.CreateDirectory(Path.Combine(options.Value.RootPath, "workspaces"));
         var authEnvironment = BuildAuthEnvironment(remote.AuthorizationHeader);
-        var pruneResult = await gitCommandRunner.RunAsync(mirrorPath, ["worktree", "prune"], null, ct);
-        pruneResult.EnsureSuccess("prune worktrees", "git worktree prune");
-
-        // The URL is updated in place rather than the remote being removed and added again. Git records a
-        // mirror's partial-clone state on the remote — the filter it was fetched with, and whether it may
-        // fetch missing objects on demand — so removing the remote discards it. The policy alignment below
-        // reads that state to decide whether this mirror has to be told to bring down the contents an
-        // earlier filtered fetch omitted, and would see a mirror that had never been filtered. The mirror
-        // would then keep its missing objects with nothing left to fetch them from.
-        var setUrlResult = await gitCommandRunner.RunAsync(
-            mirrorPath,
-            ["remote", "set-url", "origin", remote.RemoteUrl],
-            authEnvironment,
-            ct);
-        if (setUrlResult.ExitCode != 0)
-        {
-            // No such remote yet, which is the case for a mirror this preparation just created.
-            var addRemoteResult = await gitCommandRunner.RunAsync(
-                mirrorPath,
-                ["remote", "add", "origin", remote.RemoteUrl],
-                authEnvironment,
-                ct);
-            addRemoteResult.EnsureSuccess("add remote", "git remote add origin <remote>");
-        }
-
-        var leftPartialClone = await this.FetchMirrorAsync(
-            mirrorPath,
-            remote,
-            authEnvironment,
-            transportArguments,
-            request.MaxRepositoryMegabytes,
-            ct);
-
-        if (leftPartialClone)
-        {
-            // Every object is present now, so the mirror no longer needs a promisor remote. Leaving it set
-            // would keep reads able to reach the server for objects, which the policy just stopped.
-            var unsetPromisorResult = await gitCommandRunner.RunAsync(
-                mirrorPath,
-                ["config", "--local", "--unset-all", "remote.origin.promisor"],
-                authEnvironment,
-                ct);
-
-            // Exit code 5 is "no such key", which is the normal answer for a filtered mirror whose promisor
-            // setting was already gone. Anything else left the mirror marked as a promisor repository, so it
-            // is reported: the objects are all present, and reads will not need the server, but the mirror
-            // does not match the policy and the next preparation will not try this again.
-            if (unsetPromisorResult.ExitCode is not (0 or 5))
-            {
-                logger.LogWarning(
-                    "Mirror {MirrorPath} left the blobless policy but remote.origin.promisor could not be cleared (exit code {ExitCode}): {Error}",
-                    mirrorPath,
-                    unsetPromisorResult.ExitCode,
-                    unsetPromisorResult.StandardError.Trim());
-            }
-        }
-
-        await this.RepackMirrorIfNeededAsync(mirrorPath, authEnvironment, ct);
+        var mirrorPath = await this.PrepareMirrorAsync(remote, transportArguments, request.MaxRepositoryMegabytes, ct);
 
         await this.EnsureCommitPresentAsync(mirrorPath, request.ReviewRevision.HeadSha, ct);
         await this.EnsureCommitPresentAsync(mirrorPath, request.ReviewRevision.BaseSha, ct);
@@ -226,14 +157,8 @@ internal sealed class GitReviewRepositoryWorkspaceManager(
             ? request.ReviewRevision.StartSha!
             : await this.ResolveMergeBaseAsync(mirrorPath, request.ReviewRevision.BaseSha, request.ReviewRevision.HeadSha, ct);
 
-        // The job id is part of the key so two jobs reviewing the same revision pair cannot resolve to
-        // the same checkout. Preparation deletes the directory unconditionally below, and supersede/retry
-        // churn regularly puts several jobs on one revision: without the job id that delete removes the
-        // worktrees of a review that is still running, which surfaces mid-review as
-        // "fatal: not a git repository" and "Could not write new index file". With it, the delete can only
-        // ever remove a previous attempt of this same job.
-        var workspaceKey = ComputeStableKey($"{remote.RepositoryKey}:{request.ReviewRevision.BaseSha}:{request.ReviewRevision.HeadSha}:{request.JobId}");
-        var workspaceRoot = Path.Combine(workspacesRoot, workspaceKey);
+        var workspaceRoot = this.GetWorkspaceRoot(request, remote);
+        var workspaceKey = Path.GetFileName(workspaceRoot);
         if (Directory.Exists(workspaceRoot))
         {
             Directory.Delete(workspaceRoot, true);
@@ -286,6 +211,95 @@ internal sealed class GitReviewRepositoryWorkspaceManager(
             preparedAt,
             preparedAt,
             "Active");
+    }
+
+    /// <summary>
+    ///     Fetches the refspecs of the remote into the mirror of its repository, which it creates when there is none, and
+    ///     returns the path of the mirror. The caller holds the lock of the mirror.
+    /// </summary>
+    /// <param name="remote">The resolved remote of the repository.</param>
+    /// <param name="transportArguments">The git configuration that every command that can reach the remote runs with.</param>
+    /// <param name="maxMegabytes">The client's repository-size bound, or null where the client set none.</param>
+    /// <param name="ct">The cancellation token.</param>
+    private async Task<string> PrepareMirrorAsync(
+        ReviewWorkspaceRemoteRef remote,
+        IReadOnlyList<string> transportArguments,
+        int? maxMegabytes,
+        CancellationToken ct)
+    {
+        Directory.CreateDirectory(Path.Combine(options.Value.RootPath, "mirrors"));
+        var mirrorPath = this.GetMirrorPath(remote);
+        if (!Directory.Exists(mirrorPath))
+        {
+            Directory.CreateDirectory(mirrorPath);
+            var initResult = await gitCommandRunner.RunAsync(
+                mirrorPath,
+                ["init", "--bare"],
+                null,
+                ct);
+            initResult.EnsureSuccess("init bare mirror", "git init --bare");
+        }
+
+        var authEnvironment = BuildAuthEnvironment(remote.AuthorizationHeader);
+        var pruneResult = await gitCommandRunner.RunAsync(mirrorPath, ["worktree", "prune"], null, ct);
+        pruneResult.EnsureSuccess("prune worktrees", "git worktree prune");
+
+        // The URL is updated in place rather than the remote being removed and added again. Git records a
+        // mirror's partial-clone state on the remote — the filter it was fetched with, and whether it may
+        // fetch missing objects on demand — so removing the remote discards it. The policy alignment below
+        // reads that state to decide whether this mirror has to be told to bring down the contents an
+        // earlier filtered fetch omitted, and would see a mirror that had never been filtered. The mirror
+        // would then keep its missing objects with nothing left to fetch them from.
+        var setUrlResult = await gitCommandRunner.RunAsync(
+            mirrorPath,
+            ["remote", "set-url", "origin", remote.RemoteUrl],
+            authEnvironment,
+            ct);
+        if (setUrlResult.ExitCode != 0)
+        {
+            // No such remote yet, which is the case for a mirror this preparation just created.
+            var addRemoteResult = await gitCommandRunner.RunAsync(
+                mirrorPath,
+                ["remote", "add", "origin", remote.RemoteUrl],
+                authEnvironment,
+                ct);
+            addRemoteResult.EnsureSuccess("add remote", "git remote add origin <remote>");
+        }
+
+        var leftPartialClone = await this.FetchMirrorAsync(
+            mirrorPath,
+            remote,
+            authEnvironment,
+            transportArguments,
+            maxMegabytes,
+            ct);
+
+        if (leftPartialClone)
+        {
+            // Every object is present now, so the mirror no longer needs a promisor remote. Leaving it set
+            // would keep reads able to reach the server for objects, which the policy just stopped.
+            var unsetPromisorResult = await gitCommandRunner.RunAsync(
+                mirrorPath,
+                ["config", "--local", "--unset-all", "remote.origin.promisor"],
+                authEnvironment,
+                ct);
+
+            // Exit code 5 is "no such key", which is the normal answer for a filtered mirror whose promisor
+            // setting was already gone. Anything else left the mirror marked as a promisor repository, so it
+            // is reported: the objects are all present, and reads will not need the server, but the mirror
+            // does not match the policy and the next preparation will not try this again.
+            if (unsetPromisorResult.ExitCode is not (0 or 5))
+            {
+                logger.LogWarning(
+                    "Mirror {MirrorPath} left the blobless policy but remote.origin.promisor could not be cleared (exit code {ExitCode}): {Error}",
+                    mirrorPath,
+                    unsetPromisorResult.ExitCode,
+                    unsetPromisorResult.StandardError.Trim());
+            }
+        }
+
+        await this.RepackMirrorIfNeededAsync(mirrorPath, authEnvironment, ct);
+        return mirrorPath;
     }
 
     /// <summary>
@@ -775,6 +789,26 @@ internal sealed class GitReviewRepositoryWorkspaceManager(
     {
         return new ReviewRepositoryWorkspacePreparationResult(null, new ReviewWorkspaceFailure(stage, code, message, retryable, false));
     }
+
+    /// <summary>The mirror of the repository of a remote, one per repository under the workspace root.</summary>
+    private string GetMirrorPath(ReviewWorkspaceRemoteRef remote) =>
+        Path.GetFullPath(Path.Combine(options.Value.RootPath, "mirrors", ComputeStableKey(remote.RepositoryKey)));
+
+    /// <summary>The workspace directory of a review job.</summary>
+    /// <remarks>
+    ///     The job id is part of the key so two jobs reviewing the same revision pair cannot resolve to
+    ///     the same checkout. Preparation deletes the directory unconditionally, and supersede/retry
+    ///     churn regularly puts several jobs on one revision: without the job id that delete removes the
+    ///     worktrees of a review that is still running, which surfaces mid-review as
+    ///     "fatal: not a git repository" and "Could not write new index file". With it, the delete can only
+    ///     ever remove a previous attempt of this same job.
+    /// </remarks>
+    private string GetWorkspaceRoot(ReviewRepositoryWorkspaceRequest request, ReviewWorkspaceRemoteRef remote) =>
+        Path.GetFullPath(
+            Path.Combine(
+                options.Value.RootPath,
+                "workspaces",
+                ComputeStableKey($"{remote.RepositoryKey}:{request.ReviewRevision.BaseSha}:{request.ReviewRevision.HeadSha}:{request.JobId}")));
 
     private static string ComputeStableKey(string value)
     {

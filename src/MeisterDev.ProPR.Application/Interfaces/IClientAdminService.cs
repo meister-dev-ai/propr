@@ -101,6 +101,8 @@ public interface IClientAdminService
     ///     Whether <paramref name="maximumFindingsToPost" /> replaces the stored limit. A <see langword="null" /> limit
     ///     cannot mean "unchanged" here, because it clears the limit.
     /// </param>
+    /// <param name="groupFileReviews">Whether to enable grouped file reviews when a value is supplied.</param>
+    /// <param name="groupFileReviewMaxInputTokens">The group input token limit when a value is supplied.</param>
     Task<ClientDto?> PatchAsync(
         Guid clientId,
         bool? isActive,
@@ -127,7 +129,9 @@ public interface IClientAdminService
         IReadOnlyList<string>? withheldFindingTypes = null,
         IReadOnlyDictionary<string, FindingPostDestination>? findingTypeDestinations = null,
         int? maximumFindingsToPost = null,
-        bool updateMaximumFindingsToPost = false);
+        bool updateMaximumFindingsToPost = false,
+        bool? groupFileReviews = null,
+        int? groupFileReviewMaxInputTokens = null);
 
     /// <summary>Returns <c>true</c> when a client with <paramref name="clientId" /> exists.</summary>
     /// <param name="clientId">Client identifier.</param>

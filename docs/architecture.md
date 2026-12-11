@@ -87,6 +87,8 @@ ProCursor source settings. Existing logical model names and purpose routes take 
 routing. ProCursor settings are stored in the ProPR control plane. The copy invalidates the remote
 configuration cache after commit. New source and branch IDs have no associated index data. A custom
 Code Insights tag with a matching slug must have the same label, definition, and retirement status.
+Copied instructions, skills and agents are added to those of the destination, and a name that the destination
+already uses for the same kind refuses the whole copy.
 The copy records an event in the destination tenant audit trail.
 
 Connection credentials, custom AI HTTP defaults, and connection verification state are excluded. Copied
@@ -133,6 +135,15 @@ Native review preparation supplies stored revision aliases, comparison context, 
 intent before publication policy evaluation and result persistence. Suppressed SCM publication still
 records the prepared internal review result and diagnostics. Live revision refresh retains its
 existing operation and cancellation boundaries.
+
+File-based review dispatch can group pending changed files under a client setting captured at job intake.
+Roslyn and Tree-sitter extract call sites and available ownership information from the changed files' head
+content. The planner scores resolved connections in both directions and joins stronger connections first
+within the estimated diff budget. The grouped baseline puts the common review policy before member-specific
+evidence. It keeps this prefix stable across tool turns and checks the complete prompt against the client
+and model input limits. The per-file pipeline verifies findings after their paths resolve to group members.
+An unresolved finding path triggers individual reviews. The trace records the group's membership and its
+shared baseline usage once.
 
 Evidence verification uses one reasoning-inclusive output-budget retry within the existing claim
 deadline and repository-lookup limits. Withheld candidates remain separate from publishable comments.

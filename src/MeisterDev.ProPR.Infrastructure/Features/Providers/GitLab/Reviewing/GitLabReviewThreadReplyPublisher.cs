@@ -64,21 +64,15 @@ internal sealed partial class GitLabReviewThreadReplyPublisher(
 
         var context = await connectionVerifier.VerifyAsync(clientId, host, ct);
 
-        using var request = GitLabConnectionVerifier.CreateAuthenticatedRequest(
-            GitLabConnectionVerifier.BuildApiUri(
-                host,
-                $"/projects/{Uri.EscapeDataString(thread.Review.Repository.ExternalRepositoryId)}/merge_requests/{thread.Review.Number}/discussions/{Uri.EscapeDataString(discussionId)}/notes"),
+        using var response = await GitLabCommentTransport.PostNoteAsync(
+            httpClientFactory,
+            host,
             context.Connection.Secret,
-            HttpMethod.Post);
-
-        // Form-encoded rather than the query string GitLab's own example uses: the reply text is not a URL
-        // parameter, and keeping it out of the request line keeps it out of every proxy and access log.
-        request.Content = new FormUrlEncodedContent(
-        [
-            new KeyValuePair<string, string>("body", FormatReplyText(replyText, composer)),
-        ]);
-
-        using var response = await httpClientFactory.CreateClient("GitLabProvider").SendAsync(request, ct);
+            thread.Review.Repository.ExternalRepositoryId,
+            thread.Review.Number,
+            discussionId,
+            FormatReplyText(replyText, composer),
+            ct);
         var noteId = await ReadCreatedNoteIdAsync(response, discussionId, thread.Review.Number, ct);
 
         LogReplied(this._logger, discussionId, thread.Review.Number, noteId);

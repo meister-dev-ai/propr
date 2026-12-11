@@ -77,17 +77,14 @@ internal sealed partial class AdoThreadClient(
             ? parsed
             : CommentThreadStatus.Unknown;
 
-        var thread = new GitPullRequestCommentThread { Status = commentStatus };
-
         var gitClient = await this.ResolveGitClientAsync(organizationUrl, clientId, cancellationToken);
-
-        await gitClient.UpdateThreadAsync(
-            thread,
+        await AdoCommentTransport.UpdateStatusAsync(
+            gitClient,
             projectId,
             repositoryId,
             pullRequestId,
             threadId,
-            null,
+            commentStatus,
             cancellationToken);
 
         LogStatusUpdated(logger, organizationUrl, pullRequestId, threadId, status);

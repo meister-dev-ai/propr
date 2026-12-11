@@ -4,47 +4,53 @@
 import { expect, test, type Page } from '@playwright/test'
 
 const filePath = 'src/auth/middleware.ts'
-const files = [{ filePath, changeType: 'modified', revisionKey: 'rev-2' },
-  ...Array.from({ length: 450 }, (_, index) => ({
-    filePath: (index < 300 ? 'src/auth/' : 'src/billing/') + 'file-' + String(index).padStart(3, '0') + '.ts', changeType: 'modified', revisionKey: 'rev-2',
-  }))]
 const message = 'Validate the authorization token before reading claims.'
-const threads = [{ threadId: 'thread-1', filePath, line: 12, status: 'Closed', comments: [
+// The file threads of the conversation. The pull request appears only in the review history, so ProPR cannot read its
+// conversation live and the conversation comes from the retained threads.
+const threads = [{ threadId: 'thread-1', kind: 'file', filePath, line: 12, status: 'Closed', comments: [
   { commentId: 'ai-1', isAiAuthored: true, authorIdentity: 'ProPR', originatingJobId: 'review-1', body: message },
   { commentId: 'human-1', isAiAuthored: false, authorIdentity: 'Jane', body: 'Already tracked in the previous thread.' },
 ] }]
 const findings = [{ id: 'finding-1', jobId: 'review-1', filePath, providerThreadId: 'thread-1', severity: 'Warning', coreTags: ['security'], disposition: 'Dismissed', rejectionReason: 'Redundant', message }]
-// The mock replaces {path} with the requested file, so that each file has a diff of its own.
-const unifiedDiff = ['diff --git a/{path} b/{path}', '--- a/{path}', '+++ b/{path}',
-  '@@ -1,400 +1,400 @@', " export const source = '{path}'",
-  ...Array.from({ length: 399 }, (_, index) => ' export const value' + (index + 1) + ' = ' + (index + 1))].join('\n')
 
-async function openWorkspace(page: Page, overrides: Partial<{ threads: typeof threads; findings: typeof findings; unifiedDiff: string }> = {}): Promise<void> {
-  await page.addInitScript(({ files, threads, findings, unifiedDiff }) => {
+/**
+ * Opens the Changes tab of the large pull request of the mock data: 451 changed files at the revision rev-2, read
+ * through the file list and the diffs of the PR view. The page replaces the conversation and the findings, and with
+ * `unifiedDiff` also the diff of every file, in which the placeholder {path} stands for the requested file.
+ */
+async function openWorkspace(page: Page, overrides: Partial<{ threads: typeof threads; findings: typeof findings; unifiedDiff: string | null }> = {}): Promise<void> {
+  await page.addInitScript(({ threads, findings, unifiedDiff }) => {
     const original = window.fetch.bind(window)
+    const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
     window.fetch = async (input, init) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
-      let data: unknown
-      if (url.pathname.endsWith('/review-archive/pull-requests/files')) data = files
-      else if (url.pathname.endsWith('/review-archive/pull-requests/threads')) data = threads
-      else if (url.pathname.endsWith('/review-archive/pull-requests/file-diff')) {
-        const requested = url.searchParams.get('filePath') ?? ''
-        data = { filePath: requested, unifiedDiff: unifiedDiff.replaceAll('{path}', requested), isBinary: false, changeType: 'modified' }
+      const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
+      const view = url.pathname.match(/\/clients\/([^/]+)\/pull-requests\/view\/(threads|files|file-diff)$/)
+      if (view) {
+        if (method !== 'GET' || view[1] !== '1'
+          || url.searchParams.get('repository') !== 'backend-service' || url.searchParams.get('number') !== '42') throw new Error('Unexpected pull request read scope.')
+        if (view[2] === 'threads') return json({ source: 'retained', readAt: null, liveFailure: 'notCovered', threads })
+        if (view[2] === 'file-diff') {
+          if (url.searchParams.get('revision') !== 'rev-2') throw new Error('Unexpected diff revision.')
+          if (unifiedDiff !== null) {
+            const requested = url.searchParams.get('path') ?? ''
+            return json({
+              filePath: requested, originalPath: null, changeType: 'Modified', unifiedDiff: unifiedDiff.replaceAll('{path}', requested), isBinary: false,
+              availability: 'Available', availabilityMessage: null, additions: null, deletions: null, revisionKey: 'rev-2', compareTo: null,
+              source: 'live', readAt: null, liveFailure: null,
+            })
+          }
+        }
+        return original(input, init)
       }
-      else if (url.pathname.endsWith('/code-quality/findings')) data = findings
-      else return original(input, init)
-      const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
-      if (method.toUpperCase() !== 'GET'
-        || url.searchParams.get('repositoryId') !== 'backend-service'
-        || url.searchParams.get('pullRequestId') !== '42') throw new Error('Unexpected retained PR read scope.')
       if (url.pathname.endsWith('/code-quality/findings')) {
-        if (url.searchParams.get('clientId') !== '1' || url.searchParams.get('offset') !== '0') throw new Error('Unexpected finding read scope.')
-      } else if (!url.pathname.includes('/clients/1/review-archive/')) throw new Error('Unexpected retained client scope.')
-      if (url.pathname.endsWith('/file-diff')
-        && (!files.some(file => file.filePath === url.searchParams.get('filePath')) || url.searchParams.get('revisionKey') !== 'rev-2')) throw new Error('Unexpected retained diff revision.')
-      return new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
+        if (method !== 'GET' || url.searchParams.get('repositoryId') !== 'backend-service' || url.searchParams.get('pullRequestId') !== '42'
+          || url.searchParams.get('clientId') !== '1' || url.searchParams.get('offset') !== '0') throw new Error('Unexpected finding read scope.')
+        return json(findings)
+      }
+      return original(input, init)
     }
-  }, { files, threads, findings, unifiedDiff, ...overrides })
+  }, { threads, findings, unifiedDiff: null, ...overrides })
   await page.goto('/login')
   await page.getByLabel('Username').fill('admin')
   await page.getByLabel('Password').fill('admin')
@@ -52,7 +58,7 @@ async function openWorkspace(page: Page, overrides: Partial<{ threads: typeof th
   await page.waitForURL('**/clients')
   const query = new URLSearchParams({ clientId: '1', providerScopePath: 'https://dev.azure.com/acme', providerProjectKey: 'proj-x', repositoryId: 'backend-service', pullRequestId: '42' })
   await page.goto('/pr-review?' + query)
-  await page.getByTestId('pr-tab-browser').click()
+  await page.getByTestId('pr-tab-changes').click()
 }
 
 test('aligns the back link with the title and keeps tab borders inside the toolbar', async ({ page }, testInfo) => {
@@ -63,7 +69,7 @@ test('aligns the back link with the title and keeps tab borders inside the toolb
 
   for (const width of [1920, 1280, 390]) {
     await page.setViewportSize({ width, height: 1080 })
-    for (const section of ['stats', 'browser']) {
+    for (const section of ['reviews', 'changes']) {
       await page.getByTestId('pr-tab-' + section).click()
       const geometry = await page.locator('.header-row').evaluate(toolbar => {
         const back = toolbar.querySelector('.back-link')!.getBoundingClientRect()
@@ -107,17 +113,17 @@ test('fills the viewport with independently scrolling panes and preserves commen
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await openWorkspace(page)
-  const browser = page.getByTestId('pr-panel-browser')
-  await expect(browser.getByTestId('retained-file-item')).toHaveCount(451)
-  await browser.getByLabel('Search files').fill('middleware')
-  await browser.locator('[data-file-path="' + filePath + '"]').click()
-  await expect(browser.getByTestId('retained-finding-badges')).toContainText('Security')
-  await expect(browser.getByTestId('retained-finding-badges')).toContainText('Dismissed')
-  await expect(browser.getByTitle('Recorded rejection reason: Redundant')).toHaveText('Duplicate')
-  await expect(browser.getByTestId('inline-comment-human')).toContainText('Already tracked')
-  await browser.getByTestId('browser-clear-filters').click()
-  await expect(browser.getByLabel('Search files')).toHaveValue('')
-  await expect(browser.getByTestId('retained-file-item')).toHaveCount(451)
+  const changes = page.getByTestId('pr-panel-changes')
+  await expect(changes.getByTestId('retained-file-item')).toHaveCount(451)
+  await changes.getByLabel('Search files').fill('middleware')
+  await changes.locator('[data-file-path="' + filePath + '"]').click()
+  await expect(changes.getByTestId('retained-finding-badges')).toContainText('Security')
+  await expect(changes.getByTestId('retained-finding-badges')).toContainText('Dismissed')
+  await expect(changes.getByTitle('Recorded rejection reason: Redundant')).toHaveText('Duplicate')
+  await expect(changes.getByTestId('inline-comment-human')).toContainText('Already tracked')
+  await changes.getByTestId('browser-clear-filters').click()
+  await expect(changes.getByLabel('Search files')).toHaveValue('')
+  await expect(changes.getByTestId('retained-file-item')).toHaveCount(451)
 
   await page.getByTestId('installation-notices-trigger').click()
   await expect(page.getByTestId('usage-statistics-notice')).toBeVisible()
@@ -129,8 +135,8 @@ test('fills the viewport with independently scrolling panes and preserves commen
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('license-expiry-notice')).toBeHidden()
 
-  await expect(browser.getByTestId('browser-file-scroll')).toBeVisible()
-  await expect(browser.getByTestId('browser-diff-scroll')).toBeVisible()
+  await expect(changes.getByTestId('browser-file-scroll')).toBeVisible()
+  await expect(changes.getByTestId('browser-diff-scroll')).toBeVisible()
   await expect(page.locator('.header-row')).toBeVisible()
   await expect(page.locator('.pr-tabs')).toBeVisible()
   const geometry = await page.evaluate(() => {
@@ -150,8 +156,8 @@ test('fills the viewport with independently scrolling panes and preserves commen
   expect(geometry.fileScroll).toBe(true)
   expect(geometry.diffScroll).toBe(true)
 
-  const filePane = browser.getByTestId('browser-file-scroll')
-  const diffPane = browser.getByTestId('browser-diff-scroll')
+  const filePane = changes.getByTestId('browser-file-scroll')
+  const diffPane = changes.getByTestId('browser-diff-scroll')
   const documentPosition = () => page.evaluate(() => ({ x: scrollX, y: scrollY }))
   const initialDocumentPosition = await documentPosition()
   await filePane.hover()
@@ -177,18 +183,18 @@ test('fills the viewport with independently scrolling panes and preserves commen
   expect(await filePane.evaluate(element => element.scrollTop)).toBe(0)
   expect(await documentPosition()).toEqual(initialDocumentPosition)
 
-  await browser.getByTestId('diff-mode-side-by-side').click()
-  await expect(browser.getByTestId('diff-viewer').getByTestId('inline-thread')).toBeVisible()
-  await expect(browser.getByTestId('diff-viewer').getByTestId('inline-comment-human')).toBeVisible()
-  await browser.getByLabel('Filter finding kinds').selectOption('security')
-  await browser.getByLabel('Filter finding outcomes').selectOption('duplicate')
-  await expect(browser.getByTestId('retained-file-item')).toHaveCount(1)
-  await expect(browser.getByTestId('diff-file-path')).toContainText(filePath)
-  await browser.getByTestId('browser-clear-filters').click()
-  await expect(browser.getByLabel('Filter finding kinds')).toHaveValue('')
-  await expect(browser.getByLabel('Filter finding outcomes')).toHaveValue('')
-  await expect(browser.getByTestId('retained-file-item')).toHaveCount(451)
-  await browser.getByTestId('diff-mode-line-by-line').click()
+  await changes.getByTestId('diff-mode-side-by-side').click()
+  await expect(changes.getByTestId('diff-viewer').getByTestId('inline-thread')).toBeVisible()
+  await expect(changes.getByTestId('diff-viewer').getByTestId('inline-comment-human')).toBeVisible()
+  await changes.getByLabel('Filter finding kinds').selectOption('security')
+  await changes.getByLabel('Filter finding outcomes').selectOption('duplicate')
+  await expect(changes.getByTestId('retained-file-item')).toHaveCount(1)
+  await expect(changes.getByTestId('diff-file-path')).toContainText(filePath)
+  await changes.getByTestId('browser-clear-filters').click()
+  await expect(changes.getByLabel('Filter finding kinds')).toHaveValue('')
+  await expect(changes.getByLabel('Filter finding outcomes')).toHaveValue('')
+  await expect(changes.getByTestId('retained-file-item')).toHaveCount(451)
+  await changes.getByTestId('diff-mode-line-by-line').click()
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: 'test-results/pr-review-workspace-desktop.png' })
   expect(errors).toEqual([])
@@ -196,63 +202,147 @@ test('fills the viewport with independently scrolling panes and preserves commen
 
 test('streams diffs in batches, narrows them to a folder or file, and resizes and hides the file tree', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'mock', 'Uses the mock authentication runtime.')
+  // The test streams every diff of the pull request several times and reloads the page, which takes longer than 30
+  // seconds when other builds load the machine.
+  test.slow()
   await page.setViewportSize({ width: 1920, height: 1080 })
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await openWorkspace(page)
-  const browser = page.getByTestId('pr-panel-browser')
-  const sections = browser.getByTestId('browser-diff-section')
-  const diffPane = browser.getByTestId('browser-diff-scroll')
+  const changes = page.getByTestId('pr-panel-changes')
+  const sections = changes.getByTestId('browser-diff-section')
+  const diffPane = changes.getByTestId('browser-diff-scroll')
 
   // The filters fit into one row above the panes on a wide screen.
-  const filterRow = await browser.getByTestId('browser-filter-row').boundingBox()
+  const filterRow = await changes.getByTestId('browser-filter-row').boundingBox()
   expect(filterRow!.height).toBeLessThan(56)
 
-  // The diff pane starts with the first batch of files and adds the next batch near its end.
-  await expect(sections).toHaveCount(10)
-  await expect(browser.getByTestId('browser-scope-count')).toHaveText('451 files')
-  await diffPane.evaluate(element => { element.scrollTop = element.scrollHeight })
-  await expect(sections).toHaveCount(20)
   // Each section shows the diff of its own file.
   const sectionsWithoutTheirDiff = () => sections.evaluateAll(elements => elements.filter(element =>
     !(element.textContent ?? '').includes("export const source = '" + element.getAttribute('data-diff-file-path') + "'")).length)
+
+  // The diff pane starts with the first batch of files and adds the next batch near its end, once the diffs of the
+  // first batch have loaded.
+  await expect(sections).toHaveCount(10)
+  await expect(changes.getByTestId('browser-scope-count')).toHaveText('451 files')
+  await expect.poll(sectionsWithoutTheirDiff).toBe(0)
+  await diffPane.evaluate(element => { element.scrollTop = element.scrollHeight })
+  await expect(sections).toHaveCount(20)
   await expect.poll(sectionsWithoutTheirDiff).toBe(0)
 
   // A folder shows all files below it; a file shows only that file.
-  await browser.locator('[data-testid="retained-file-folder"][data-folder-path="src/billing"]').click()
-  await expect(browser.getByTestId('browser-scope-path')).toHaveText('src/billing')
-  await expect(browser.getByTestId('browser-scope-count')).toHaveText('150 files')
+  await changes.locator('[data-testid="retained-file-folder"][data-folder-path="src/billing"]').click()
+  await expect(changes.getByTestId('browser-scope-path')).toHaveText('src/billing')
+  await expect(changes.getByTestId('browser-scope-count')).toHaveText('150 files')
   await expect(sections).toHaveCount(10)
   await expect.poll(() => sections.evaluateAll(elements => elements.filter(element =>
     !(element.getAttribute('data-diff-file-path') ?? '').startsWith('src/billing/')).length)).toBe(0)
   await expect.poll(sectionsWithoutTheirDiff).toBe(0)
-  await browser.locator('[data-testid="retained-file-item"][data-file-path="' + filePath + '"]').click()
+  await changes.locator('[data-testid="retained-file-item"][data-file-path="' + filePath + '"]').click()
   await expect(sections).toHaveCount(1)
-  await expect(browser.getByTestId('diff-file-path')).toContainText(filePath)
-  await browser.getByTestId('browser-show-all').click()
-  await expect(browser.getByTestId('browser-scope-count')).toHaveText('451 files')
+  await expect(changes.getByTestId('diff-file-path')).toContainText(filePath)
+  await changes.getByTestId('browser-show-all').click()
+  await expect(changes.getByTestId('browser-scope-count')).toHaveText('451 files')
 
   // Dragging the splitter widens the file tree, and the width stays after a reload.
-  const filePane = browser.locator('#browser-file-pane')
+  const filePane = changes.locator('#browser-file-pane')
   const before = (await filePane.boundingBox())!.width
-  const splitter = (await browser.getByTestId('browser-splitter').boundingBox())!
+  const splitter = (await changes.getByTestId('browser-splitter').boundingBox())!
   await page.mouse.move(splitter.x + splitter.width / 2, splitter.y + splitter.height / 2)
   await page.mouse.down()
   await page.mouse.move(splitter.x + splitter.width / 2 + 200, splitter.y + splitter.height / 2, { steps: 5 })
   await page.mouse.up()
   await expect.poll(async () => Math.round((await filePane.boundingBox())!.width - before)).toBe(200)
   await page.reload()
-  await page.getByTestId('pr-tab-browser').click()
+  await page.getByTestId('pr-tab-changes').click()
   await expect.poll(async () => Math.round((await filePane.boundingBox())!.width - before)).toBe(200)
 
   // Hiding the file tree gives the diff pane the full width.
   const diffWidth = (await diffPane.boundingBox())!.width
-  await browser.getByTestId('browser-tree-toggle').click()
+  await changes.getByTestId('browser-tree-toggle').click()
   await expect(filePane).toBeHidden()
   await expect.poll(async () => (await diffPane.boundingBox())!.width).toBeGreaterThan(diffWidth + 400)
-  await browser.getByTestId('browser-tree-toggle').click()
+  await changes.getByTestId('browser-tree-toggle').click()
   await expect(filePane).toBeVisible()
   await page.screenshot({ path: 'test-results/pr-review-browser-stream.png' })
+  expect(errors).toEqual([])
+})
+
+test('marks the files of a folder in one request and counts them among the files of the pull request', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mock', 'Uses the mock authentication runtime.')
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  let requests = 0
+  const billingDiffs: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'PUT' && request.url().includes('/pull-requests/view/review-marks')) requests += 1
+    const path = new URL(request.url()).searchParams.get('path') ?? ''
+    if (request.url().includes('/pull-requests/view/file-diff') && path.startsWith('src/billing/')) billingDiffs.push(path)
+  })
+  await openWorkspace(page)
+  const changes = page.getByTestId('pr-panel-changes')
+  const sections = changes.getByTestId('browser-diff-section')
+  const counter = changes.getByTestId('changes-review-count')
+  await expect(sections).toHaveCount(10)
+  await expect(counter).toHaveText('0 / 451 reviewed')
+
+  const saved = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes('/pull-requests/view/review-marks'))
+  await changes.locator('#browser-file-pane [data-testid="review-mark-checkbox"][data-review-path="src/billing"]').click()
+  await expect(counter).toHaveText('150 / 451 reviewed')
+  expect((await saved).status()).toBe(204)
+  expect(requests).toBe(1)
+  const stored = await page.evaluate(async () => {
+    const query = new URLSearchParams({ provider: 'azureDevOps', host: 'https://dev.azure.com', repository: 'backend-service', number: '42' })
+    const marks = await (await fetch(`/api/clients/1/pull-requests/view/review-marks?${query}`)).json() as { marks: { filePath: string }[] }
+    return marks.marks.map(mark => mark.filePath)
+  })
+  expect(stored).toHaveLength(150)
+  expect(stored.every(path => path.startsWith('src/billing/'))).toBe(true)
+
+  // The reviewed files of the folder show their headers alone, so the diff pane lists all of them without loading a diff.
+  await changes.locator('[data-testid="retained-file-folder"][data-folder-path="src/billing"]').click()
+  await expect(changes.getByTestId('browser-scope-count')).toHaveText('150 files')
+  const diffPane = changes.getByTestId('browser-diff-scroll')
+  await expect.poll(async () => {
+    await diffPane.evaluate(element => { element.scrollTop = element.scrollHeight })
+    return sections.count()
+  }).toBe(150)
+  await expect.poll(() => sections.evaluateAll(elements => elements.filter(element => !element.hasAttribute('data-collapsed')).length)).toBe(0)
+  expect(billingDiffs).toEqual([])
+
+  await page.reload()
+  await page.getByTestId('pr-tab-changes').click()
+  await expect(counter).toHaveText('150 / 451 reviewed')
+  expect(errors).toEqual([])
+})
+
+test('comments on a line of the large pull request at its revision', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mock', 'Uses the mock authentication runtime.')
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await openWorkspace(page)
+  const changes = page.getByTestId('pr-panel-changes')
+  const first = 'src/auth/file-000.ts'
+  const file = changes.locator(`[data-testid="browser-diff-section"][data-diff-file-path="${first}"]`)
+  await expect(page.getByTestId('pr-account')).toHaveText('alice')
+
+  const row = file.locator('tr', { has: page.locator('.line-num2', { hasText: /^\s*3\s*$/ }) })
+  await row.locator('.d2h-code-line-ctn').hover()
+  await row.getByTestId('diff-line-comment').click()
+  const composer = file.getByTestId('line-composer')
+  await composer.getByTestId('comment-composer-text').fill('Keep the default of this value.')
+  // The mock refuses an anchor at another revision than rev-2 and lines outside the hunks of the file.
+  const posted = page.waitForResponse(response => response.request().method() === 'POST' && response.url().includes('/pull-requests/view/comments'))
+  await composer.getByTestId('comment-composer-submit').click()
+  expect((await posted).status()).toBe(201)
+
+  // The page answers the conversation with the retained threads, so the comment waits below its line for the provider to list it.
+  const pending = file.getByTestId('pending-comment')
+  await expect(pending).toContainText('Waiting for Azure DevOps to list the comment')
+  await expect(pending).toContainText('Keep the default of this value.')
+  expect(await pending.evaluate(element => element.closest('tr')?.previousElementSibling?.querySelector('.line-num2')?.textContent?.trim())).toBe('3')
   expect(errors).toEqual([])
 })
 
@@ -260,13 +350,13 @@ test('keeps file selection and the diff reachable on a narrow screen without doc
   test.skip(testInfo.project.name !== 'mock', 'Uses the mock authentication runtime.')
   await page.setViewportSize({ width: 390, height: 844 })
   await openWorkspace(page)
-  const browser = page.getByTestId('pr-panel-browser')
-  await browser.getByRole('button', { name: /Files \(/ }).click()
-  await browser.getByLabel('Search files').fill('middleware')
-  await browser.locator('[data-file-path="' + filePath + '"]').click()
-  await expect(browser.getByTestId('diff-viewer')).toBeVisible()
-  await expect(browser.getByTestId('inline-comment-human')).toBeVisible()
-  const threadBounds = await browser.getByTestId('inline-thread').boundingBox()
+  const changes = page.getByTestId('pr-panel-changes')
+  await changes.getByRole('button', { name: /Files \(/ }).click()
+  await changes.getByLabel('Search files').fill('middleware')
+  await changes.locator('[data-file-path="' + filePath + '"]').click()
+  await expect(changes.getByTestId('diff-viewer')).toBeVisible()
+  await expect(changes.getByTestId('inline-comment-human')).toBeVisible()
+  const threadBounds = await changes.getByTestId('inline-thread').boundingBox()
   expect(threadBounds).not.toBeNull()
   expect(threadBounds!.x + threadBounds!.width).toBeLessThanOrEqual(390)
   await page.getByTestId('installation-notices-trigger').click()
@@ -293,25 +383,26 @@ test('aligns Split rows across unequal changes and multiple threads after resizi
   const lines = [2, 4, 5, 8, 8, 32, 33]
   const expectedPairs = [[2, 2], [4, null], [5, null], [8, 8], [8, 8], [32, 32], [33, 33]]
   const mixedThreads = lines.map((line, index) => ({
-    threadId: 'mixed-thread-' + index, filePath, line, status: 'Active', comments: [{
+    threadId: 'mixed-thread-' + index, kind: 'file', filePath, line, status: 'Active', comments: [{
       commentId: 'mixed-comment-' + index, isAiAuthored: index % 2 === 0,
       authorIdentity: index % 2 === 0 ? 'ProPR' : 'Jane', originatingJobId: 'review-1',
       body: ('Check the retained comment alignment after resizing. '.repeat(index + 1))
         + '\n\n' + 'UnbrokenText'.repeat(30),
     }],
   }))
+  // Line 9 is long enough to wrap, so the wrapped Split layout has rows of different heights on its two sides.
   const mixedDiff = ['--- a/' + filePath, '+++ b/' + filePath,
     '@@ -1,8 +1,9 @@', ' context1', '-old2', '-old3', '+new2', ' context4', '+new4', '+new5',
-    ' context5', '-old6', ' context7', ' context8', '+new9',
+    ' context5', '-old6', ' context7', ' context8', '+new9 ' + 'wrapped '.repeat(60),
     '@@ -30,4 +31,3 @@', ' context30', '-old31', '-old32', '+new32', ' context33'].join('\n')
   await openWorkspace(page, { threads: mixedThreads, findings: [], unifiedDiff: mixedDiff })
-  const browser = page.getByTestId('pr-panel-browser')
-  await browser.getByLabel('Search files').fill('middleware')
-  await browser.locator('[data-file-path="' + filePath + '"]').click()
-  await browser.getByTestId('diff-mode-side-by-side').click()
-  await expect(browser.getByTestId('diff-viewer').getByTestId('inline-thread')).toHaveCount(lines.length)
+  const changes = page.getByTestId('pr-panel-changes')
+  await changes.getByLabel('Search files').fill('middleware')
+  await changes.locator('[data-file-path="' + filePath + '"]').click()
+  await changes.getByTestId('diff-mode-side-by-side').click()
+  await expect(changes.getByTestId('diff-viewer').getByTestId('inline-thread')).toHaveCount(lines.length)
 
-  const geometry = () => browser.getByTestId('diff-viewer').evaluate(element => {
+  const geometry = () => changes.getByTestId('diff-viewer').evaluate(element => {
     const sides = element.querySelectorAll<HTMLElement>('.d2h-file-side-diff')
     const oldRows = [...sides[0]!.querySelectorAll('tr')]
     const newRows = [...sides[1]!.querySelectorAll('tr')]
@@ -327,6 +418,8 @@ test('aligns Split rows across unequal changes and multiple threads after resizi
       alignmentDelta: Math.max(...newRows.map((row, index) => Math.abs(row.getBoundingClientRect().top - (oldRows[index]?.getBoundingClientRect().top ?? -10000)))),
       heightDelta: Math.max(...newRows.map((row, index) => Math.abs(row.getBoundingClientRect().height - (oldRows[index]?.getBoundingClientRect().height ?? -10000)))),
       widthOverflow: Math.max(...widgets.map(widget => widget.getBoundingClientRect().right - widget.closest('.d2h-file-side-diff')!.getBoundingClientRect().right)),
+      sideOverflow: Math.max(...[...sides].map(side => side.scrollWidth - side.clientWidth)),
+      tallestRow: Math.max(...newRows.filter(row => !row.classList.contains('d2h-inline-thread-row')).map(row => row.getBoundingClientRect().height)),
       spacerPairs: widgets.every(widget => oldRows[newRows.indexOf(widget.closest('tr')!)]?.classList.contains('d2h-inline-thread-spacer')),
       anchorPairs: widgets.map(widget => {
         const row = widget.closest('tr')!
@@ -352,4 +445,26 @@ test('aligns Split rows across unequal changes and multiple threads after resizi
       spacerPairs: true, anchorPairs: expectedPairs,
     })
   }
+  expect((await geometry()).sideOverflow, 'The long line needs horizontal scrolling without wrapping').toBeGreaterThan(1)
+
+  // Wrapped lines make a row taller on one side, and the row beside it takes the same height.
+  await changes.getByTestId('diff-wrap').click()
+  await expect(changes.getByTestId('diff-wrap')).toHaveAttribute('aria-pressed', 'true')
+  for (const width of [1600, 1000]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await expect.poll(async () => {
+      const bounds = await geometry()
+      return {
+        rowCountsMatch: bounds.oldCount === bounds.newCount,
+        rowTopsMatch: bounds.alignmentDelta < 1,
+        rowHeightsMatch: bounds.heightDelta < 1,
+        noHorizontalScrolling: bounds.sideOverflow <= 1,
+        wrapped: bounds.tallestRow > 40,
+        anchorPairs: bounds.anchorPairs,
+      }
+    }).toEqual({
+      rowCountsMatch: true, rowTopsMatch: true, rowHeightsMatch: true, noHorizontalScrolling: true, wrapped: true, anchorPairs: expectedPairs,
+    })
+  }
+  await page.screenshot({ path: 'test-results/pr-review-wrapped-split.png' })
 })

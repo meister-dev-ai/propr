@@ -186,13 +186,32 @@
                             >
                                 {{ stoppingJobs.has(item.id) ? 'Stopping…' : 'Stop ◼' }}
                             </button>
-                            <RouterLink
-                                v-if="canInspectClient(props.clientId || item.clientId)"
-                                :to="{ name: 'job-protocol', params: { id: item.id }, query: { clientId: props.clientId || item.clientId } }"
-                                class="btn-ghost protocol-btn"
-                            >
-                                Protocol ↗
-                            </RouterLink>
+                            <template v-if="canInspectClient(props.clientId || item.clientId)">
+                                <RouterLink
+                                    v-if="linksProtocol(item)"
+                                    :to="{ name: 'job-protocol', params: { id: item.id }, query: { clientId: props.clientId || item.clientId } }"
+                                    class="btn-ghost protocol-btn"
+                                >
+                                    Protocol ↗
+                                </RouterLink>
+                                <template v-else>
+                                    <span
+                                        class="protocol-missing"
+                                        :title="NO_PROTOCOL"
+                                        data-testid="review-history-no-protocol"
+                                    >
+                                        No protocol
+                                    </span>
+                                    <RouterLink
+                                        :to="{ name: 'job-protocol', params: { id: item.id }, query: { clientId: props.clientId || item.clientId } }"
+                                        class="btn-ghost protocol-btn"
+                                        :title="JOB_DETAILS"
+                                        data-testid="review-history-details"
+                                    >
+                                        Details ↗
+                                    </RouterLink>
+                                </template>
+                            </template>
                         </div>
                     </div>
                 </div>
@@ -236,13 +255,14 @@
 </template>
 
 <script lang="ts" setup>
-import { RouterLink } from 'vue-router'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import { legacyPullRequestViewRoute } from '@/features/pull-requests/pullRequestViewRoute'
 import ModalDialog from '@/components/dialogs/ModalDialog.vue'
 import OverflowMenu from '@/components/OverflowMenu.vue'
 import ProgressOrb from '@/components/ProgressOrb.vue'
 import { useReviewHistoryViewModel, type PrGroup } from '@/features/reviews/view-models/useReviewHistoryViewModel'
 import { formatUsd } from '@/components/usageDashboardFormatters'
-import { formatFilesReviewed } from '@/utils/reviewProgress'
+import { formatFilesReviewed, isFinishedReviewStatus } from '@/utils/reviewProgress'
 import type { components } from '@/types'
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
@@ -302,6 +322,17 @@ const {
 defineExpose({
     refresh,
 })
+
+const NO_PROTOCOL = 'ProPR recorded no protocol for this review, because the review ended before it reached its first file.'
+const JOB_DETAILS = 'Open the job page of this review. The page shows the status, the reason for a refusal and, for a failed or refused review, the restart action.'
+
+// A review that has not finished, also one held for budget or admission, records its protocol once it reaches its
+// first file, and the job page shows the protocol from then on, so the protocol link stays for such a review. A
+// finished review without a protocol links to the same job page as Details, because the page shows the status of the
+// review, the reason for a refusal and, for a failed or refused review, the restart action.
+function linksProtocol(item: JobListItem): boolean {
+    return item.hasProtocol !== false || !isFinishedReviewStatus(item.status)
+}
 
 function formatItemDate(item: JobListItem): string {
     if (item.status === 'processing') {
@@ -387,17 +418,16 @@ function statusBadgeClass(status: JobStatus | undefined): string {
     }
 }
 
-function prReviewLink(group: PrGroup): object {
-    return {
-        name: 'pr-review',
-        query: {
-            clientId: group.clientId,
-            providerScopePath: group.providerScopePath,
-            providerProjectKey: group.providerProjectKey,
-            repositoryId: group.repositoryId,
-            pullRequestId: String(group.pullRequestId),
-        },
-    }
+// The review history knows the coordinates of the jobs, so the link names them; the PR view resolves them to the
+// identity of the pull request.
+function prReviewLink(group: PrGroup): RouteLocationRaw {
+    return legacyPullRequestViewRoute({
+        clientId: group.clientId,
+        scope: group.providerScopePath,
+        project: group.providerProjectKey,
+        repository: group.repositoryId,
+        number: group.pullRequestId,
+    })
 }
 </script>
 
@@ -628,6 +658,12 @@ function prReviewLink(group: PrGroup): object {
     display: flex;
     align-items: center;
     gap: 0.5rem;
+}
+
+.protocol-missing {
+    color: var(--color-text-muted);
+    font-size: 0.85rem;
+    cursor: help;
 }
 
 .restart-btn {

@@ -15,8 +15,12 @@ namespace MeisterDev.ProPR.Application.Tests.ValueObjects;
 /// </summary>
 public sealed class ReviewSystemContextCloneForPassTests
 {
-    /// <summary>Members that describe the pass just run rather than the review, so a new pass starts clean.</summary>
-    private static readonly string[] PerPassMembers = [nameof(ReviewSystemContext.ContextBudgetOutcome), nameof(ReviewSystemContext.ActiveLens)];
+    /// <summary>Members reset when a new pass starts.</summary>
+    private static readonly string[] PerPassMembers =
+    [
+        nameof(ReviewSystemContext.ContextBudgetOutcome), nameof(ReviewSystemContext.ActiveLens),
+        nameof(ReviewSystemContext.ReviewGroupLabel), nameof(ReviewSystemContext.ReviewGroupGuidance),
+    ];
 
     [Fact]
     public void CloneForPass_CarriesEveryConfiguredSetting()
@@ -27,6 +31,8 @@ public sealed class ReviewSystemContextCloneForPassTests
             TokenizerName = "o200k_base",
             EnableMultiPassUnion = true,
             MultiPassUnionPassCount = 3,
+            GroupFileReviews = true,
+            GroupFileReviewMaxInputTokens = 60_000,
             IncludeLinkedItemsInContext = true,
             ReviewPasses = [new ReviewPassSpec(Guid.NewGuid(), "security")],
             Aggressiveness = ReviewAggressiveness.Assertive,
@@ -41,6 +47,8 @@ public sealed class ReviewSystemContextCloneForPassTests
         Assert.Equal("o200k_base", clone.TokenizerName);
         Assert.True(clone.EnableMultiPassUnion);
         Assert.Equal(3, clone.MultiPassUnionPassCount);
+        Assert.True(clone.GroupFileReviews);
+        Assert.Equal(60_000, clone.GroupFileReviewMaxInputTokens);
         Assert.True(clone.IncludeLinkedItemsInContext);
         Assert.Same(source.ReviewPasses, clone.ReviewPasses);
         Assert.Equal("security", clone.ReviewPasses![0].Lens);
@@ -58,12 +66,16 @@ public sealed class ReviewSystemContextCloneForPassTests
         {
             ContextBudgetOutcome = ReviewContextBudgetOutcome.Skipped,
             ActiveLens = "security",
+            ReviewGroupLabel = "Group 1",
+            ReviewGroupGuidance = "Check the shared caller contract.",
         };
 
         var clone = source.CloneForPass();
 
         Assert.Equal(ReviewContextBudgetOutcome.Normal, clone.ContextBudgetOutcome);
         Assert.Null(clone.ActiveLens);
+        Assert.Null(clone.ReviewGroupLabel);
+        Assert.Null(clone.ReviewGroupGuidance);
     }
 
     [Fact]

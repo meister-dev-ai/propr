@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
+using Microsoft.Extensions.Logging;
 
 namespace MeisterDev.ProPR.Application.Services;
 
@@ -30,7 +31,8 @@ public sealed class ReviewWorkflowRunner(
     IFileByFileReviewOrchestrator fileByFileReviewOrchestrator,
     IReviewRepositoryWorkspaceManager? workspaceManager = null,
     IEnumerable<BoundaryIssueReport>? boundaryIssues = null,
-    IOfflineTierModelAccessor? tierModelAccessor = null) : IReviewWorkflowRunner
+    IOfflineTierModelAccessor? tierModelAccessor = null,
+    ILogger<ReviewWorkflowRunner>? logger = null) : IReviewWorkflowRunner
 {
     private readonly IReadOnlyList<BoundaryIssueReport> _boundaryIssues = boundaryIssues?.ToList() ?? [];
 
@@ -153,6 +155,8 @@ public sealed class ReviewWorkflowRunner(
                 ModelId = request.Configuration?.ModelSelection.ModelId ?? request.ModelId,
                 Temperature = request.Configuration?.Temperature,
                 EnableMultiPassUnion = request.Configuration?.EnableMultiPassUnion ?? false,
+                GroupFileReviews = job.GroupFileReviews,
+                GroupFileReviewMaxInputTokens = job.GroupFileReviewMaxInputTokens,
                 MultiPassUnionPassCount = request.Configuration?.MultiPassUnionPassCount,
                 MultiPassDiversity = request.Configuration?.MultiPassDiversity,
                 PromptExperiment = promptExperimentContext,
@@ -202,7 +206,14 @@ public sealed class ReviewWorkflowRunner(
                 }
             }
 
-            await jobs.SetResultAsync(job.Id, result, cancellationToken);
+            // Only the offline evaluation harness runs this workflow, and nothing in it stops a job. A refused completion
+            // is logged, and the returned job carries the status that the store kept.
+            if (!await jobs.SetResultAsync(job.Id, result, cancellationToken))
+            {
+                logger?.LogWarning(
+                    "The store did not complete offline review job {JobId}, and the job keeps its stored status.",
+                    job.Id);
+            }
 
             var protocols = (await diagnosticsReader.GetJobProtocolAsync(job.Id, true, cancellationToken))?.Protocols ?? [];
 

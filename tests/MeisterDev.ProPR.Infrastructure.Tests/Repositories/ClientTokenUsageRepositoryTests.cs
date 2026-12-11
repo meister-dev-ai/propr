@@ -98,6 +98,7 @@ public sealed class ClientTokenUsageRepositoryTests(PostgresContainerFixture fix
             .SingleAsync(s => s.ClientId == this._clientId && s.ModelId == modelId && s.Date == date);
 
         Assert.Equal(0.15m, sample.EstimatedCostUsd);
+        Assert.False(sample.CostIsApproximate);
     }
 
     [Fact]
@@ -112,6 +113,7 @@ public sealed class ClientTokenUsageRepositoryTests(PostgresContainerFixture fix
             .SingleAsync(s => s.ClientId == this._clientId && s.ModelId == modelId && s.Date == date);
 
         Assert.Null(sample.EstimatedCostUsd);
+        Assert.True(sample.CostIsApproximate);
     }
 
     [Fact]
@@ -146,6 +148,28 @@ public sealed class ClientTokenUsageRepositoryTests(PostgresContainerFixture fix
             .SingleAsync(s => s.ClientId == this._clientId && s.ModelId == modelId && s.Date == date);
 
         Assert.Equal(0.10m, sample.EstimatedCostUsd);
+
+        // The review path merges a call without a price into the priced row of the same model and day. The sum of
+        // the day leaves that call out, so the row stays approximate.
+        Assert.True(sample.CostIsApproximate);
+    }
+
+    // An approximate contribution, such as the estimate of a stopped chat answer, keeps the row of the day approximate,
+    // also when an exact contribution of the same model follows.
+    [Fact]
+    public async Task UpsertAsync_ApproximateThenExactCost_KeepsTheDayApproximate()
+    {
+        var date = DateOnly.FromDateTime(DateTime.UtcNow);
+        const string modelId = "gpt-4o";
+
+        await this._repo.UpsertAsync(this._clientId, modelId, date, 100, 50, default, estimatedCostUsd: 0.10m, costIsApproximate: true);
+        await this._repo.UpsertAsync(this._clientId, modelId, date, 200, 75, default, estimatedCostUsd: 0.05m);
+
+        var sample = await this._dbContext.ClientTokenUsageSamples
+            .SingleAsync(s => s.ClientId == this._clientId && s.ModelId == modelId && s.Date == date);
+
+        Assert.Equal(0.15m, sample.EstimatedCostUsd);
+        Assert.True(sample.CostIsApproximate);
     }
 
     [Fact]

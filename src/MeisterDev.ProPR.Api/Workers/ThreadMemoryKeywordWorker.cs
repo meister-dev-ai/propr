@@ -76,9 +76,10 @@ public sealed partial class ThreadMemoryKeywordWorker(
         {
             throw;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            // A failed sweep must not tear down the worker loop.
+            // A failed sweep must not end the worker loop, also when a timeout raised an OperationCanceledException
+            // while the host keeps running.
             LogSweepFailed(logger, ex);
         }
     }

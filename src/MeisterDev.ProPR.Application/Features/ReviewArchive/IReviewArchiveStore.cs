@@ -77,6 +77,24 @@ public interface IReviewArchiveStore
         CancellationToken ct = default);
 
     /// <summary>
+    ///     Returns every retained thread (with decrypted comments) for the pull request identified by
+    ///     <paramref name="clientId" />, <paramref name="repositoryId" />, and <paramref name="pullRequestId" /> that one of
+    ///     the given connections retained, or an empty list when none of them retained it. When more than one of them
+    ///     retained the pull request the most recently active one is used.
+    /// </summary>
+    /// <remarks>
+    ///     Two hosts can hold a repository with the same identifier and a pull request with the same number. A caller that
+    ///     knows the host of the pull request passes the connections of the client on that host, so the retained data of
+    ///     another host is never returned.
+    /// </remarks>
+    Task<IReadOnlyList<RetainedThreadView>> GetThreadsForPullRequestAsync(
+        Guid clientId,
+        IReadOnlyCollection<Guid> connectionIds,
+        string repositoryId,
+        long pullRequestId,
+        CancellationToken ct = default);
+
+    /// <summary>
     ///     Returns a single retained file diff (with decrypted unified diff) for the pull request identified
     ///     by <paramref name="clientId" />, <paramref name="repositoryId" />, and <paramref name="pullRequestId" />
     ///     and the supplied <paramref name="filePath" />. When <paramref name="revisionKey" /> is null the

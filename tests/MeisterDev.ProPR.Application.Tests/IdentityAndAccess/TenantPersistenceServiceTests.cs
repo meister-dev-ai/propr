@@ -17,6 +17,7 @@ using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
 using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Licensing.Support;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 
 namespace MeisterDev.ProPR.Application.Tests.IdentityAndAccess;
@@ -387,6 +388,87 @@ public sealed class TenantPersistenceServiceTests
         return tenantId;
     }
 
+    // The update of the tenant and its audit entries are one save. When the audit entries cannot be written, the change
+    // of the chat policy is not stored either, so the audit history never misses a stored change.
+    [Fact]
+    public async Task TenantAdminService_PatchAsync_DoesNotStoreAChatChangeWhoseAuditEntryFails()
+    {
+        var databaseName = $"TenantPersistenceServiceTests_{Guid.NewGuid()}";
+        var failure = new FailingChatAuditSave();
+        var options = new DbContextOptionsBuilder<MeisterProPRDbContext>()
+            .UseInMemoryDatabase(databaseName)
+            .AddInterceptors(failure)
+            .Options;
+        await using var db = new MeisterProPRDbContext(options);
+        var sut = new TenantAdminService(db);
+        var created = await sut.CreateAsync("acme", "Acme Corp");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sut.PatchAsync(created.Id, chatPolicy: ChatPolicy.Forbidden, chatRetentionDays: 7));
+
+        await using var reader = CreateContext(databaseName);
+        var stored = await reader.Tenants.AsNoTracking().SingleAsync(tenant => tenant.Id == created.Id);
+        Assert.Equal(ChatPolicy.InstallationDefault, stored.ChatPolicy);
+        Assert.Null(stored.ChatRetentionDays);
+        Assert.DoesNotContain(
+            await reader.TenantAuditEntries.AsNoTracking().Select(entry => entry.EventType).ToListAsync(),
+            eventType => eventType is "tenant.chat_policy.updated" or "tenant.chat_retention.updated" or "tenant.policy.updated");
+    }
+
+    // A tenant name can hold 200 characters. The summary of the return to the installation value names no tenant, so it
+    // stays within the 256 characters of the summary column; the entry belongs to the tenant already.
+    [Fact]
+    public async Task TenantAdminService_PatchAsync_TheRetentionResetSummaryOfALongTenantNameFitsTheColumn()
+    {
+        await using var db = CreateContext();
+        var sut = new TenantAdminService(db);
+        var created = await sut.CreateAsync("acme", new string('A', 200));
+        await sut.PatchAsync(created.Id, chatRetentionDays: 14);
+
+        await sut.PatchAsync(created.Id, chatRetentionDays: 0);
+
+        var reset = db.TenantAuditEntries.Single(entry =>
+            entry.EventType == "tenant.chat_retention.updated" && entry.Detail!.StartsWith("chatRetentionDays=(installation value)"));
+        Assert.True(reset.Summary.Length <= 256, reset.Summary.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("Returned the chat retention to the installation value.", reset.Summary);
+    }
+
+    // The validator limits neither the number nor the length of the allowed endpoint hosts. With a long list, the detail
+    // of the policy entry states the count and the hosts that fit, within the 2048 characters of the detail column, so
+    // the single save of the patch does not fail on the audit entry.
+    [Fact]
+    public async Task TenantAdminService_PatchAsync_ThePolicyDetailOfALongHostListFitsTheColumn()
+    {
+        await using var db = CreateContext();
+        var sut = new TenantAdminService(db);
+        var created = await sut.CreateAsync("acme", "Acme Corp");
+        var hosts = Enumerable.Range(0, 300).Select(index => $"ai-endpoint-{index:D3}.example.test").ToList();
+
+        await sut.PatchAsync(created.Id, allowedAiEndpointHosts: hosts);
+
+        var detail = db.TenantAuditEntries.Single(entry => entry.EventType == "tenant.policy.updated").Detail!;
+        Assert.True(detail.Length <= 2048, detail.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Contains("allowedAiEndpointHosts=300: ai-endpoint-000.example.test,ai-endpoint-001.example.test,", detail, StringComparison.Ordinal);
+        Assert.Matches(@"… \(\+\d+ more\); reasoningCapturePolicy=", detail);
+        Assert.EndsWith("chatRetentionDays=(installation value)", detail, StringComparison.Ordinal);
+    }
+
+    // Saves as usual, but fails every save that writes the audit entry of a change of the chat policy.
+    private sealed class FailingChatAuditSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            var writesChatAudit = eventData.Context!.ChangeTracker.Entries<TenantAuditEntryRecord>()
+                .Any(entry => entry.State == EntityState.Added && entry.Entity.EventType == "tenant.chat_policy.updated");
+            return writesChatAudit
+                ? throw new InvalidOperationException("The audit history cannot be written.")
+                : ValueTask.FromResult(result);
+        }
+    }
+
     private static MeisterProPRDbContext CreateContext()
     {
         return CreateContext($"TenantPersistenceServiceTests_{Guid.NewGuid()}");
@@ -553,6 +635,27 @@ public sealed class TenantPersistenceServiceTests
             entry => entry.TenantId == tenantId
                      && entry.EventType == "tenant.policy.updated"
                      && entry.Detail!.Contains(requested.ToString(), StringComparison.Ordinal));
+    }
+
+    // Turning personal tokens off and on again writes two policy entries, and each has to state the value the tenant
+    // holds afterwards, so the history of the setting can be read from the audit log.
+    [Fact]
+    public async Task TenantAdminService_PatchAsync_AuditsThePersonalTokenSetting()
+    {
+        await using var db = CreateContext();
+        var sut = new TenantAdminService(db);
+        var created = await sut.CreateAsync("acme", "Acme Corp");
+
+        var disabled = await sut.PatchAsync(created.Id, personalScmTokensEnabled: false);
+        var disabledEntry = Assert.Single(db.TenantAuditEntries.Where(entry => entry.TenantId == created.Id && entry.EventType == "tenant.policy.updated"));
+        var enabled = await sut.PatchAsync(created.Id, personalScmTokensEnabled: true);
+        var enabledEntry = Assert.Single(
+            db.TenantAuditEntries.Where(entry => entry.TenantId == created.Id && entry.EventType == "tenant.policy.updated" && entry.Id != disabledEntry.Id));
+
+        Assert.False(disabled!.PersonalScmTokensEnabled);
+        Assert.True(enabled!.PersonalScmTokensEnabled);
+        Assert.Contains("personalScmTokensEnabled=False", disabledEntry.Detail, StringComparison.Ordinal);
+        Assert.Contains("personalScmTokensEnabled=True", enabledEntry.Detail, StringComparison.Ordinal);
     }
 
     // A tenant that has never stated a policy leaves the decision to the installation switch, and a patch that

@@ -27,6 +27,8 @@ const props = defineProps<{
   inheritedLevel: string | null
   /** The place the inherited level comes from, for example "the logical model". */
   inheritedFrom: string
+  /** A shorter label of the first option while a level is inherited, for a table with little room for the select. */
+  inheritedLabel?: string
   testId: string
 }>()
 
@@ -40,9 +42,10 @@ const selection = computed({
   },
 })
 
-const firstOptionLabel = computed(() =>
-  props.inheritedLevel ? `Inherit (${props.inheritedLevel}, from ${props.inheritedFrom})` : 'Provider default',
-)
+const firstOptionLabel = computed(() => {
+  if (!props.inheritedLevel) return 'Provider default'
+  return props.inheritedLabel || `Inherit (${props.inheritedLevel}, from ${props.inheritedFrom})`
+})
 
 // A stored level that the model does not accept stays in the list, so the select shows the stored value.
 const options = computed(() => {

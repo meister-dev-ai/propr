@@ -24,4 +24,15 @@ public sealed record ProviderRuntimeCapabilities(
 {
     /// <summary>A runtime with none of the optional provider capabilities.</summary>
     public static ProviderRuntimeCapabilities None { get; } = new(false, false, false, false);
+
+    /// <summary>
+    ///     The chat client of the runtime implements <c>GetStreamingResponseAsync</c> and hands on the updates of the
+    ///     provider as they arrive. A host calls <c>GetResponseAsync</c> on a runtime without this flag, because its client
+    ///     may refuse a streaming request.
+    /// </summary>
+    /// <remarks>
+    ///     The flag is a property and not a parameter of the constructor, so a driver that was compiled against an earlier
+    ///     version of this record keeps working and reports no streaming.
+    /// </remarks>
+    public bool SupportsStreaming { get; init; }
 }

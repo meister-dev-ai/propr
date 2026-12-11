@@ -2,7 +2,7 @@
 <!-- Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license information. -->
 
 <template>
-    <div class="job-protocol-diff-viewer" :class="{ 'diff-content-scroll': scrollMode === 'content' }" data-testid="job-protocol-diff-viewer">
+    <div class="job-protocol-diff-viewer" :class="{ 'diff-content-scroll': scrollMode === 'content', 'diff-wrap': wrap }" data-testid="job-protocol-diff-viewer">
         <div v-if="!fileResultId" class="diff-fallback diff-fallback--no-file" data-testid="diff-no-file">
             <i class="fi fi-rr-file-slash" aria-hidden="true"></i>
             <div class="diff-fallback-body">
@@ -38,7 +38,7 @@
 
             <div v-else-if="loading" class="diff-fallback diff-fallback--loading" data-testid="diff-loading">
                 <ProgressOrb class="waiting-orb" />
-                <p>Loading reviewed diff…</p>
+                <p>{{ loadingText }}</p>
             </div>
 
             <div
@@ -121,7 +121,28 @@
                     ref="diffContainer"
                     class="diff-viewer d2h-dark-color-scheme"
                     data-testid="diff-viewer"
+                    @mouseover="onPointerOver"
+                    @mouseleave="onPointerLeave"
                 ></div>
+
+                <!--
+                    The button that starts a comment on a line. One button serves the whole diff: it moves into the
+                    line-number cell of the row under the pointer, so a large diff gets no element per row.
+                -->
+                <Teleport v-if="lineComments" :to="hoverCell" :disabled="!hoverCell">
+                    <button
+                        v-show="!!hoverCell"
+                        type="button"
+                        class="diff-line-comment"
+                        data-testid="diff-line-comment"
+                        :aria-label="hoverLabel"
+                        :title="hoverLabel"
+                        @mousedown.prevent
+                        @click="commentOnHoveredLine"
+                    >
+                        <i class="fi fi-rr-plus" aria-hidden="true"></i>
+                    </button>
+                </Teleport>
 
                 <!--
                     Inline comment threads. Each anchored thread is teleported into a placeholder
@@ -154,6 +175,8 @@ import { Diff2HtmlUI } from 'diff2html/lib/ui/js/diff2html-ui-base.js'
 import 'diff2html/bundles/css/diff2html.min.css'
 import type { components } from '@/types'
 import ProgressOrb from '@/components/ProgressOrb.vue'
+import { highlightDiff } from './diffHighlighting'
+import { lineNumberCell, rowLineTarget, type DiffLineTarget, type DiffSide } from './diffLineAnchor'
 
 type FileDiffDto = components['schemas']['FileDiffDto']
 
@@ -161,15 +184,23 @@ type FileDiffDto = components['schemas']['FileDiffDto']
 export type DiffLayout = 'side-by-side' | 'line-by-line'
 
 /**
- * A comment thread anchored at a NEW-side diff line. Provider-neutral fields keep the shared
- * viewer independent of caller domain types. The caller renders the thread body through the
- * slot, and `T` preserves its richer thread shape.
+ * A comment thread anchored at a diff line. Provider-neutral fields keep the shared viewer independent of caller domain
+ * types. The caller renders the thread body through the slot, and `T` preserves its richer thread shape.
  */
 export interface InlineDiffThread<T = unknown> {
     /** Stable identity for keying and anchored/unanchored bookkeeping. */
     id: string
-    /** NEW-side line number the thread anchors to; null/0 is treated as unanchored. */
+    /** The line number the thread anchors to on its side; null/0 is treated as unanchored. */
     line?: number | null
+    /** The side of the line: `new` (the default) for the file at the head, `old` for the file at the base. */
+    side?: DiffSide
+    /** When set, the thread anchors only at a line with this text, for example after new commits changed the diff. */
+    text?: string | null
+    /**
+     * When set, the texts of the lines of a range from its first line to the line of the thread: the thread anchors only
+     * where every line of the range on its side holds its text.
+     */
+    rangeTexts?: readonly string[] | null
     /** Opaque payload handed back to the `thread` slot for rendering. */
     payload: T
 }
@@ -201,6 +232,12 @@ const props = withDefaults(
         layout?: DiffLayout | null
         /** Shows the file path header. A caller that renders its own header for the file turns it off. */
         showFileHeader?: boolean
+        /** Wraps long lines at the width of the diff, so the diff needs no horizontal scrolling. */
+        wrap?: boolean
+        /** The text of the loading state. */
+        loadingText?: string
+        /** Shows a button at the line number of the row under the pointer that starts a comment on the line. */
+        lineComments?: boolean
     }>(),
     {
         fileResultId: null,
@@ -212,12 +249,17 @@ const props = withDefaults(
         scrollMode: 'viewport',
         layout: null,
         showFileHeader: true,
+        wrap: false,
+        loadingText: 'Loading reviewed diff…',
+        lineComments: false,
     },
 )
 
-/** Reports which inline-thread ids were successfully anchored in the rendered diff. */
 const emit = defineEmits<{
+    /** Reports which inline-thread ids were successfully anchored in the rendered diff. */
     (event: 'update:anchoredIds', ids: string[]): void
+    /** The button at a line number was chosen: the user starts a comment on that line. */
+    (event: 'comment-line', target: DiffLineTarget): void
 }>()
 
 const ownOutputFormat = ref<DiffLayout>('line-by-line')
@@ -226,6 +268,17 @@ const diffContainer = ref<HTMLElement | null>(null)
 const inlineThreadHost = ref<HTMLElement | null>(null)
 const anchoredThreads = ref<AnchoredThread[]>([])
 let threadResizeObserver: ResizeObserver | null = null
+let wrapResizeObserver: ResizeObserver | null = null
+let wrapWidth = 0
+let stopHighlighting: (() => void) | null = null
+const hoverRow = ref<HTMLTableRowElement | null>(null)
+const hoverCell = computed(() => (hoverRow.value ? lineNumberCell(hoverRow.value) : null))
+const hoverTarget = computed(() => (hoverRow.value ? rowLineTarget(hoverRow.value) : null))
+const hoverLabel = computed(() => {
+    const target = hoverTarget.value
+    if (!target) return 'Comment on this line'
+    return target.side === 'old' ? `Comment on old line ${target.line}` : `Comment on line ${target.line}`
+})
 
 const diffErrorMessage = computed(() => {
     if (props.diffError) return props.diffError
@@ -234,6 +287,28 @@ const diffErrorMessage = computed(() => {
 
 function setOutputFormat(value: DiffLayout) {
     ownOutputFormat.value = value
+}
+
+interface InlineRow {
+    row: HTMLTableRowElement
+    cell: HTMLTableCellElement
+    /** The element that holds the widget; its height is the height of the content, which the pair of rows follows. */
+    target: HTMLElement
+}
+
+/** An injected row that spans the line-number and the code column, for a widget or as the spacer beside one. */
+function createInlineRow(spacer: boolean): InlineRow {
+    const row = document.createElement('tr')
+    row.className = spacer ? 'd2h-inline-thread-row d2h-inline-thread-spacer' : 'd2h-inline-thread-row'
+    if (spacer) row.setAttribute('aria-hidden', 'true')
+    const cell = document.createElement('td')
+    cell.colSpan = 2
+    cell.className = 'd2h-inline-thread-cell'
+    const target = document.createElement('div')
+    target.className = 'd2h-inline-thread-target'
+    cell.appendChild(target)
+    row.appendChild(cell)
+    return { row, cell, target }
 }
 
 function clearInlineThreads() {
@@ -249,7 +324,31 @@ function clearInlineThreads() {
     }
 }
 
+function onPointerOver(event: MouseEvent) {
+    if (!props.lineComments) return
+    const element = event.target instanceof Element ? event.target : null
+    if (element?.closest('.d2h-inline-thread-row')) {
+        hoverRow.value = null
+        return
+    }
+    const row = element?.closest('tr')
+    if (row && row === hoverRow.value) return
+    hoverRow.value = row && diffContainer.value?.contains(row) && rowLineTarget(row) ? row : null
+}
+
+function onPointerLeave() {
+    hoverRow.value = null
+}
+
+function commentOnHoveredLine() {
+    const target = hoverTarget.value
+    if (target) emit('comment-line', target)
+}
+
 function clearContainer() {
+    hoverRow.value = null
+    stopHighlighting?.()
+    stopHighlighting = null
     clearInlineThreads()
     if (diffContainer.value) {
         diffContainer.value.innerHTML = ''
@@ -257,13 +356,19 @@ function clearContainer() {
 }
 
 /**
- * Injects a placeholder row beneath the diff line matching each thread's NEW-side line number,
- * then records that placeholder as a teleport target so the thread widget renders inside it.
+ * Injects a placeholder row beneath the diff line of each thread, then records that placeholder as a teleport target so
+ * the thread widget renders inside it. A thread on the side `new` stands below the row with that new line number, and a
+ * thread on the side `old` below the row with that old line number.
  *
- * Split mode places comments in the new-side table. Matching spacer rows preserve alignment with
- * the old-side table, including when comment content changes height.
+ * Split mode places a thread in the table of its side. The threads of both sides below the same pair of rows share one
+ * pair of injected rows, a side without a thread there holds a spacer, and both rows follow the height of the taller
+ * content, also when the content changes its height.
  */
 function applyInlineThreads() {
+    // Moving the widgets into new rows takes the focus from a widget, such as the text of a composer, so it returns
+    // to the same element once the widgets stand in their new rows.
+    const active = document.activeElement
+    const focused = active instanceof HTMLElement && diffContainer.value?.contains(active) ? active : null
     clearInlineThreads()
 
     if (props.inlineThreads.length === 0) {
@@ -275,73 +380,138 @@ function applyInlineThreads() {
         return
     }
 
-    // Map each NEW-side line number to its diff row (first occurrence wins).
-    const rowByLine = new Map<number, HTMLTableRowElement>()
-    const splitTables = diffContainer.value.querySelectorAll<HTMLTableElement>('.d2h-file-side-diff .d2h-diff-table')
+    // Map each line number of each side to its diff row (first occurrence wins).
     const split = outputFormat.value === 'side-by-side'
-    const newTable = split ? splitTables[1] : diffContainer.value
-    const oldRows = split ? [...(splitTables[0]?.querySelectorAll<HTMLTableRowElement>('tr') ?? [])] : []
-    const rows = [...(newTable?.querySelectorAll<HTMLTableRowElement>('tr') ?? [])]
-    rows.forEach(row => {
-        const newNumberText = row.querySelector(split ? '.d2h-code-side-linenumber' : '.line-num2')?.textContent?.trim()
-        if (!newNumberText) return
-        const lineNumber = Number.parseInt(newNumberText, 10)
-        if (Number.isNaN(lineNumber) || rowByLine.has(lineNumber)) return
-        rowByLine.set(lineNumber, row)
-    })
+    const splitTables = diffContainer.value.querySelectorAll<HTMLTableElement>('.d2h-file-side-diff .d2h-diff-table')
+    const rowsOf = (table: Element | null | undefined) => [...(table?.querySelectorAll<HTMLTableRowElement>('tr') ?? [])]
+    const oldRows = split ? rowsOf(splitTables[0]) : []
+    const newRows = split ? rowsOf(splitTables[1]) : rowsOf(diffContainer.value)
+    const rowByLine: Record<DiffSide, Map<number, HTMLTableRowElement>> = { new: new Map(), old: new Map() }
+    const record = (side: DiffSide, row: HTMLTableRowElement, cell: Element | null) => {
+        const lineNumber = Number.parseInt(cell?.textContent?.trim() ?? '', 10)
+        if (!Number.isNaN(lineNumber) && !rowByLine[side].has(lineNumber)) rowByLine[side].set(lineNumber, row)
+    }
+    if (split) {
+        oldRows.forEach(row => record('old', row, row.querySelector('.d2h-code-side-linenumber')))
+        newRows.forEach(row => record('new', row, row.querySelector('.d2h-code-side-linenumber')))
+    } else {
+        newRows.forEach(row => {
+            record('old', row, row.querySelector('.line-num1'))
+            record('new', row, row.querySelector('.line-num2'))
+        })
+    }
 
     const anchored: AnchoredThread[] = []
     const anchoredIds: string[] = []
     const lastInserted = new Map<HTMLTableRowElement, HTMLTableRowElement>()
-    const spacers = new Map<HTMLElement, HTMLElement>()
-
-    for (const thread of props.inlineThreads) {
-        const line = thread.line ?? 0
-        const row = line > 0 ? rowByLine.get(line) : undefined
-        if (!row?.parentElement) continue
-
-        const placeholderRow = document.createElement('tr')
-        placeholderRow.className = 'd2h-inline-thread-row'
-        const cell = document.createElement('td')
-        // Span both the line-number and code columns so the widget runs the table's full width.
-        cell.colSpan = 2
-        cell.className = 'd2h-inline-thread-cell'
-        placeholderRow.appendChild(cell)
+    // Each injected row follows the rows injected before it below the same diff row.
+    const insertBelow = (row: HTMLTableRowElement, inserted: HTMLTableRowElement) => {
         const previous = lastInserted.get(row) ?? row
-        row.parentElement.insertBefore(placeholderRow, previous.nextSibling)
-        lastInserted.set(row, placeholderRow)
+        row.parentElement!.insertBefore(inserted, previous.nextSibling)
+        lastInserted.set(row, inserted)
+    }
+    const place = (thread: InlineDiffThread, row: HTMLTableRowElement) => {
+        const inserted = createInlineRow(false)
+        insertBelow(row, inserted.row)
+        anchored.push({ thread, target: inserted.target })
+        return inserted
+    }
 
-        if (split) {
-            const oldRow = oldRows[rows.indexOf(row)]
-            if (oldRow?.parentElement) {
-                const spacer = document.createElement('tr')
-                spacer.className = 'd2h-inline-thread-row d2h-inline-thread-spacer'
-                spacer.setAttribute('aria-hidden', 'true')
-                const spacerCell = document.createElement('td')
-                spacerCell.colSpan = 2
-                spacer.appendChild(spacerCell)
-                const oldPrevious = lastInserted.get(oldRow) ?? oldRow
-                oldRow.parentElement.insertBefore(spacer, oldPrevious.nextSibling)
-                lastInserted.set(oldRow, spacer)
-                spacers.set(placeholderRow, spacer)
-            }
-        }
-
-        anchored.push({ thread, target: cell })
+    // A thread anchors at the row of its line on its side, and with a text only where the line still holds that text.
+    // With the texts of a range, every line of the range has to hold its text.
+    const holds = (row: HTMLTableRowElement | undefined, text: string) => !!row && (row.querySelector('.d2h-code-line-ctn')?.textContent ?? '') === text
+    const placed = props.inlineThreads.flatMap(thread => {
+        const side = thread.side ?? 'new'
+        const line = thread.line ?? 0
+        const row = line > 0 ? rowByLine[side].get(line) : undefined
+        if (!row?.parentElement) return []
+        if (thread.text != null && !holds(row, thread.text)) return []
+        const range = thread.rangeTexts ?? []
+        const first = line - range.length + 1
+        if (!range.every((text, index) => holds(rowByLine[side].get(first + index), text))) return []
         anchoredIds.push(thread.id)
+        return [{ thread, side, row }]
+    })
+
+    if (!split) {
+        placed.forEach(({ thread, row }) => place(thread, row))
+    } else {
+        // The two tables pair their rows by index. The threads of both sides below the same pair stand side by side
+        // in one pair of injected rows, and a side without a thread there holds a spacer. Both rows of a pair take the
+        // height of the taller content.
+        const slots = new Map<number, Record<DiffSide, InlineDiffThread[]>>()
+        placed.forEach(({ thread, side, row }) => {
+            const index = (side === 'old' ? oldRows : newRows).indexOf(row)
+            const slot = slots.get(index) ?? { old: [], new: [] }
+            slot[side].push(thread)
+            slots.set(index, slot)
+        })
+        const pairs: [InlineRow, InlineRow][] = []
+        slots.forEach((slot, index) => {
+            const oldRow = oldRows[index]
+            const newRow = newRows[index]
+            const count = Math.max(slot.old.length, slot.new.length)
+            for (let position = 0; position < count; position += 1) {
+                const oldThread = slot.old[position]
+                const newThread = slot.new[position]
+                const left = oldThread ? place(oldThread, oldRow!) : oldRow?.parentElement ? createInlineRow(true) : null
+                const right = newThread ? place(newThread, newRow!) : newRow?.parentElement ? createInlineRow(true) : null
+                if (left && !oldThread) insertBelow(oldRow!, left.row)
+                if (right && !newThread) insertBelow(newRow!, right.row)
+                if (left && right) pairs.push([left, right])
+            }
+        })
+        if (pairs.length > 0) {
+            const evenOut = ([left, right]: [InlineRow, InlineRow]) => {
+                const height = `${Math.max(left.target.getBoundingClientRect().height, right.target.getBoundingClientRect().height)}px`
+                left.cell.style.height = height
+                right.cell.style.height = height
+            }
+            const pairOf = new Map(pairs.flatMap(pair => [[pair[0].target, pair], [pair[1].target, pair]] as const))
+            threadResizeObserver = new ResizeObserver(entries => {
+                new Set(entries.map(entry => pairOf.get(entry.target as HTMLElement)!)).forEach(evenOut)
+            })
+            pairOf.forEach((_, target) => threadResizeObserver!.observe(target))
+        }
     }
 
     anchoredThreads.value = anchored
-    if (spacers.size > 0) {
-        threadResizeObserver = new ResizeObserver(entries => {
-            for (const entry of entries) {
-                const spacer = spacers.get(entry.target as HTMLElement)
-                if (spacer) spacer.style.height = `${entry.target.getBoundingClientRect().height}px`
-            }
-        })
-        for (const row of spacers.keys()) threadResizeObserver.observe(row)
-    }
+    if (focused) void nextTick(() => { if (focused.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true }) })
     emit('update:anchoredIds', anchoredIds)
+}
+
+/**
+ * In the Split layout, the old and the new side are two tables. A wrapped line makes its row taller than the row beside
+ * it, so each pair of rows takes the height of the taller one. The rows of the inline threads are left out, because
+ * their pairs already follow the height of the taller content.
+ */
+function alignWrappedRows() {
+    const tables = diffContainer.value?.querySelectorAll<HTMLTableElement>('.d2h-file-side-diff .d2h-diff-table')
+    if (!tables || tables.length < 2) return
+    const rowsOf = (table: HTMLTableElement) => [...table.querySelectorAll<HTMLTableRowElement>('tr')]
+        .filter(row => !row.classList.contains('d2h-inline-thread-row'))
+    const oldRows = rowsOf(tables[0]!)
+    const newRows = rowsOf(tables[1]!)
+    for (const row of [...oldRows, ...newRows]) row.style.height = ''
+    if (!props.wrap || outputFormat.value !== 'side-by-side') return
+    const heights = oldRows.map((row, index) => Math.max(row.getBoundingClientRect().height, newRows[index]?.getBoundingClientRect().height ?? 0))
+    oldRows.forEach((row, index) => { row.style.height = `${heights[index]}px` })
+    newRows.forEach((row, index) => { if (heights[index] !== undefined) row.style.height = `${heights[index]}px` })
+}
+
+// A change of the width wraps the lines anew, so the rows are aligned again. A change of the height alone does not.
+function observeWrapWidth() {
+    wrapResizeObserver?.disconnect()
+    wrapResizeObserver = null
+    if (!props.wrap || outputFormat.value !== 'side-by-side' || !diffContainer.value || typeof ResizeObserver === 'undefined') return
+    wrapWidth = diffContainer.value.clientWidth
+    wrapResizeObserver = new ResizeObserver(entries => {
+        const width = entries.at(-1)?.contentRect.width ?? 0
+        if (Math.round(width) === Math.round(wrapWidth)) return
+        wrapWidth = width
+        alignWrappedRows()
+    })
+    wrapResizeObserver.observe(diffContainer.value)
 }
 
 function renderDiff() {
@@ -369,6 +539,8 @@ function renderDiff() {
         outputFormat: outputFormat.value,
         drawFileList: false,
         matching: 'lines',
+        // The highlighting of diff2html colours each line apart, so a block comment over several lines loses its
+        // colour after the first line. highlightDiff colours the consecutive lines of each side together.
         highlight: false,
         synchronisedScroll: true,
         stickyFileHeaders: true,
@@ -377,6 +549,9 @@ function renderDiff() {
     })
     ui.draw()
     applyInlineThreads()
+    alignWrappedRows()
+    observeWrapWidth()
+    stopHighlighting = highlightDiff(diffContainer.value, props.diff.filePath)
 }
 
 // Re-render (and re-anchor) when the diff text or layout mode changes.
@@ -388,6 +563,17 @@ watch(
     { immediate: true },
 )
 
+// Wrapping changes the height of the rows only, so the diff stays and its rows are aligned again.
+watch(
+    () => props.wrap,
+    () => {
+        void nextTick(() => {
+            alignWrappedRows()
+            observeWrapWidth()
+        })
+    },
+)
+
 // Re-anchor without a full re-render when only the threads change (the diff DOM is untouched).
 watch(
     () => props.inlineThreads,
@@ -396,7 +582,10 @@ watch(
     },
 )
 
-onBeforeUnmount(clearContainer)
+onBeforeUnmount(() => {
+    wrapResizeObserver?.disconnect()
+    clearContainer()
+})
 </script>
 
 <style scoped>
@@ -431,6 +620,15 @@ onBeforeUnmount(clearContainer)
 .diff-content-scroll .diff-viewer :deep(.d2h-file-diff),
 .diff-content-scroll .diff-viewer :deep(.d2h-file-side-diff) {
     container-type: inline-size;
+}
+/*
+ * A long code line widens the table beyond the visible pane. A thread, a draft or a composer below a line keeps the
+ * width of the pane and stays at its left edge, so its buttons are visible without horizontal scrolling.
+ */
+.diff-content-scroll .diff-viewer :deep(.d2h-inline-thread-target) {
+    position: sticky;
+    left: 0;
+    width: 100cqi;
 }
 
 @media (max-width: 700px) {
@@ -701,6 +899,12 @@ onBeforeUnmount(clearContainer)
     font-size: 0.85rem;
 }
 
+/* Wrapped lines break at the width of their side and anywhere in a long word, so no line needs horizontal scrolling. */
+.diff-wrap .diff-viewer :deep(.d2h-code-line-ctn) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 /*
  * Off-diff parking host for inline-thread widgets. Each widget is teleported out of here into an
  * injected diff row. Unanchored threads must not be visible or take layout space here.
@@ -718,7 +922,57 @@ onBeforeUnmount(clearContainer)
     background: transparent;
 }
 
+/* The global hover colour of table rows (base.css) would grey the free part of a cell beside a shorter thread. */
+.diff-viewer :deep(.d2h-inline-thread-row:hover > td) {
+    background: transparent;
+}
+
 .diff-viewer :deep(.d2h-inline-thread-cell) {
     white-space: normal;
+    vertical-align: top;
+}
+
+/* The target contains the margins of the widget, so its height is the height that the pair of rows follows. */
+.diff-viewer :deep(.d2h-inline-thread-target) {
+    display: flow-root;
+}
+
+/*
+ * The button that starts a comment on a line stands at the left edge of the line-number cell of the row under the
+ * pointer. diff2html positions that cell absolutely, so the button takes its place within the cell.
+ */
+.diff-line-comment {
+    position: absolute;
+    top: 50%;
+    left: 0.15rem;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.1rem;
+    height: 1.1rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: var(--color-accent);
+    color: var(--color-primary-text);
+    font-size: 0.65rem;
+    line-height: 1;
+    cursor: pointer;
+    transform: translateY(-50%);
+}
+
+.diff-line-comment:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.diff-line-comment:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 1px;
+}
+
+.diff-line-comment i {
+    display: inline-flex;
 }
 </style>

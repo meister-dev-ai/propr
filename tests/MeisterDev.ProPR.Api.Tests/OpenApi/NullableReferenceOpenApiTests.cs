@@ -2,10 +2,14 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using MeisterDev.ProPR.Api.Controllers;
+using MeisterDev.ProPR.Api.Features.Chat;
 using MeisterDev.ProPR.Api.OpenApi;
 using MeisterDev.ProPR.Api.Features.Crawling.Configuration.Controllers;
+using MeisterDev.ProPR.Api.Features.PullRequestView;
+using MeisterDev.ProPR.Application.Features.Chat;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
@@ -45,6 +49,24 @@ public sealed class NullableReferenceOpenApiTests
     [InlineData(typeof(CreateAdminCrawlConfigRequest), "provider", "ScmProvider")]
     [InlineData(typeof(CreateAdminWebhookConfigRequest), "provider", "WebhookProviderType")]
     [InlineData(typeof(CreateMentionConfigRequest), "provider", "ScmProvider")]
+    [InlineData(typeof(PullRequestViewResponse), "liveFailure", "PullRequestViewLiveFailure")]
+    [InlineData(typeof(PullRequestViewStateResponse), "liveFailure", "PullRequestViewLiveFailure")]
+    [InlineData(typeof(PullRequestViewThreadsResponse), "liveFailure", "PullRequestViewLiveFailure")]
+    [InlineData(typeof(PullRequestActionAccessResponse), "bypass", "PullRequestBypassResponse")]
+    [InlineData(typeof(PullRequestActionResultResponse), "state", "PullRequestViewStateResponse")]
+    [InlineData(typeof(PullRequestActionResultResponse), "access", "PullRequestActionAccessResponse")]
+    [InlineData(typeof(PullRequestActionRefusedResponse), "revision", "PullRequestViewRevisionResponse")]
+    [InlineData(typeof(PullRequestActionRefusedResponse), "state", "CodeReviewState")]
+    [InlineData(typeof(ChatAvailability), "scope", "ChatScopeSummary")]
+    [InlineData(typeof(ChatSettings), "scope", "ChatScopeSelection")]
+    [InlineData(typeof(ChatConversationSummary), "pullRequest", "ChatPullRequest")]
+    [InlineData(typeof(ChatConversationSummary), "lastModel", "ChatModelReference")]
+    [InlineData(typeof(ChatConversationSummary), "runningTurn", "ChatActiveTurn")]
+    [InlineData(typeof(ChatMessageView), "viewContext", "ChatViewContext")]
+    [InlineData(typeof(ChatMessageView), "toolOutcome", "ChatToolOutcome")]
+    [InlineData(typeof(SendChatMessageRequest), "viewContext", "ChatViewContext")]
+    [InlineData(typeof(ChatMessageView), "usage", "ChatMessageUsage")]
+    [InlineData(typeof(ChatMessageUsage), "model", "ChatModelReference")]
     public void Filter_WrapsTheNullableReferencedPropertyInANullableAllOf(
         Type dtoType,
         string propertyName,
@@ -67,6 +89,46 @@ public sealed class NullableReferenceOpenApiTests
         Assert.Equal($"#/components/schemas/{referencedSchemaName}", allOf.GetProperty("$ref").GetString());
     }
 
+    // The filter wraps the properties that it names, so a nullable property added to a view of a conversation without an
+    // entry would reach the generated client as an object that is always present. Every nullable property of these views
+    // that the generator emits as a reference is therefore named.
+    [Fact]
+    public void Filter_NamesEveryNullableReferenceOfTheConversationViews()
+    {
+        var repository = new SchemaRepository();
+        var generator = new SchemaGenerator(
+            new SchemaGeneratorOptions { SchemaFilters = { new NullableReferenceSchemaFilter() } },
+            new JsonSerializerDataContractResolver(new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var nullability = new NullabilityInfoContext();
+        var bareReferences = new List<string>();
+
+        foreach (var type in new[]
+                 {
+                     typeof(ChatConversationDetail), typeof(ChatConversationSummary), typeof(ChatMessageView), typeof(ChatPreparedCommentView),
+                     typeof(ChatMessageUsage)
+                 })
+        {
+            generator.GenerateSchema(type, repository);
+            var schema = Assert.IsType<OpenApiSchema>(repository.Schemas[type.Name]);
+            foreach (var property in type.GetProperties())
+            {
+                if (nullability.Create(property).ReadState != NullabilityState.Nullable)
+                {
+                    continue;
+                }
+
+                var name = JsonNamingPolicy.CamelCase.ConvertName(property.Name);
+                using var document = JsonDocument.Parse(SerializeAsV3(schema.Properties![name]));
+                if (document.RootElement.TryGetProperty("$ref", out _))
+                {
+                    bareReferences.Add($"{type.Name}.{name}");
+                }
+            }
+        }
+
+        Assert.Empty(bareReferences);
+    }
+
     // The properties the filter leaves alone keep the schema the generator produced, so a cap kind the API
     // always sends is not documented as optional.
     [Fact]
@@ -85,6 +147,37 @@ public sealed class NullableReferenceOpenApiTests
         using var document = JsonDocument.Parse(SerializeAsV3(property!));
         Assert.False(document.RootElement.TryGetProperty("nullable", out _));
         Assert.Equal("#/components/schemas/BudgetCapKind", document.RootElement.GetProperty("$ref").GetString());
+    }
+
+    // The endpoints refuse a body without these fields. The document marks them as required and not nullable, so the
+    // generated client refuses such a body as well; the lists of the scope stay optional, because a missing list counts
+    // as empty.
+    [Fact]
+    public void ChatRequestFilter_MarksTheFieldsThatTheChatEndpointsRequire()
+    {
+        var repository = new SchemaRepository();
+        var generator = new SchemaGenerator(
+            new SchemaGeneratorOptions { SchemaFilters = { new ChatRequestSchemaFilter() } },
+            new JsonSerializerDataContractResolver(new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        generator.GenerateSchema(typeof(ReplaceChatSettingsRequest), repository);
+        generator.GenerateSchema(typeof(SetConnectionChatUseRequest), repository);
+
+        foreach (var (schemaName, required) in new[]
+                 {
+                     (nameof(ReplaceChatSettingsRequest), new[] { "models", "scope" }),
+                     (nameof(ChatScopeRequest), new[] { "scmScopeMode", "proCursorSourceMode" }),
+                     (nameof(SetConnectionChatUseRequest), new[] { "allowed" }),
+                 })
+        {
+            var schema = Assert.IsType<OpenApiSchema>(repository.Schemas[schemaName]);
+            Assert.Equal(required.Order(StringComparer.Ordinal), schema.Required!.Order(StringComparer.Ordinal));
+            foreach (var propertyName in required)
+            {
+                using var document = JsonDocument.Parse(SerializeAsV3(schema.Properties![propertyName]));
+                Assert.False(document.RootElement.TryGetProperty("nullable", out var nullable) && nullable.GetBoolean(), $"{schemaName}.{propertyName}");
+            }
+        }
     }
 
     private static string SerializeAsV3(IOpenApiSchema schema)

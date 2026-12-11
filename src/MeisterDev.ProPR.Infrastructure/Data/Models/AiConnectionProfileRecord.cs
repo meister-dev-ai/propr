@@ -94,6 +94,13 @@ public sealed class AiConnectionProfileRecord
 
     public bool IsActive { get; set; }
 
+    /// <summary>
+    ///     Whether the clients of the owning tenant can use the models of this tenant connection for chat. A tenant
+    ///     administrator sets it, because the tenant pays for its connections. ProPR reads it for tenant connections
+    ///     only.
+    /// </summary>
+    public bool ChatUseAllowed { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }

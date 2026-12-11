@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
 using Microsoft.Extensions.Logging;
 using MeisterDev.ProPR.Domain.ValueObjects;
 
@@ -68,18 +69,30 @@ public sealed partial class RunnerIngestWriter(
         // is about to be stored. Read once for the batch: every event in it belongs to the same job.
         var capturesReasoning = await reasoningCapture.CapturesReasoningAsync(jobId, ct);
 
-        // One protocol per batch, so a remote review's trace reads as a sequence of passes the viewer
-        // already knows how to render rather than as a new kind of record.
-        var protocolId = await protocolRecorder.BeginAsync(jobId, 1, "runner-trace", ct: ct);
+        // Keep the detailed events together in the runner batch. Group completion markers carry enough
+        // information to create an additional summary pass even when the start event was in an earlier batch.
+        Guid? protocolId = null;
+        var completedGroups = new HashSet<Guid>();
 
         foreach (var traceEvent in events)
         {
             ct.ThrowIfCancellationRequested();
+            if (traceEvent.Name == RunnerGroupTraceMarker.EventName)
+            {
+                if (RunnerGroupTraceMarker.Read(traceEvent.Details) is { } group && completedGroups.Add(group.ProtocolId))
+                {
+                    await this.WriteGroupTraceAsync(jobId, group, ct);
+                }
+
+                continue;
+            }
+
+            protocolId ??= await protocolRecorder.BeginAsync(jobId, 1, "runner-trace", ct: ct);
             var details = capturesReasoning || traceEvent.Name != AiCallEventName
                 ? traceEvent.Details
                 : WithoutReasoning(traceEvent.Details);
             await protocolRecorder.RecordReviewStrategyEventAsync(
-                protocolId,
+                protocolId.Value,
                 traceEvent.Name,
                 details,
                 details,
@@ -87,7 +100,33 @@ public sealed partial class RunnerIngestWriter(
                 ct);
         }
 
-        await protocolRecorder.SetCompletedAsync(protocolId, "Completed", 0, 0, 0, 0, null, ct);
+        if (protocolId is { } batchProtocolId)
+        {
+            await protocolRecorder.SetCompletedAsync(batchProtocolId, "Completed", 0, 0, 0, 0, null, ct);
+        }
+    }
+
+    private async Task WriteGroupTraceAsync(Guid jobId, RunnerGroupTraceMarker marker, CancellationToken ct)
+    {
+        try
+        {
+            var groupId = await protocolRecorder.BeginAsync(
+                jobId, marker.AttemptNumber, marker.Group.Label, modelId: marker.ModelId, ct: ct,
+                passKind: ReviewPassKind.Baseline, reason: "Runner group summary", logicalModelName: marker.LogicalModelName);
+            await protocolRecorder.RecordReviewStrategyEventAsync(
+                groupId, ReviewProtocolEventNames.ReviewGroupStarted,
+                JsonSerializer.Serialize(new { runnerProtocolId = marker.ProtocolId }),
+                JsonSerializer.Serialize(marker.Group, JsonSerializerOptions.Web), null, ct);
+
+            // The runner-relay spend records accrue usage. The summary has zero rollup to keep that charge singular.
+            await protocolRecorder.SetCompletedAsync(groupId, marker.Outcome, 0, 0, marker.IterationCount, marker.ToolCallCount, marker.FinalConfidence, ct);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger?.LogWarning(
+                "Could not record summary for runner review group {RunnerProtocolId} of job {JobId} ({FailureType})",
+                marker.ProtocolId, jobId, exception.GetType().Name);
+        }
     }
 
     /// <summary>

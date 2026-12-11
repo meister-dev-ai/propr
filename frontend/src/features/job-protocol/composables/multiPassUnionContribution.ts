@@ -42,6 +42,16 @@ export function parseUnionContributions(outputSummary: string | null | undefined
     return contributions
 }
 
+export function parseUnionFilePath(inputTextSample: string | null | undefined): string | null {
+    if (!inputTextSample) return null
+    try {
+        const parsed = JSON.parse(inputTextSample) as { filePath?: unknown } | null
+        return typeof parsed?.filePath === 'string' ? parsed.filePath : null
+    } catch {
+        return null
+    }
+}
+
 /**
  * Extracts the 1-based pass index from a multi-pass union pass's `reason`. The backend records each
  * additional union pass with a reason of the form `"multi-pass union {arm} pass #{index}"`. Returns null

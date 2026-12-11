@@ -17,17 +17,18 @@ import {
     formatBudgetSoftCapMessage,
 } from './budgetBlock'
 import { formatTimeLimitMessage } from './completionReason'
+import { legacyPullRequestViewRoute } from '@/features/pull-requests/pullRequestViewRoute'
 import { useSession } from '@/composables/useSession'
 import { RoleLevel } from '@/composables/roles'
 import { formatTriageDecision } from './formatTriageDecision'
 import { parseAssistantTurnRecord } from '../utils/assistantTurn'
 import { modelLabel, modelTitle, originLabel, passKindLabel, symbolLabel } from './passLabels'
-import { parseUnionContributions, parseUnionPassIndex, type UnionPassContribution } from './multiPassUnionContribution'
+import { parseUnionContributions, parseUnionFilePath, parseUnionPassIndex, type UnionPassContribution } from './multiPassUnionContribution'
 import { useFileDiff } from './useFileDiff'
 import { useTokenTotals } from './useTokenTotals'
 import { useTraceSearch } from './useTraceSearch'
 import { parseTraceChipParam, serializeTraceChips } from './traceQuickFilters'
-import { formatFilesReviewed } from '@/utils/reviewProgress'
+import { formatFilesReviewed, isFinishedReviewStatus } from '@/utils/reviewProgress'
 import { findingRisk, matchesFindingRisk, riskSeverityRank, type FindingRiskFilters } from '@/features/reviews/findingRisk'
 import type {
     AgenticInvestigationOutputRecord,
@@ -255,8 +256,13 @@ export function useJobProtocolViewModel() {
     const totalEstimatedCostUsd = computed(() => jobDetail.value?.totalEstimatedCostUsd ?? null)
     const costIsApproximate = computed(() => jobDetail.value?.costIsApproximate ?? false)
 
+    // The result exists only once a review has completed, so a queued or running job takes its client from the job
+    // detail.
     const routeClientId = computed(() =>
-        (route.query?.clientId as string | undefined) ?? reviewStatus.value?.clientId ?? undefined,
+        (route.query?.clientId as string | undefined)
+            ?? reviewStatus.value?.clientId
+            ?? jobDetail.value?.clientId
+            ?? undefined,
     )
 
     const jobShortId = computed(() => {
@@ -270,16 +276,18 @@ export function useJobProtocolViewModel() {
         const protocol = protocols.value[0]
         if (!protocol.providerScopePath || !protocol.providerProjectKey || !protocol.repositoryId || !protocol.pullRequestId) return null
 
-        return {
-            name: 'pr-review',
-            query: {
+        // The protocol knows the coordinates of the job, which the PR view resolves to the identity of the pull
+        // request. The link opens the Reviews tab, which lists the job.
+        return legacyPullRequestViewRoute(
+            {
                 clientId: routeClientId.value,
-                providerScopePath: protocol.providerScopePath,
-                providerProjectKey: protocol.providerProjectKey,
-                repositoryId: protocol.repositoryId,
-                pullRequestId: String(protocol.pullRequestId),
+                scope: protocol.providerScopePath,
+                project: protocol.providerProjectKey,
+                repository: protocol.repositoryId,
+                number: Number(protocol.pullRequestId),
             },
-        }
+            { tab: 'reviews' },
+        )
     })
 
     const backToReviewsLink = computed(() => ({
@@ -381,6 +389,10 @@ export function useJobProtocolViewModel() {
     const timeLimitMessage = computed<string | null>(() =>
         formatTimeLimitMessage(jobStatus.value, jobDetail.value?.completionReason ?? null))
 
+    /** The error message of a failed job, or null for a job in another status or a failed job without a message. */
+    const failureMessage = computed<string | null>(() =>
+        jobStatus.value === 'failed' ? jobDetail.value?.errorMessage?.trim() || null : null)
+
     async function restart() {
         const jobId = route.params.id as string
         if (!jobId || restarting.value || !canRestart.value) {
@@ -442,6 +454,11 @@ export function useJobProtocolViewModel() {
             }, 3000)
         }
     }
+
+    // A job that has not finished, also one held for budget or admission, has no protocol rows until its review
+    // reaches the first file. The poll shows the rows from then on.
+    const isWaitingForProtocol = computed(() =>
+        protocols.value.length === 0 && jobStatus.value != null && !isFinishedReviewStatus(jobStatus.value))
 
     // Stop is offered only for a running/queued job AND only to a client-administrator of the job's client.
     const canStop = computed(() => {
@@ -621,7 +638,7 @@ export function useJobProtocolViewModel() {
     const PR_LEVEL_LABELS = new Set(['synthesis', 'pr-wide-review', 'finalization', 'posting'])
 
     function isPrLevelPass(protocol: ReviewProtocolPass): boolean {
-        if (protocol.fileResultId) return false
+        if (protocol.fileResultId || protocol.reviewGroup) return false
         const label = (protocol.label ?? '').trim().toLowerCase()
         return PR_LEVEL_LABELS.has(label)
     }
@@ -641,7 +658,20 @@ export function useJobProtocolViewModel() {
     }
 
     function fileKeyForPass(protocol: ReviewProtocolPass): string {
+        if (protocol.reviewGroup) return `\u0000${protocol.id ?? protocol.reviewGroup.label}`
         return isPrLevelPass(protocol) ? '' : (protocol.label ?? '')
+    }
+
+    function findPassForFile(passes: ReviewProtocolPass[], filePath: string): ReviewProtocolPass | undefined {
+        const candidates = passes.filter(pass => pass.id && (
+            fileKeyForPass(pass) === filePath || pass.reviewGroup?.filePaths?.includes(filePath)
+        ))
+
+        return candidates.sort((left, right) => {
+            const augmentationOrder = Number(left.passKind === 'MultiPassUnion') - Number(right.passKind === 'MultiPassUnion')
+            const inheritanceOrder = Number(Boolean(left.isInherited)) - Number(Boolean(right.isInherited))
+            return augmentationOrder || inheritanceOrder || compareProtocols(left, right)
+        })[0]
     }
 
     function buildPassTab(protocol: ReviewProtocolPass): PassTab {
@@ -763,13 +793,17 @@ export function useJobProtocolViewModel() {
             .map(item => item.protocol),
     )
 
-    // File → passes selector model. Groups the visible passes by file PATH (not
-    // fileResultId — augmentation passes have a null fileResultId but share the
-    // file-path label with their base pass). Job-wide passes collect under the
-    // synthetic "PR-level" group. Empty / 0-token bookkeeping passes are hidden.
+    // File passes share a selector entry by path. Each grouped pass has its own entry, even
+    // when an earlier attempt used the same display label. Job-wide passes share PR-level.
     const fileGroups = computed<FileGroup[]>(() => {
         const order: string[] = []
         const byKey = new Map<string, ReviewProtocolPass[]>()
+        const groupLabelCounts = new Map<string, number>()
+
+        for (const protocol of protocols.value) {
+            const label = protocol.reviewGroup?.label
+            if (label) groupLabelCounts.set(label, (groupLabelCounts.get(label) ?? 0) + 1)
+        }
 
         for (const protocol of treeVisiblePasses.value) {
             if (isHiddenBookkeepingPass(protocol)) {
@@ -784,26 +818,38 @@ export function useJobProtocolViewModel() {
             byKey.get(key)!.push(protocol)
         }
 
-        // PR-level last; files alphabetical by path.
+        // Review groups first, then file paths, then PR-level.
         order.sort((left, right) => {
             if (left === '') return 1
             if (right === '') return -1
+            const leftPass = byKey.get(left)?.[0]
+            const rightPass = byKey.get(right)?.[0]
+            if (leftPass?.reviewGroup && rightPass?.reviewGroup) return passChronologicalCompare(leftPass, rightPass)
+            if (leftPass?.reviewGroup) return -1
+            if (rightPass?.reviewGroup) return 1
             return left.localeCompare(right)
         })
 
         return order.map(key => {
             const passes = [...(byKey.get(key) ?? [])].sort(passChronologicalCompare)
             const isPrLevel = key === ''
+            const reviewGroup = passes[0]?.reviewGroup
+            const label = reviewGroup?.label ?? (isPrLevel ? 'PR-level' : key)
+            const groupAttempt = reviewGroup ? passes[0]?.attemptNumber : undefined
+            const displayLabel = groupAttempt != null && (groupLabelCounts.get(label) ?? 0) > 1
+                ? `${label} (${passes[0]?.isInherited ? 'inherited attempt' : 'attempt'} ${groupAttempt})`
+                : label
             const { filename, directory } = parseFilePath(key)
             const totalTokens = passes.reduce((sum, pass) => sum + passTokenTotal(pass), 0)
             const totalFindings = passes.reduce((sum, pass) => sum + (pass.finalComments?.length ?? 0), 0)
 
             return {
                 path: key,
-                label: isPrLevel ? 'PR-level' : key,
+                label: displayLabel,
                 isPrLevel,
-                directory,
-                filename: isPrLevel ? 'PR-level' : filename,
+                reviewGroup,
+                directory: reviewGroup ? 'Review groups' : directory,
+                filename: reviewGroup?.label ?? (isPrLevel ? 'PR-level' : filename),
                 passes,
                 tabs: passes.map(buildPassTab),
                 totalTokens,
@@ -1018,24 +1064,27 @@ export function useJobProtocolViewModel() {
         }))
     })
 
-    // Deep-link from an aggregate-view origin badge to the (file, pass) trace
-    // that produced the finding. Finding provenance is COARSE. Match on the
-    // passKind FAMILY, not the rendered label: a "Baseline" origin lands on the
-    // baseline pass in the file; anything else falls back to the file's first pass.
+    // Open the trace that contains the finding. Older results still resolve
+    // through the file path and pass kind when the finding has limited provenance.
     function selectFindingOrigin(comment: CommentGroupComment): void {
         const filePath = comment.filePath || comment.file_path || ''
-        const targetGroup = fileGroups.value.find(group => group.path === filePath)
-            ?? fileGroups.value.find(group => group.isPrLevel)
-        if (!targetGroup || targetGroup.passes.length === 0) return
-
+        const filePasses = fileGroups.value.find(group => group.path === filePath)?.passes ?? []
+        const groupedPasses = fileGroups.value
+            .filter(group => group.reviewGroup?.filePaths?.includes(filePath))
+            .flatMap(group => group.passes)
+            .sort(passChronologicalCompare)
         const origin = comment.originPassKind
-
-        let matchByFamily: ReviewProtocolPass | undefined
-        if (origin === 'Baseline') {
-            matchByFamily = targetGroup.passes.find(pass => pass.passKind === 'Baseline')
-        }
-
-        const target = matchByFamily ?? targetGroup.passes[0]
+        const key = commentKey(comment)
+        const exactGroupPass = groupedPasses.findLast(pass => pass.finalComments?.some(finding => commentKey(finding) === key))
+        const latestGroupPass = groupedPasses.findLast(pass => ['completed', 'partial'].includes(pass.outcome?.toLowerCase() ?? ''))
+        const filePass = filePasses.find(pass => origin && pass.passKind === origin)
+        const target = exactGroupPass
+            ?? filePass
+            ?? (origin === 'Baseline' ? latestGroupPass : undefined)
+            ?? filePasses[0]
+            ?? latestGroupPass
+            ?? fileGroups.value.find(group => group.isPrLevel)?.passes[0]
+        if (!target) return
 
         if (target?.id) {
             activePassId.value = target.id
@@ -1050,17 +1099,27 @@ export function useJobProtocolViewModel() {
 
     const activePassFinalComments = computed<ReviewCommentRecord[]>(() => activePass.value?.finalComments ?? [])
 
-    // The `multi_pass_union_completed` event lives on a file's BASELINE pass. Within a file group the
-    // baseline is the pass that is not a union resample.
-    function findBaselinePassForFile(passes: ReviewProtocolPass[]): ReviewProtocolPass | null {
-        return passes.find(pass => pass.passKind !== 'MultiPassUnion') ?? null
-    }
+    const activeUnionBaselinePass = computed<ReviewProtocolPass | null>(() => {
+        const resample = activePass.value
+        if (resample?.passKind !== 'MultiPassUnion') return null
+
+        const filePath = resample.fileOutcome?.filePath ?? resample.label
+        const sameAttempt = (pass: ReviewProtocolPass) =>
+            pass.attemptNumber === resample.attemptNumber && Boolean(pass.isInherited) === Boolean(resample.isInherited)
+        const fileBaselines = passesForActiveFile.value.filter(pass => pass.passKind !== 'MultiPassUnion')
+        return fileBaselines.find(sameAttempt)
+            ?? protocols.value.find(pass => filePath && sameAttempt(pass) && pass.reviewGroup?.filePaths?.includes(filePath))
+            ?? fileBaselines[0]
+            ?? null
+    })
 
     // Per-pass contribution counts for the active file, parsed from its baseline pass's union-completion
     // event. Keyed by 1-based pass index (baseline = Pass 1, additional passes 2..k).
     const multiPassUnionContributions = computed<Map<number, UnionPassContribution>>(() => {
-        const baselinePass = findBaselinePassForFile(passesForActiveFile.value)
-        const event = baselinePass?.events?.find(candidate => (candidate.name ?? '') === 'multi_pass_union_completed')
+        const baselinePass = activeUnionBaselinePass.value
+        const filePath = activePass.value?.fileOutcome?.filePath ?? activePass.value?.label
+        const event = baselinePass?.events?.find(candidate => candidate.name === 'multi_pass_union_completed'
+            && (!baselinePass.reviewGroup || parseUnionFilePath(candidate.inputTextSample) === filePath))
         return parseUnionContributions(event?.outputSummary)
     })
 
@@ -1082,14 +1141,8 @@ export function useJobProtocolViewModel() {
         return contribution ? { passIndex, ...contribution } : null
     })
 
-    // The union-completion event is on the baseline pass, whose events are lazily loaded. When a resample
-    // pass is active, make sure its file's baseline pass is loaded so the contribution line can resolve.
-    watch([activePass, passesForActiveFile], () => {
-        if (activePass.value?.passKind !== 'MultiPassUnion') {
-            return
-        }
-
-        const baselinePass = findBaselinePassForFile(passesForActiveFile.value)
+    // Load the baseline details when a resample needs the union-completion event.
+    watch(activeUnionBaselinePass, baselinePass => {
         if (baselinePass?.id) {
             void ensureProtocolPassLoaded(baselinePass.id)
         }
@@ -1103,7 +1156,7 @@ export function useJobProtocolViewModel() {
     const activeFileDisplayPath = computed<string>(() => {
         const group = activeFile.value
         if (!group) return ''
-        return group.isPrLevel ? 'PR-level' : group.path
+        return group.label
     })
 
     const activePassReason = computed<string | null>(() => {
@@ -1865,6 +1918,7 @@ export function useJobProtocolViewModel() {
         traceBackfillToken++
         reviewStatus.value = null
         jobDetail.value = null
+        jobStatus.value = null
         activePassId.value = null
         focusedEventId.value = null
         clearTraceFilters()
@@ -1908,15 +1962,15 @@ export function useJobProtocolViewModel() {
     }
 
     // Resolve the active pass from the URL. `pass` (the new param) wins, then the
-    // legacy `protocolId`, then `file` (first pass of the named file), then the
+    // legacy `protocolId`, then `file` (preferred baseline for the file), then the
     // current/first pass. Invalid ids fall back without crashing.
     function resolveProtocolIdToLoad(
         normalizedProtocols: ReviewProtocolPass[],
         routeSelection: { routePassId: string | null; routeProtocolId: string | null; routeFile: string | null },
         currentActivePassId: string | null,
     ): string | undefined {
-        const passFromFile = routeSelection.routeFile
-            ? normalizedProtocols.find(protocol => fileKeyForPass(protocol) === routeSelection.routeFile)?.id ?? null
+        const passFromFile = routeSelection.routeFile !== null
+            ? findPassForFile(normalizedProtocols, routeSelection.routeFile)?.id ?? null
             : null
 
         return (
@@ -1936,19 +1990,6 @@ export function useJobProtocolViewModel() {
             return null;
         }
         return normalizedProtocols.some(protocol => protocol.id === candidate) ? candidate : null;
-    }
-
-    async function activateProtocolPass(protocolIdToLoad: string | undefined): Promise<void> {
-        if (!protocolIdToLoad) {
-            return
-        }
-
-        if (activePassId.value !== protocolIdToLoad) {
-            activePassId.value = protocolIdToLoad
-        }
-
-        await ensureProtocolPassLoaded(protocolIdToLoad)
-        await focusRouteEventIfRequested()
     }
 
     // Drive the poll off the JOB's lifecycle status, not per-protocol completedAt.
@@ -2011,32 +2052,13 @@ export function useJobProtocolViewModel() {
                 return
             }
 
-            if (fetchError) {
-                if (showLoading) error.value = 'Protocol not found for this job.'
-                return
-            }
-
-            if (!Array.isArray(data)) {
-                return
-            }
-
-            const sortedOverview = [...data].sort(compareProtocols)
-            const existingById = new Map(
-                protocols.value
-                    .filter((pass): pass is ReviewProtocolPass & { id: string } => !!pass.id)
-                    .map(pass => [pass.id, pass] as const),
-            )
-            const { normalizedProtocols, nextLoaded } = reconcileProtocolOverview(sortedOverview, existingById, loadedProtocolIds.value)
-            protocols.value = normalizedProtocols
-            loadedProtocolIds.value = nextLoaded
-            if (resultRes.data) {
-                reviewStatus.value = resultRes.data
-                await loadCodeInsightsIfNeeded()
-            }
+            // The job detail is applied before the protocol is read. A job without protocol rows still has a
+            // status, and the banners, the Stop and Restart buttons and the poll follow that status.
             if (detailRes.data) {
                 const detail = detailRes.data
                 jobStatus.value = detail.status ?? null
                 jobDetail.value = {
+                    clientId: detail.clientId ?? null,
                     aiModel: detail.aiModel ?? null,
                     reviewTemperature: detail.reviewTemperature ?? null,
                     tokenBreakdown: detail.tokenBreakdown ?? [],
@@ -2052,26 +2074,59 @@ export function useJobProtocolViewModel() {
                     admissionRefusalReason: detail.admissionRefusalReason ?? null,
                     heldUntil: detail.heldUntil ?? null,
                     completionReason: detail.completionReason ?? null,
+                    errorMessage: detail.errorMessage ?? null,
                 }
             }
-            if (!activePassId.value && normalizedProtocols.length > 0 && normalizedProtocols[0].id) {
-                activePassId.value = normalizedProtocols[0].id
+
+            if (fetchError) {
+                // The API answers 404 for a job that has no protocol rows yet: a queued job, a job that is still
+                // preparing its review, or a job that admission refused or held. Such a job has a job detail, so
+                // the view shows it without a protocol, and the poll reads the rows once the review writes them.
+                // Without a job detail the job does not exist or is not visible to the user.
+                const jobWithoutProtocol = detailRes.data !== undefined && protocolRes.response?.status === 404
+                if (!jobWithoutProtocol) {
+                    if (showLoading) error.value = 'Protocol not found for this job.'
+                    return
+                }
+                updatePollingLifecycle(detailRes.data?.status)
+                return
             }
 
-            // Restore the active view (Findings / Execution trace / Tokens)
-            // from the URL before resolving the pass selection.
+            if (!Array.isArray(data)) {
+                return
+            }
+
+            const sortedOverview = [...data].sort(compareProtocols)
+            const existingById = new Map(
+                protocols.value
+                    .filter((pass): pass is ReviewProtocolPass & { id: string } => !!pass.id)
+                    .map(pass => [pass.id, pass] as const),
+            )
+            const { normalizedProtocols, nextLoaded } = reconcileProtocolOverview(sortedOverview, existingById, loadedProtocolIds.value)
             const routeView = typeof route.query.view === 'string' ? route.query.view : null
-            if (routeView === 'summary' || routeView === 'traces' || routeView === 'tokens') {
-                activeTab.value = routeView
-            }
-
             const protocolIdToLoad = resolveProtocolIdToLoad(normalizedProtocols, {
                 routePassId: typeof route.query.pass === 'string' ? route.query.pass : null,
                 routeProtocolId: typeof route.query.protocolId === 'string' ? route.query.protocolId : null,
                 routeFile: typeof route.query.file === 'string' ? route.query.file : null,
             }, activePassId.value)
+            protocols.value = normalizedProtocols
+            loadedProtocolIds.value = nextLoaded
+            if (routeView === 'summary' || routeView === 'traces' || routeView === 'tokens') {
+                activeTab.value = routeView
+            }
+            // Select the requested pass before an awaited load can let the URL watcher
+            // replace it with the first visible pass.
+            if (protocolIdToLoad) activePassId.value = protocolIdToLoad
 
-            await activateProtocolPass(protocolIdToLoad)
+            if (resultRes.data) {
+                reviewStatus.value = resultRes.data
+                await loadCodeInsightsIfNeeded()
+            }
+            // A selection made while finding classifications loaded takes precedence.
+            if (activePassId.value) {
+                await ensureProtocolPassLoaded(activePassId.value)
+                await focusRouteEventIfRequested()
+            }
             updatePollingLifecycle(detailRes.data?.status)
         } catch {
             if (showLoading) error.value = 'Failed to load protocol.'
@@ -2165,8 +2220,8 @@ export function useJobProtocolViewModel() {
     // it (never blocks render). Existing protocolId / eventId / clientId query
     // params are preserved untouched.
     watch(
-        [activeFileDisplayPath, activePassId, activeTab],
-        ([filePath, passId, view]) => {
+        [activeFile, activePassId, activeTab],
+        ([group, passId, view]) => {
             if (!router || typeof router.replace !== 'function') {
                 return
             }
@@ -2176,8 +2231,8 @@ export function useJobProtocolViewModel() {
 
             const nextQuery: LocationQueryRaw = { ...route.query }
 
-            if (filePath) {
-                nextQuery.file = filePath === 'PR-level' ? '' : filePath
+            if (group && !group.reviewGroup) {
+                nextQuery.file = group.path
             } else {
                 delete nextQuery.file
             }
@@ -2226,13 +2281,12 @@ export function useJobProtocolViewModel() {
                 activeTab.value = routeView
             }
 
-            // Resolve the desired pass: an explicit `pass` wins, else the first
-            // pass of the named `file`. Ignore ids/files that don't exist.
+            // An explicit pass takes precedence over the preferred baseline for the file.
             let desiredPassId: string | null = null
             if (routePass && protocols.value.some(protocol => protocol.id === routePass)) {
                 desiredPassId = routePass
             } else if (routeFile !== null) {
-                desiredPassId = protocols.value.find(protocol => fileKeyForPass(protocol) === routeFile)?.id ?? null
+                desiredPassId = findPassForFile(protocols.value, routeFile)?.id ?? null
             }
 
             if (desiredPassId && desiredPassId !== activePassId.value) {
@@ -2445,11 +2499,13 @@ export function useJobProtocolViewModel() {
         reviewStatus,
         jobDetail,
         jobStatus,
+        isWaitingForProtocol,
         canRestart,
         isBudgetBlocked,
         budgetBlockMessage,
         budgetSoftCapMessage,
         timeLimitMessage,
+        failureMessage,
         admissionState,
         admissionMessage,
         restarting,

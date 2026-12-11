@@ -107,6 +107,9 @@ internal sealed class GitHubCodeReviewQueryService(
                     author.Login,
                     author.Name,
                     IsBot(author))
+                : null,
+            ProviderRepositoryId: payload.Base?.Repo is { Id: > 0 } baseRepository
+                ? baseRepository.Id.ToString(CultureInfo.InvariantCulture)
                 : null);
     }
 
@@ -248,7 +251,10 @@ internal sealed class GitHubCodeReviewQueryService(
 
     private sealed record GitHubRefResponse(
         [property: JsonPropertyName("ref")] string? Ref,
-        [property: JsonPropertyName("sha")] string? Sha);
+        [property: JsonPropertyName("sha")] string? Sha,
+        [property: JsonPropertyName("repo")] GitHubRefRepositoryResponse? Repo = null);
+
+    private sealed record GitHubRefRepositoryResponse([property: JsonPropertyName("id")] long Id);
 
     private sealed record GitHubReviewerResponse(
         [property: JsonPropertyName("id")] long Id,

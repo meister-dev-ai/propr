@@ -66,7 +66,7 @@ internal sealed partial class ToolAwareAiReviewCore(
             MaxRetainedEvidenceChars = opts.MaxRetainedToolEvidenceChars,
         };
 
-        var userMessage = await this.BuildInitialMessagesAsync(state, pullRequest, systemContext, cancellationToken);
+        await this.BuildInitialMessagesAsync(state, pullRequest, systemContext, cancellationToken);
 
         var setup = await this.BuildTransportSetupAsync(state, systemContext, opts, cancellationToken);
         if (setup.SkippedReview is not null)
@@ -77,7 +77,7 @@ internal sealed partial class ToolAwareAiReviewCore(
         var effectiveMaxIterations = this.ResolveEffectiveMaxIterations(systemContext, opts, pullRequest);
         var effectiveClient = this.ResolveEffectiveChatClient(systemContext);
 
-        var getResponse = this.BuildGetResponseDelegate(state, systemContext, setup, effectiveClient, opts, cancellationToken);
+        var getResponse = this.BuildGetResponseDelegate(state, systemContext, setup, effectiveClient, cancellationToken);
 
         using var activity = ActivitySource.StartActivity("ReviewLoop");
         activity?.SetTag("pr.id", pullRequest.PullRequestId);
@@ -119,7 +119,14 @@ internal sealed partial class ToolAwareAiReviewCore(
             systemContext.LoopMetrics = BuildLoopMetrics(state);
             systemContext.ReviewerFileReads = ToReviewerFileReads(state.FileReads);
 
-            return ParseReviewResult(lastTextResponse, state.FileReads, systemContext.FindingTypeVocabulary);
+            var groupPaths = systemContext.ReviewGroupLabel is not null
+                ? new ReviewGroupFindingPaths(pullRequest.ChangedFiles, pullRequest.AllPrFileSummaries)
+                : null;
+            return ParseReviewResult(lastTextResponse, state.FileReads, systemContext.FindingTypeVocabulary, groupPaths);
+        }
+        catch (ReviewGroupContextBudgetExceededException ex)
+        {
+            return new ReviewResult(ex.Message, []) { GenerationDisposition = ModelGenerationDisposition.Skipped };
         }
         finally
         {
@@ -134,14 +141,18 @@ internal sealed partial class ToolAwareAiReviewCore(
         }
     }
 
-    private async Task<string> BuildInitialMessagesAsync(
+    private async Task BuildInitialMessagesAsync(
         ReviewLoopState state,
         PullRequest pullRequest,
         ReviewSystemContext systemContext,
         CancellationToken cancellationToken)
     {
-        string userMessage;
-        if (systemContext.PerFileHint is { } hint)
+        var isGroup = systemContext.ReviewGroupLabel is not null;
+        if (isGroup)
+        {
+            state.Messages.AddRange(ReviewGroupPrompt.BuildMessages(pullRequest, systemContext));
+        }
+        else if (systemContext.PerFileHint is { } hint)
         {
             // Per-file review path: two System messages, the global persona (S1) and the per-file context (S2). Both stay
             // first and byte-stable on every iteration so the whole S1+S2 prefix remains eligible for the
@@ -155,7 +166,7 @@ internal sealed partial class ToolAwareAiReviewCore(
                         hint.FilePath,
                         hint.FileIndex,
                         hint.TotalFiles)));
-            userMessage = pullRequest.ChangedFiles.Count == 1
+            var userMessage = pullRequest.ChangedFiles.Count == 1
                 ? ReviewPrompts.BuildPerFileUserMessage(
                     pullRequest.ChangedFiles[0],
                     hint.FileIndex,
@@ -167,15 +178,14 @@ internal sealed partial class ToolAwareAiReviewCore(
                     pullRequest.TargetBranch,
                     systemContext)
                 : ReviewPrompts.BuildUserMessage(pullRequest);
+            state.Messages.Add(new ChatMessage(ChatRole.User, userMessage));
         }
         else
         {
             // Whole-PR review path (default)
             state.Messages.Add(new ChatMessage(ChatRole.System, ReviewPrompts.BuildSystemPrompt(systemContext)));
-            userMessage = ReviewPrompts.BuildUserMessage(pullRequest);
+            state.Messages.Add(new ChatMessage(ChatRole.User, ReviewPrompts.BuildUserMessage(pullRequest)));
         }
-
-        state.Messages.Add(new ChatMessage(ChatRole.User, userMessage));
 
         // The durable baseline is snapshotted only once the diff is in place. It carries the change under review
         // (and the source-branch hint the tools need), so every later turn still knows what changed after
@@ -184,29 +194,29 @@ internal sealed partial class ToolAwareAiReviewCore(
         // it stays inside the cacheable prefix.
         state.SetPersistentMessages(state.Messages);
 
-        if (systemContext.PerFileHint is not null)
+        if (isGroup || systemContext.PerFileHint is not null)
         {
             await PromptStageEvidenceRecorder.RecordAsync(
                 systemContext,
                 PromptStageKeys.GlobalSystem,
-                state.Messages.FirstOrDefault(message => message.Role == ChatRole.System)?.Text,
+                state.Messages[0].Text,
                 null,
                 cancellationToken);
+
             await PromptStageEvidenceRecorder.RecordAsync(
                 systemContext,
                 PromptStageKeys.PerFileContextSystem,
-                state.Messages.OfType<ChatMessage>().Skip(1).FirstOrDefault(message => message.Role == ChatRole.System)?.Text,
+                state.Messages[1].Text,
                 null,
                 cancellationToken);
+
             await PromptStageEvidenceRecorder.RecordAsync(
                 systemContext,
                 PromptStageKeys.PerFileUser,
                 null,
-                userMessage,
+                state.Messages[^1].Text,
                 cancellationToken);
         }
-
-        return userMessage;
     }
 
     private async Task<TransportSetup> BuildTransportSetupAsync(
@@ -242,16 +252,20 @@ internal sealed partial class ToolAwareAiReviewCore(
         // window and degrade to diff-only, or skip, rather than send the provider a context that is too large.
         var reservedOutputTokens = chatOptions.MaxOutputTokens ?? 0;
         var maxContextTokens = ReviewContextBudget.ResolveMaxContextTokens(systemContext.MaxContextTokens);
-        var inputBudget = ReviewContextBudget.ComputeInputBudget(maxContextTokens, reservedOutputTokens);
+        var inputBudget = systemContext.ReviewGroupLabel is not null
+            ? ReviewGroupPrompt.ResolveInputBudget(systemContext, reservedOutputTokens)
+            : ReviewContextBudget.ComputeInputBudget(maxContextTokens, reservedOutputTokens);
         var budgetTokenizer = systemContext.TokenizerName;
-        var budgetFileLabel = systemContext.PerFileHint?.FilePath ?? "whole-pr";
+        var budgetFileLabel = systemContext.ReviewGroupLabel ?? systemContext.PerFileHint?.FilePath ?? "whole-pr";
 
         // Hand the resolved budget to the loop state so replay compaction can size the transcript against it
         // instead of firing after every tool round regardless of how small the transcript still is.
         state.InputBudgetTokens = inputBudget;
         state.TokenizerName = budgetTokenizer;
 
-        var preflight = ReviewContextBudget.ClassifyInitialPayload(state.Messages, budgetTokenizer, inputBudget, maxContextTokens);
+        var preflight = systemContext.ReviewGroupLabel is not null
+            ? ReviewGroupPrompt.Classify(state.Messages, systemContext, inputBudget, maxContextTokens)
+            : ReviewContextBudget.ClassifyInitialPayload(state.Messages, budgetTokenizer, inputBudget, maxContextTokens);
         var skipped = await this.HandlePreflightSkipAsync(
             preflight,
             systemContext,
@@ -313,10 +327,11 @@ internal sealed partial class ToolAwareAiReviewCore(
             ReviewProtocolEventNames.ContextBudgetFileSkipped,
             BuildContextBudgetDetails(budgetFileLabel, preflight),
             cancellationToken);
-        return new ReviewResult(
-            $"Skipped: '{budgetFileLabel}' exceeds the model context window " +
-            $"(~{preflight.EstimatedInputTokens} input tokens over the {inputBudget}-token budget). The file was not reviewed.",
-            []) { GenerationDisposition = ModelGenerationDisposition.Skipped };
+        var summary = systemContext.ReviewGroupLabel is not null
+            ? $"{budgetFileLabel} exceeded the {inputBudget}-token input budget (estimated {preflight.EstimatedInputTokens} input tokens)."
+            : $"Skipped: '{budgetFileLabel}' exceeds the model context window " +
+              $"(~{preflight.EstimatedInputTokens} input tokens over the {inputBudget}-token budget). The file was not reviewed.";
+        return new ReviewResult(summary, []) { GenerationDisposition = ModelGenerationDisposition.Skipped };
     }
 
     private int ResolveEffectiveMaxIterations(
@@ -331,7 +346,7 @@ internal sealed partial class ToolAwareAiReviewCore(
             LogMaxIterationsOverride(
                 logger,
                 overrideVal,
-                systemContext.PerFileHint.FilePath,
+                systemContext.ReviewGroupLabel ?? systemContext.PerFileHint.FilePath,
                 pullRequest.PullRequestId);
         }
 
@@ -350,13 +365,8 @@ internal sealed partial class ToolAwareAiReviewCore(
         ReviewSystemContext systemContext,
         TransportSetup setup,
         IChatClient effectiveClient,
-        AiReviewOptions opts,
         CancellationToken cancellationToken)
     {
-        var budgetTokenizer = systemContext.TokenizerName;
-        var maxContextTokens = ReviewContextBudget.ResolveMaxContextTokens(systemContext.MaxContextTokens);
-        var inputBudget = ReviewContextBudget.ComputeInputBudget(maxContextTokens, setup.ChatOptions.MaxOutputTokens ?? 0);
-
         return async (messages, responseOptions) =>
         {
             // Choke point for every provider call in the loop: trim accumulated tool-result history to fit the
@@ -364,8 +374,8 @@ internal sealed partial class ToolAwareAiReviewCore(
             var toSend = await this.ApplyPerTurnContextBudgetAsync(
                 messages as IReadOnlyList<ChatMessage> ?? messages.ToList(),
                 systemContext,
-                budgetTokenizer,
-                inputBudget,
+                state.TokenizerName,
+                state.InputBudgetTokens,
                 state.Iteration,
                 cancellationToken);
             return await (ShouldUseAgentFrameworkManagedSession(state, systemContext, setup.ManagedSessionTransport)
@@ -858,13 +868,11 @@ internal sealed partial class ToolAwareAiReviewCore(
 
         // Apply the same context-window budget to the schema-repair call, which sends the accumulated transcript
         // directly rather than through the loop's choke point.
-        var repairMaxContextTokens = ReviewContextBudget.ResolveMaxContextTokens(systemContext.MaxContextTokens);
-        var repairInputBudget = ReviewContextBudget.ComputeInputBudget(repairMaxContextTokens, chatOptions.MaxOutputTokens ?? 0);
         var repairMessages = await this.ApplyPerTurnContextBudgetAsync(
             state.Messages,
             systemContext,
-            systemContext.TokenizerName,
-            repairInputBudget,
+            state.TokenizerName,
+            state.InputBudgetTokens,
             state.Iteration,
             cancellationToken);
 
@@ -916,6 +924,12 @@ internal sealed partial class ToolAwareAiReviewCore(
 
     private static AgentReviewSessionMode ResolveInitialSessionMode(ReviewSystemContext systemContext)
     {
+        if (systemContext.ReviewGroupLabel is not null)
+        {
+            // Local replay can measure the whole transcript against the client's group input limit on each turn.
+            return AgentReviewSessionMode.LocalManagedSession;
+        }
+
         if (systemContext.PerFileHint is null)
         {
             return AgentReviewSessionMode.StatelessReplay;
@@ -926,7 +940,7 @@ internal sealed partial class ToolAwareAiReviewCore(
             : AgentReviewSessionMode.LocalManagedSession;
     }
 
-    private static int ResolveMaxOutputTokens(AiReviewOptions opts, FileComplexityTier? tier)
+    internal static int ResolveMaxOutputTokens(AiReviewOptions opts, FileComplexityTier? tier)
     {
         return tier switch
         {
@@ -986,7 +1000,7 @@ internal sealed partial class ToolAwareAiReviewCore(
 
     private static PrefixEligibilityStatus ResolvePrefixEligibility(ReviewSystemContext systemContext, IList<ChatMessage> messages)
     {
-        if (systemContext.PerFileHint is null || messages.Count == 0)
+        if ((systemContext.PerFileHint is null && systemContext.ReviewGroupLabel is null) || messages.Count == 0)
         {
             return PrefixEligibilityStatus.NotApplicable;
         }
@@ -1090,31 +1104,45 @@ internal sealed partial class ToolAwareAiReviewCore(
         int iteration,
         CancellationToken ct)
     {
-        var trim = ReviewContextBudget.TrimToolHistoryToBudget(messages, tokenizerName, inputBudget);
-        if (!trim.Trimmed)
+        var trim = ReviewContextBudget.TrimToolHistoryToBudget(
+            messages, tokenizerName, inputBudget, includeToolArguments: systemContext.ReviewGroupLabel is not null);
+        var fileLabel = systemContext.ReviewGroupLabel ?? systemContext.PerFileHint?.FilePath ?? "whole-pr";
+        if (trim.Trimmed)
         {
-            return RemoveUnansweredToolCalls(trim.Messages);
+            LogContextBudgetTrimmed(logger, fileLabel, iteration, trim.EstimatedTokensBefore, trim.EstimatedTokensAfter);
+            await this.RecordContextBudgetEventAsync(
+                systemContext,
+                ReviewProtocolEventNames.ContextBudgetTrimmed,
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        filePath = fileLabel,
+                        iteration,
+                        inputBudget,
+                        estimatedTokensBefore = trim.EstimatedTokensBefore,
+                        estimatedTokensAfter = trim.EstimatedTokensAfter,
+                        compactedToolMessages = trim.CompactedMessageCount,
+                    },
+                    JsonOptions),
+                ct);
         }
 
-        var fileLabel = systemContext.PerFileHint?.FilePath ?? "whole-pr";
-        LogContextBudgetTrimmed(logger, fileLabel, iteration, trim.EstimatedTokensBefore, trim.EstimatedTokensAfter);
-        await this.RecordContextBudgetEventAsync(
-            systemContext,
-            ReviewProtocolEventNames.ContextBudgetTrimmed,
-            JsonSerializer.Serialize(
-                new
-                {
-                    filePath = fileLabel,
-                    iteration,
-                    inputBudget,
-                    estimatedTokensBefore = trim.EstimatedTokensBefore,
-                    estimatedTokensAfter = trim.EstimatedTokensAfter,
-                    compactedToolMessages = trim.CompactedMessageCount,
-                },
-                JsonOptions),
-            ct);
-        return RemoveUnansweredToolCalls(trim.Messages);
+        var outgoing = RemoveUnansweredToolCalls(trim.Messages);
+        if (systemContext.ReviewGroupLabel is not null)
+        {
+            var maxContextTokens = ReviewContextBudget.ResolveMaxContextTokens(systemContext.MaxContextTokens);
+            var remaining = ReviewGroupPrompt.Classify(outgoing, systemContext, inputBudget, maxContextTokens);
+            var skipped = await this.HandlePreflightSkipAsync(remaining, systemContext, fileLabel, inputBudget, ct);
+            if (skipped is not null)
+            {
+                throw new ReviewGroupContextBudgetExceededException(skipped.Summary);
+            }
+        }
+
+        return outgoing;
     }
+
+    private sealed class ReviewGroupContextBudgetExceededException(string message) : Exception(message);
 
     /// <summary>
     ///     Removes assistant tool calls that are not answered by a tool result in the immediately following
@@ -1279,7 +1307,8 @@ internal sealed partial class ToolAwareAiReviewCore(
 
     private static bool ShouldUseAgentFrameworkManagedSession(ReviewSystemContext systemContext)
     {
-        return systemContext.PerFileHint is not null &&
+        return systemContext.ReviewGroupLabel is null &&
+               systemContext.PerFileHint is not null &&
                systemContext.RuntimeCapabilities.SupportsManagedRemoteConversation;
     }
 
@@ -2325,7 +2354,8 @@ internal sealed partial class ToolAwareAiReviewCore(
             .ToList();
     }
 
-    private static ReviewResult ParseReviewResult(string json, IReadOnlyList<FileReadRecord> fileReads, FindingTypeVocabulary vocabulary)
+    private static ReviewResult ParseReviewResult(
+        string json, IReadOnlyList<FileReadRecord> fileReads, FindingTypeVocabulary vocabulary, ReviewGroupFindingPaths? groupPaths)
     {
         var normalized = NormalizeJsonPayload(json);
         if (string.IsNullOrWhiteSpace(normalized))
@@ -2333,26 +2363,46 @@ internal sealed partial class ToolAwareAiReviewCore(
             return new ReviewResult("", new List<ReviewComment>().AsReadOnly()) { GenerationDisposition = ModelGenerationDisposition.InvalidOutput };
         }
 
-        var dto = JsonSerializer.Deserialize<AgenticResponseDto>(normalized, JsonOptions);
-        if (dto is null)
+        AgenticResponseDto? dto;
+        try
+        {
+            dto = JsonSerializer.Deserialize<AgenticResponseDto>(normalized, JsonOptions);
+        }
+        catch (JsonException) when (groupPaths is not null)
+        {
+            return new ReviewResult(string.Empty, []) { GenerationDisposition = ModelGenerationDisposition.InvalidOutput };
+        }
+
+        if (dto is null || (groupPaths is not null &&
+                            (dto.Comments is null || dto.Comments.Any(comment => comment is null || string.IsNullOrWhiteSpace(comment.Message)))))
         {
             return new ReviewResult("", new List<ReviewComment>().AsReadOnly()) { GenerationDisposition = ModelGenerationDisposition.InvalidOutput };
         }
 
         // Stamp read-grounding from the reads captured during the pass, so the finalization pipeline can enforce
         // the reread rule after the findings are persisted and reloaded for synthesis.
-        var comments = (dto.Comments ?? []).Select(c => new ReviewComment(
-                c.FilePath,
-                c.LineNumber,
-                Enum.TryParse<CommentSeverity>(c.Severity, true, out var sev) ? sev : CommentSeverity.Info,
-                c.Message ?? "")
+        var comments = new List<ReviewComment>(dto.Comments?.Count ?? 0);
+        foreach (var c in dto.Comments ?? [])
+        {
+            var path = groupPaths is null ? c.FilePath : groupPaths.Resolve(c.FilePath);
+            if (groupPaths is not null && path is null)
             {
-                SourceReadGrounding = ReviewReadGroundingEvaluator.Classify(c.FilePath, c.LineNumber, fileReads),
-                RiskAssessment = FindingRiskAssessmentParser.ParseProperties(c.AdditionalProperties),
-                FindingClassification = FindingTypeClassificationParser.ParseProperties(c.AdditionalProperties, vocabulary),
-                SuggestedFix = ReviewSuggestedFixValidator.ParseProperties(c.AdditionalProperties),
-            })
-            .ToList();
+                return new ReviewResult("", []) { GenerationDisposition = ModelGenerationDisposition.InvalidOutput };
+            }
+
+            comments.Add(
+                new ReviewComment(
+                    path,
+                    c.LineNumber,
+                    Enum.TryParse<CommentSeverity>(c.Severity, true, out var sev) ? sev : CommentSeverity.Info,
+                    c.Message ?? "")
+                {
+                    SourceReadGrounding = ReviewReadGroundingEvaluator.Classify(path, c.LineNumber, fileReads),
+                    RiskAssessment = FindingRiskAssessmentParser.ParseProperties(c.AdditionalProperties),
+                    FindingClassification = FindingTypeClassificationParser.ParseProperties(c.AdditionalProperties, vocabulary),
+                    SuggestedFix = ReviewSuggestedFixValidator.ParseProperties(c.AdditionalProperties),
+                });
+        }
 
         return new ReviewResult(dto.Summary ?? "", comments.AsReadOnly())
         {

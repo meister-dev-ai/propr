@@ -58,6 +58,11 @@ export function formatUsd(value: number | null | undefined): string {
   return value == null ? '—' : currencyFormatter.format(value)
 }
 
+/** The sign ≈ marks a cost that leaves usage without a price out or rests on estimated tokens. */
+export function formatEstimatedUsd(value: number | null | undefined, approximate: boolean): string {
+  return value == null || !approximate ? formatUsd(value) : `≈${formatUsd(value)}`
+}
+
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) {
     return ''

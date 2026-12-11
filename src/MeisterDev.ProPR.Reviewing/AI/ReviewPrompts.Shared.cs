@@ -224,7 +224,7 @@ internal static partial class ReviewPrompts
 
     internal static string QualityFilterSourceId(int index) => string.Create(CultureInfo.InvariantCulture, $"finding-filter-{index + 1:D3}");
 
-    private static string ComposePrompt(
+    internal static string ComposePrompt(
         ReviewSystemContext? context,
         string stageKey,
         PromptStageRole promptRole,

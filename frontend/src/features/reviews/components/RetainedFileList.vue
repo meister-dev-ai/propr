@@ -48,57 +48,84 @@
                         />
                         <span class="retained-folder-name">{{ row.name }}</span>
                     </button>
+                    <ReviewMarkCheckbox
+                        v-if="marks"
+                        :state="folderState(row.path)"
+                        :path="row.path"
+                        :disabled="!marks.canMark()"
+                        @toggle="marks.toggle(folderFiles.get(row.path) ?? [], $event)"
+                    />
                 </div>
 
-                <button
-                    v-else
-                    type="button"
-                    class="retained-file-item retained-tree-file-btn"
-                    :class="{ 'retained-file-item--active': row.file.filePath === selectedFilePath }"
-                    :style="{ paddingLeft: `${row.depth * 1.1 + 0.5}rem` }"
-                    :data-testid="`retained-file-item`"
-                    :data-file-path="row.file.filePath ?? ''"
-                    :aria-pressed="row.file.filePath === selectedFilePath"
-                    @click="emit('select', row.file)"
-                >
-                    <v-icon size="small" class="retained-file-icon" :icon="iconForChangeType(row.file.changeType)" />
-                    <span class="retained-file-name" :title="row.file.filePath ?? ''">
-                        {{ row.name }}
-                    </span>
-                    <span class="retained-file-badges">
-                        <v-chip v-if="findingCount && findingCount(row.file.filePath ?? '') > 0" size="x-small" variant="tonal" :title="`${findingCount(row.file.filePath ?? '')} finding(s)`" data-testid="retained-file-finding-badge">
-                            <v-icon size="x-small" icon="mdi-alert-circle-outline" start />{{ findingCount(row.file.filePath ?? '') }}
-                        </v-chip>
-                        <v-chip
-                            v-if="row.file.changeType"
-                            size="x-small"
-                            variant="tonal"
-                            class="retained-file-change-chip"
-                            :data-testid="`retained-file-change-type`"
-                        >
-                            {{ row.file.changeType }}
-                        </v-chip>
-                        <v-chip
-                            v-if="row.file.isBinary"
-                            size="x-small"
-                            variant="tonal"
-                            class="retained-file-binary-chip"
-                        >
-                            binary
-                        </v-chip>
-                        <v-chip
-                            v-if="commentCount(row.file.filePath) > 0"
-                            size="x-small"
-                            variant="flat"
-                            class="retained-file-comment-chip"
-                            data-testid="retained-file-comment-badge"
-                            :title="`${threadCount(row.file.filePath)} thread(s), ${commentCount(row.file.filePath)} comment(s)`"
-                        >
-                            <v-icon size="x-small" icon="mdi-comment-text-outline" start />
-                            {{ commentCount(row.file.filePath) }}
-                        </v-chip>
-                    </span>
-                </button>
+                <div v-else class="retained-file-row">
+                    <button
+                        type="button"
+                        class="retained-file-item retained-tree-file-btn"
+                        :class="{
+                            'retained-file-item--active': row.file.filePath === selectedFilePath,
+                            'retained-file-item--reviewed': isReviewed(row.file.filePath),
+                        }"
+                        :style="{ paddingLeft: `${row.depth * 1.1 + 0.5}rem` }"
+                        :data-testid="`retained-file-item`"
+                        :data-file-path="row.file.filePath ?? ''"
+                        :aria-pressed="row.file.filePath === selectedFilePath"
+                        @click="emit('select', row.file)"
+                    >
+                        <v-icon size="small" class="retained-file-icon" :icon="iconForChangeType(row.file.changeType)" />
+                        <span class="retained-file-name" :title="row.file.filePath ?? ''">
+                            {{ row.name }}
+                        </span>
+                        <span class="retained-file-badges">
+                            <v-chip v-if="findingCount && findingCount(row.file.filePath ?? '') > 0" size="x-small" variant="tonal" :title="`${findingCount(row.file.filePath ?? '')} finding(s)`" data-testid="retained-file-finding-badge">
+                                <v-icon size="x-small" icon="mdi-alert-circle-outline" start />{{ findingCount(row.file.filePath ?? '') }}
+                            </v-chip>
+                            <v-chip
+                                v-if="row.file.changeType"
+                                size="x-small"
+                                variant="tonal"
+                                class="retained-file-change-chip"
+                                :data-testid="`retained-file-change-type`"
+                            >
+                                {{ row.file.changeType }}
+                            </v-chip>
+                            <v-chip
+                                v-if="row.file.isBinary"
+                                size="x-small"
+                                variant="tonal"
+                                class="retained-file-binary-chip"
+                            >
+                                binary
+                            </v-chip>
+                            <v-icon
+                                v-if="row.file.filePath && marks?.isOutdated(row.file.filePath)"
+                                size="x-small"
+                                class="retained-file-outdated"
+                                data-testid="retained-file-outdated"
+                                icon="mdi-history"
+                                aria-label="Changed since your review"
+                                title="Changed since your review"
+                            />
+                            <v-chip
+                                v-if="commentCount(row.file.filePath) > 0"
+                                size="x-small"
+                                variant="flat"
+                                class="retained-file-comment-chip"
+                                data-testid="retained-file-comment-badge"
+                                :title="`${threadCount(row.file.filePath)} thread(s), ${commentCount(row.file.filePath)} comment(s)`"
+                            >
+                                <v-icon size="x-small" icon="mdi-comment-text-outline" start />
+                                {{ commentCount(row.file.filePath) }}
+                            </v-chip>
+                        </span>
+                    </button>
+                    <ReviewMarkCheckbox
+                        v-if="marks && row.file.filePath"
+                        :state="isReviewed(row.file.filePath) ? 'all' : 'none'"
+                        :path="row.file.filePath"
+                        :disabled="!marks.canMark()"
+                        @toggle="marks.toggle([row.file.filePath ?? ''], $event)"
+                    />
+                </div>
             </div>
         </div>
     </div>
@@ -106,8 +133,10 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { reviewedState, type BrowserReviewMarks, type ReviewedState } from '@/features/reviews/browserReviewMarks'
 import type { RetainedFile } from '@/features/reviews/composables/useRetainedPrData'
-import { buildRetainedFileTree, flattenRetainedFileTree, folderPathsForFile, type RetainedTreeRow } from './retainedFileTree'
+import ReviewMarkCheckbox from './ReviewMarkCheckbox.vue'
+import { buildRetainedFileTree, filePathsByFolder, flattenRetainedFileTree, folderPathsForFile, type RetainedTreeRow } from './retainedFileTree'
 
 interface Props {
     files: RetainedFile[]
@@ -118,11 +147,14 @@ interface Props {
     expandAll?: boolean
     /** The folder whose files the diff pane shows, highlighted in the tree. */
     selectedFolderPath?: string | null
+    /** The reviewed marks of the user. Without them the tree shows no checkboxes. */
+    marks?: BrowserReviewMarks | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
     selectedFilePath: null,
     selectedFolderPath: null,
+    marks: null,
 })
 
 const emit = defineEmits<{
@@ -140,6 +172,16 @@ const tree = computed(() => buildRetainedFileTree(props.files))
 const treeRows = computed<RetainedTreeRow[]>(() =>
     flattenRetainedFileTree(tree.value, collapsedFolders.value),
 )
+
+const folderFiles = computed(() => filePathsByFolder(tree.value))
+
+function isReviewed(filePath: string | null | undefined): boolean {
+    return !!filePath && !!props.marks?.isReviewed(filePath)
+}
+
+function folderState(path: string): ReviewedState {
+    return props.marks ? reviewedState(props.marks, folderFiles.value.get(path) ?? []) : 'none'
+}
 
 function isCollapsed(path: string): boolean {
     return collapsedFolders.value.has(path)
@@ -325,12 +367,24 @@ function iconForChangeType(changeType: string | null | undefined): string {
     white-space: nowrap;
 }
 
+.retained-file-row {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+}
+
+/* The button shrinks in a narrow file pane, so the review checkbox beside it stays visible: the file name truncates to a
+   few characters, and badges that still do not fit are clipped at the edge of the button. */
 .retained-file-item {
     appearance: none;
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
     gap: 0.5rem;
     width: 100%;
+    min-width: 0;
+    overflow: hidden;
     padding: 0.3rem 0.5rem;
     border: none;
     background: transparent;
@@ -356,7 +410,7 @@ function iconForChangeType(changeType: string | null | undefined): string {
 
 .retained-file-name {
     flex: 1;
-    min-width: 0;
+    min-width: 2.5rem;
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
     font-size: 0.82rem;
     overflow: hidden;
@@ -369,6 +423,18 @@ function iconForChangeType(changeType: string | null | undefined): string {
     align-items: center;
     gap: 0.35rem;
     flex: 0 0 auto;
+}
+
+.retained-file-item--reviewed .retained-file-name,
+.retained-file-item--reviewed .retained-file-icon {
+    opacity: 0.55;
+}
+
+.retained-file-outdated {
+    padding: 0.15rem;
+    border-radius: var(--radius-sm);
+    background: var(--color-warning-soft);
+    color: var(--color-warning);
 }
 
 .retained-file-change-chip {

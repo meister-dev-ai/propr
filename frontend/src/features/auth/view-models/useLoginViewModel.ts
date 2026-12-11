@@ -3,7 +3,7 @@
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
 import { computed, onMounted, ref, type ComputedRef, type Ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { getActiveRuntime } from '@/app/runtime/runtimeContext'
 import {
   getAuthOptions,
@@ -16,6 +16,7 @@ import {
 } from '@/services/authOptionsService'
 import { useSession } from '@/composables/useSession'
 import { offersPasswordSignIn } from '@/features/auth/installationSignIns'
+import { callbackDestinationQuery, destinationQuery, rememberSignInDestination } from '@/features/auth/signInDestination'
 
 type LoginEndpoint = (payload: { username: string; password: string }) => Promise<{ accessToken: string }>
 
@@ -71,6 +72,12 @@ export interface LoginViewModel {
   tenantValidationError: Ref<string>
 
   loadAuthOptions: () => Promise<void>
+  /**
+   * Stores the page in the `redirect` query of the login page for the end of the sign-in. The page calls it when the
+   * user starts a sign-in through an identity provider, which leaves the app. The callback address carries the page as
+   * well, for a provider link that opens in another tab.
+   */
+  keepSignInDestination: () => void
   submitLogin: () => Promise<void>
   submitTenantLogin: () => Promise<void>
   closeTenantPrompt: () => void
@@ -92,6 +99,7 @@ export interface UseLoginViewModelOptions {
 
 export function useLoginViewModel(options: UseLoginViewModelOptions = {}): LoginViewModel {
   const router = useRouter()
+  const route = useRoute()
   const { establishSession } = useSession()
   const loginFn = options.loginService ?? defaultLogin
   const authOptionsFn = options.authOptionsService ?? getAuthOptions
@@ -139,9 +147,10 @@ export function useLoginViewModel(options: UseLoginViewModelOptions = {}): Login
   const provisionedUserSignIn = computed(() => authOptions.value?.provisionedUserSignIn ?? null)
   const hasCustomerSignIn = computed(() => Boolean(provisionedUserSignIn.value) || canUseTenantSignIn.value)
 
-  // Both providers return the browser to the callback page of this frontend, as an absolute address on its origin.
+  // Both providers return the browser to the callback page of this frontend, as an absolute address on its origin. The
+  // address carries the destination of the sign-in in its query; the API checks only the origin of the address.
   function callbackReturnUrl(): string {
-    const callbackPath = router.resolve({ name: 'login-callback' }).href
+    const callbackPath = router.resolve({ name: 'login-callback', query: callbackDestinationQuery(route.query.redirect) }).href
     return typeof window === 'undefined'
       ? callbackPath
       : new URL(callbackPath, window.location.origin).toString()
@@ -163,6 +172,10 @@ export function useLoginViewModel(options: UseLoginViewModelOptions = {}): Login
     }
   }
 
+  function keepSignInDestination(): void {
+    rememberSignInDestination(route.query.redirect)
+  }
+
   async function submitLogin(): Promise<void> {
     validationError.value = ''
     authError.value = ''
@@ -180,6 +193,8 @@ export function useLoginViewModel(options: UseLoginViewModelOptions = {}): Login
     try {
       const session = await loginFn({ username: username.value, password: password.value })
       await establishSession(session)
+      // The start page opens the destination of the sign-in.
+      keepSignInDestination()
       await router.push({ name: 'home' })
     } catch (err) {
       if (err instanceof LoginInvalidCredentialsError) {
@@ -200,9 +215,12 @@ export function useLoginViewModel(options: UseLoginViewModelOptions = {}): Login
       tenantValidationError.value = 'Tenant slug is required'
       return
     }
+    // The sign-in of the tenant continues at an identity provider and returns to the start page.
+    keepSignInDestination()
     await router.push({
       name: 'tenant-login',
       params: { tenantSlug: tenantSlug.value.trim() },
+      query: destinationQuery(route.query.redirect),
     })
   }
 
@@ -239,6 +257,7 @@ export function useLoginViewModel(options: UseLoginViewModelOptions = {}): Login
     authError,
     tenantValidationError,
     loadAuthOptions,
+    keepSignInDestination,
     submitLogin,
     submitTenantLogin,
     closeTenantPrompt,

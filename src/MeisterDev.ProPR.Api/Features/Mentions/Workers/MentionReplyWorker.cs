@@ -209,8 +209,11 @@ public sealed partial class MentionReplyWorker(
             LogJobTimedOut(logger, job.Id, this.ProcessingTimeout.TotalMinutes);
             await this.FailTimedOutJobAsync(job);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
+            // Also takes an OperationCanceledException that an HTTP timeout raises while the host keeps running. If
+            // it left this method, the loop would end and the host would stop. The job stays in processing, and the
+            // recovery offers it again.
             LogJobError(logger, job.Id, ex);
         }
     }

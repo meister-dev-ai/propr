@@ -98,7 +98,7 @@ internal sealed class ForgejoReviewThreadStatusProvider(
         {
             var comments = group.OrderBy(item => item.Comment.CreatedAt).ThenBy(item => item.Comment.Id).ToList();
             return new PrCommentThread(
-                null, comments[0].Comment.Path, comments[0].Comment.Position,
+                null, comments[0].Comment.Path, comments[0].Comment.Line,
                 comments.Select(item => new PrThreadComment(
                     item.Comment.User?.Login ?? "Unknown", item.Comment.Body ?? "",
                     ProviderSnapshotCommentIdentity.FromLogin(item.Comment.User?.Login), item.Comment.Id, item.Comment.CreatedAt,
@@ -332,7 +332,18 @@ internal sealed class ForgejoReviewThreadStatusProvider(
         DateTimeOffset CreatedAt,
         [property: JsonPropertyName("user")] ForgejoUserResponse? User,
         [property: JsonPropertyName("invalidated")]
-        bool Invalidated = false);
+        bool Invalidated = false)
+    {
+        [JsonPropertyName("diff_hunk")]
+        public string? DiffHunk { get; init; }
+
+        [JsonPropertyName("extra_lines_count")]
+        public int? ExtraLines { get; init; }
+
+        /// <summary>The line on the new side in the revision on which the author wrote the comment.</summary>
+        [JsonIgnore]
+        public int? Line => ForgejoCommentLine.OnNewSide(this.Position, this.DiffHunk, this.ExtraLines);
+    }
 
     private sealed record ForgejoUserResponse(
         [property: JsonPropertyName("id")] long Id,

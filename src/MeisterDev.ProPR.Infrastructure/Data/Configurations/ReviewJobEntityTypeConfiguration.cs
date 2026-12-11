@@ -114,6 +114,14 @@ internal sealed class ReviewJobEntityTypeConfiguration : IEntityTypeConfiguratio
             .HasMaxLength(128)
             .IsRequired(false);
 
+        builder.Property(j => j.GroupFileReviews)
+            .HasColumnName("group_file_reviews")
+            .HasDefaultValue(false);
+
+        builder.Property(j => j.GroupFileReviewMaxInputTokens)
+            .HasColumnName("group_file_review_max_input_tokens")
+            .HasDefaultValue(FileReviewGroupingSettings.DefaultMaxInputTokens);
+
         builder.Property(j => j.RepositoryId)
             .HasColumnName("repository_id")
             .IsRequired();

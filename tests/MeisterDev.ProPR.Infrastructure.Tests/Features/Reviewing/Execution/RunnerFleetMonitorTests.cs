@@ -5,6 +5,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Domain.Entities;
+using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
@@ -212,6 +213,36 @@ public sealed class RunnerFleetMonitorTests(PostgresContainerFixture fixture) : 
         Assert.False(status.MayExecuteInProcess(clientId));
     }
 
+    [Fact]
+    public async Task GroupedWorkWithOnlyALegacyEligibleRunner_RemainsIsolatedAndReportsAnUpgrade()
+    {
+        var clientId = await this.AddClientAsync(requiredTags: "group-tests");
+        var unrelatedClient = await this.AddClientAsync();
+        var now = this._time.GetUtcNow();
+        var legacy = await this.AddRunnerAsync(lastSeen: now, contractVersion: RunnerContractVersion.FirstWithFileReviewGrouping - 1);
+        legacy.DeclareTags(["group-tests"]);
+        var wrongScope = await this.AddRunnerAsync(lastSeen: now);
+        wrongScope.AssignClientScope([unrelatedClient]);
+        wrongScope.DeclareTags(["group-tests"]);
+        await this.AddRunnerAsync(lastSeen: now);
+        await this._dbContext.SaveChangesAsync();
+        await this.AddPendingJobAsync(now.AddHours(-1), clientId, groupingEnabled: true);
+
+        var status = await this.CreateMonitor().GetStatusAsync();
+
+        Assert.False(status.MayExecuteInProcess(clientId));
+        Assert.Equal("NoRunnerSupportsGroupedReviews", status.Stall?.Cause.ToString());
+        Assert.Contains("Upgrade", status.Stall?.Detail, StringComparison.Ordinal);
+        Assert.Contains(RunnerContractVersion.FirstWithFileReviewGrouping.ToString(), status.Stall?.Detail, StringComparison.Ordinal);
+
+        var compatible = await this.AddRunnerAsync(lastSeen: now);
+        compatible.DeclareTags(["group-tests"]);
+        await this._dbContext.SaveChangesAsync();
+        status = await this.CreateMonitor().GetStatusAsync();
+
+        Assert.Equal(QueueStallCause.NoFreeSlot, status.Stall?.Cause);
+    }
+
     // An installation the control plane is still serving cannot be stalled for want of a runner, or every
     // ordinary single-process deployment would start reporting one.
     [Fact]
@@ -279,9 +310,10 @@ public sealed class RunnerFleetMonitorTests(PostgresContainerFixture fixture) : 
         return runner;
     }
 
-    private async Task<ReviewJob> AddPendingJobAsync(DateTimeOffset submittedAt, Guid? clientId = null)
+    private async Task<ReviewJob> AddPendingJobAsync(DateTimeOffset submittedAt, Guid? clientId = null, bool groupingEnabled = false)
     {
         var job = new ReviewJob(Guid.NewGuid(), clientId ?? Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 1, 1);
+        job.SetFileReviewGrouping(new FileReviewGroupingSettings(groupingEnabled, FileReviewGroupingSettings.DefaultMaxInputTokens));
         await this._repo.AddAsync(job);
         await this._dbContext.Database.ExecuteSqlRawAsync(
             "UPDATE review_jobs SET submitted_at = {0} WHERE id = {1}",

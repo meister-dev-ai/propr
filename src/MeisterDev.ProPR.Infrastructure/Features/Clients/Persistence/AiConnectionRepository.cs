@@ -1410,6 +1410,7 @@ public sealed partial class AiConnectionRepository(
             ConfigurationStamp = SnapshotStamp(record),
             ConfigurationRevision = record.ConfigurationRevision,
             CreationRequestId = record.CreationRequestId,
+            ChatUseAllowed = record.ChatUseAllowed,
             Availability = this.DescribeAvailability(identity, policy, record.BaseUrl, unresolvedValues),
             ProviderSettings = EffectiveDeclaredValues(record.ProviderSettings, this.StoredDeclaredFields(providerKind)),
             DeclaredSecrets = this.ReadDeclaredSecrets(storedSecret, providerKind),

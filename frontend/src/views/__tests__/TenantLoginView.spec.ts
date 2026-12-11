@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const getTenantLoginOptionsMock = vi.fn()
 const getTenantExternalChallengeUrlMock = vi.fn()
 const getAuthOptionsMock = vi.fn()
-const resolveMock = vi.fn((to: { params: { tenantSlug: string } }) => ({ href: `/tenants/${to.params.tenantSlug}/login/callback` }))
+const resolveMock = vi.fn((to: { params: { tenantSlug: string }; query?: Record<string, string> }) => ({
+  href: `/tenants/${to.params.tenantSlug}/login/callback${to.query ? `?${new URLSearchParams(to.query)}` : ''}`,
+}))
+const routeQuery: Record<string, unknown> = {}
 
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
@@ -15,6 +18,7 @@ vi.mock('vue-router', async () => {
       params: {
         tenantSlug: 'acme',
       },
+      query: routeQuery,
     }),
     useRouter: () => ({
       resolve: resolveMock,
@@ -39,6 +43,7 @@ async function mountView() {
 describe('TenantLoginView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    delete routeQuery.redirect
 
     getTenantExternalChallengeUrlMock.mockImplementation(
       (tenantSlug: string, providerId: string, returnUrl?: string) => {
@@ -86,6 +91,36 @@ describe('TenantLoginView', () => {
     expect(providerLink.attributes('href')).toBe(
       'https://api.example.test/auth/external/challenge/acme/provider-1?returnUrl=http%3A%2F%2Flocalhost%3A3000%2Ftenants%2Facme%2Flogin%2Fcallback',
     )
+  })
+
+  it('returns from the identity provider to a callback address that carries the destination of the sign-in', async () => {
+    routeQuery.redirect = '/reviews?state=open'
+    const wrapper = await mountView()
+    await flushPromises()
+
+    expect(resolveMock).toHaveBeenCalledWith({
+      name: 'tenant-login-callback',
+      params: { tenantSlug: 'acme' },
+      query: { redirect: '/reviews?state=open' },
+    })
+    const challenge = new URL(wrapper.get('[data-testid="tenant-provider-link-provider-1"]').attributes('href')!)
+    const returnUrl = new URL(challenge.searchParams.get('returnUrl')!)
+    expect(returnUrl.pathname).toBe('/tenants/acme/login/callback')
+    expect(returnUrl.searchParams.get('redirect')).toBe('/reviews?state=open')
+  })
+
+  it('stores the destination of the sign-in when the user follows the provider link', async () => {
+    routeQuery.redirect = '/reviews?state=open'
+    const { takeSignInDestination } = await import('@/features/auth/signInDestination')
+    takeSignInDestination()
+    const wrapper = await mountView()
+    await flushPromises()
+    // jsdom does not navigate; the test stops the navigation to the identity provider after the handler of the page.
+    const providerLink = wrapper.get('[data-testid="tenant-provider-link-provider-1"]')
+    providerLink.element.addEventListener('click', (event) => event.preventDefault())
+    await providerLink.trigger('click')
+
+    expect(takeSignInDestination()).toBe('/reviews?state=open')
   })
 
   it('renders the installation SSO capability message when present', async () => {

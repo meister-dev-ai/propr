@@ -87,6 +87,24 @@ public interface IThreadMemoryRepository
         CancellationToken ct = default);
 
     /// <summary>
+    ///     Returns the identifiers among <paramref name="ids" /> of the records of one pull request with the given
+    ///     source. The coordinates are compared exactly, as in <see cref="GetDigestsForPullRequestAsync" />.
+    /// </summary>
+    /// <remarks>
+    ///     The query reads identifiers only, so a caller can check the origin of any number of records without
+    ///     reading their digests.
+    /// </remarks>
+    Task<IReadOnlyList<Guid>> FilterIdsByPullRequestAsync(
+        Guid clientId,
+        string organizationUrl,
+        string projectId,
+        string repositoryId,
+        int pullRequestId,
+        MemorySource source,
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default);
+
+    /// <summary>
     ///     Returns up to <paramref name="topN" /> records with cosine similarity ≥ <paramref name="minSimilarity" />,
     ///     ordered descending by similarity. Only returns records belonging to <paramref name="clientId" />.
     /// </summary>

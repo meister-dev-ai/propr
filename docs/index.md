@@ -66,6 +66,10 @@ Questions, not symptoms. If something is broken, start at
 | [concepts/repository-configuration.md](concepts/repository-configuration.md) | You want to exclude files from review, or hand the reviewer conventions that live with the code |
 | [concepts/models.md](concepts/models.md) | You want the one idea behind AI purposes and logical models before you configure them |
 | [concepts/reviewer-performance.md](concepts/reviewer-performance.md) | You want score ranges, evidence limits, comparisons and immutable saved reports |
+| [concepts/pull-requests.md](concepts/pull-requests.md) | You want to know which pull requests the Pull Requests tab lists, how often ProPR refreshes them and what the build and vote columns combine |
+| [concepts/personal-tokens.md](concepts/personal-tokens.md) | You store a personal access token for a source control host, or turn personal tokens off for a tenant |
+| [concepts/chat.md](concepts/chat.md) | You allow chat for a tenant, or select the chat models and the chat scope of a client |
+| [concepts/chat-definitions.md](concepts/chat-definitions.md) | You write instructions, skills and agents for the chat of a tenant or a client |
 
 ### Platforms
 

@@ -24,6 +24,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task WithholdOutOfScope_KeepsOutsideChangeFindingsOffThePullRequest_AndInThePersistedResult()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(true));
@@ -58,6 +59,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task WithholdOutOfScope_WhenOff_PublishesOutsideChangeFindingsAndLeavesTheSummaryAlone()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
 
         var commentPoster = CreatePublicationService();
@@ -86,6 +88,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task WithheldFindings_AreReportedInThePublishedSummaryByReason_WithALinkBackToProPr()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetMinimumSeverityToPostAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(CommentSeverity.Warning));
@@ -150,6 +153,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task WithheldFindings_WithNoConfiguredPublicUrl_ReportTheCountWithoutALink()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(true));
@@ -182,6 +186,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task WithheldFindings_AreRecordedOnTheJobProtocol()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(true));
@@ -217,6 +222,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task FindingsAboveTheLimit_AreHeldBackAndCountedOnTheJobProtocol()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetMaximumFindingsToPostAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<int?>(1));
@@ -267,6 +273,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task SynthesizedConcern_WhoseSupportingFindingsArePosted_IsKeptInTheRecordAsAWithheldFinding()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         var protocolRecorder = Substitute.For<IProtocolRecorder>();
         var protocolId = Guid.NewGuid();
@@ -319,6 +326,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task WithheldFindings_WhenScmPostingIsDisabled_AreNotRecordedAsWithheld()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(true));
@@ -366,6 +374,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task WithheldFindings_WhenEveryFindingIsWithheld_StillPublishTheSummaryWithNoComments()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(true));

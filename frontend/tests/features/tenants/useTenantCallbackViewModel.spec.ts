@@ -4,15 +4,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
 import { takePendingLinkConfirmation } from '@/features/auth/pendingSignInLink'
+import { rememberSignInDestination, takeSignInDestination } from '@/features/auth/signInDestination'
 import type { PendingTenantSignInLink } from '@/services/tenantAuthService'
 
 const replaceMock = vi.fn(async () => {})
 const pushMock = vi.fn(async () => {})
 const establishSessionMock = vi.fn(async () => {})
 const isAuthenticated = ref(false)
+const routeQuery: Record<string, unknown> = {}
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { tenantSlug: 'acme' } }),
+  useRoute: () => ({ params: { tenantSlug: 'acme' }, query: routeQuery }),
   useRouter: () => ({ replace: replaceMock, push: pushMock }),
 }))
 
@@ -45,6 +47,8 @@ describe('useTenantCallbackViewModel', () => {
     establishSessionMock.mockResolvedValue(undefined)
     isAuthenticated.value = false
     takePendingLinkConfirmation()
+    takeSignInDestination()
+    delete routeQuery.redirect
   })
 
   it('reads tenantSlug from route by default', () => {
@@ -67,6 +71,19 @@ describe('useTenantCallbackViewModel', () => {
     })
     expect(replaceMock).toHaveBeenCalledWith({ name: 'home' })
     expect(vm.errorMessage.value).toBe('')
+  })
+
+  it('stores the destination in the query of the callback address before it opens the start page', async () => {
+    routeQuery.redirect = '/reviews?state=open'
+    // The start page takes the destination while the navigation runs, so the mock takes it at the same moment.
+    let destinationAtNavigation: string | undefined
+    replaceMock.mockImplementation(async () => { destinationAtNavigation = takeSignInDestination() })
+    const vm = useTenantCallbackViewModel({ getLocationHash: () => '#accessToken=at-1', autoComplete: false })
+
+    await vm.completeTenantSignIn()
+
+    expect(replaceMock).toHaveBeenCalledWith({ name: 'home' })
+    expect(destinationAtNavigation).toBe('/reviews?state=open')
   })
 
   it('handles hash without leading # the same as with', async () => {
@@ -183,6 +200,42 @@ describe('useTenantCallbackViewModel', () => {
       expect(takePendingLinkConfirmation()).toBe(true)
     })
 
+    it('passes the destination on to the sign-in page and stores it before the navigation', async () => {
+      routeQuery.redirect = '/reviews?state=open'
+      let destinationAtNavigation: string | undefined
+      pushMock.mockImplementation(async () => { destinationAtNavigation = takeSignInDestination() })
+      const vm = useTenantCallbackViewModel({ autoComplete: false, pendingLinkService: async () => waitingSignIn })
+
+      await vm.useExistingAccount()
+
+      expect(pushMock).toHaveBeenCalledWith({ name: 'login', query: { redirect: '/reviews?state=open' } })
+      expect(destinationAtNavigation).toBe('/reviews?state=open')
+      expect(takePendingLinkConfirmation()).toBe(true)
+    })
+
+    it('opens the confirmation with the destination of the callback address for a person who is signed in', async () => {
+      isAuthenticated.value = true
+      routeQuery.redirect = '/reviews?state=open'
+      const vm = useTenantCallbackViewModel({ autoComplete: false, pendingLinkService: async () => waitingSignIn })
+
+      await vm.useExistingAccount()
+
+      expect(pushMock).toHaveBeenCalledWith({ name: 'sign-in-link', query: { redirect: '/reviews?state=open' } })
+      expect(takeSignInDestination()).toBeUndefined()
+    })
+
+    it('opens the confirmation with a destination that only the session storage holds and removes the stored copy', async () => {
+      isAuthenticated.value = true
+      const longDestination = '/reviews?q=' + 'a'.repeat(1100)
+      rememberSignInDestination(longDestination)
+      const vm = useTenantCallbackViewModel({ autoComplete: false, pendingLinkService: async () => waitingSignIn })
+
+      await vm.useExistingAccount()
+
+      expect(pushMock).toHaveBeenCalledWith({ name: 'sign-in-link', query: { redirect: longDestination } })
+      expect(takeSignInDestination()).toBeUndefined()
+    })
+
     it('opens the confirmation at once for a person who is signed in', async () => {
       isAuthenticated.value = true
       const vm = useTenantCallbackViewModel({ autoComplete: false, pendingLinkService: async () => waitingSignIn })
@@ -216,6 +269,24 @@ describe('useTenantCallbackViewModel', () => {
       await Promise.all([first, second])
 
       expect(pushMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('stores the destination before it opens the start page for a new account', async () => {
+      routeQuery.redirect = '/reviews?state=open'
+      let destinationAtNavigation: string | undefined
+      replaceMock.mockImplementation(async () => { destinationAtNavigation = takeSignInDestination() })
+      const vm = useTenantCallbackViewModel({
+        getLocationHash: () => '#link=pending',
+        autoComplete: false,
+        pendingLinkService: async () => waitingSignIn,
+        newAccountService: async () => ({ accessToken: 'new-account-token', expiresIn: 900, tokenType: 'Bearer' }),
+      })
+      await vm.completeTenantSignIn()
+
+      await vm.continueWithNewAccount()
+
+      expect(replaceMock).toHaveBeenCalledWith({ name: 'home' })
+      expect(destinationAtNavigation).toBe('/reviews?state=open')
     })
 
     it('creates a new account, starts its session and opens the start page', async () => {

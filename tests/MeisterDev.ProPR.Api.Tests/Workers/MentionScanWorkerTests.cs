@@ -66,7 +66,39 @@ public sealed class MentionScanWorkerTests
         await crawlConfigs.DidNotReceiveWithAnyArgs().GetAllActiveAsync(Arg.Any<CancellationToken>());
     }
 
-    private static async Task RunOneCycleAsync(IServiceScopeFactory scopeFactory, TaskCompletionSource cycleStarted)
+    // An HTTP timeout of a provider call raises a TaskCanceledException while the host keeps running. The scan of that
+    // tick fails, and the worker keeps running for the next tick; before, the cancellation ended the loop.
+    [Fact]
+    public async Task ExecuteAsync_WhenAnHttpTimeoutCancelsTheScan_KeepsRunning()
+    {
+        var scanned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scanService = Substitute.For<IMentionScanService>();
+        scanService.ScanAsync(Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                scanned.TrySetResult();
+                return Task.FromException(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout."));
+            });
+        var (scopeFactory, _) = CreateScope(
+            scanService,
+            CreateLicensingService(PremiumCapabilityKey.MentionAnswering, isAvailable: true));
+
+        var worker = CreateWorker(scopeFactory);
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await scanned.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            // The failed scan returns to the loop, which waits for the next tick.
+            await Task.Delay(TimeSpan.FromMilliseconds(200), CancellationToken.None);
+            Assert.False(worker.ExecuteTask!.IsCompleted);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static MentionScanWorker CreateWorker(IServiceScopeFactory scopeFactory)
     {
         var metricsScope = Substitute.For<IServiceScope>();
         metricsScope.ServiceProvider.GetService(typeof(IJobRepository)).Returns(Substitute.For<IJobRepository>());
@@ -77,11 +109,16 @@ public sealed class MentionScanWorkerTests
             .AddInMemoryCollection(new Dictionary<string, string?> { ["MENTION_CRAWL_INTERVAL_SECONDS"] = "10" })
             .Build();
 
-        var worker = new MentionScanWorker(
+        return new MentionScanWorker(
             scopeFactory,
             new ReviewJobMetrics(metricsScopeFactory),
             configuration,
             NullLogger<MentionScanWorker>.Instance);
+    }
+
+    private static async Task RunOneCycleAsync(IServiceScopeFactory scopeFactory, TaskCompletionSource cycleStarted)
+    {
+        var worker = CreateWorker(scopeFactory);
 
         await worker.StartAsync(CancellationToken.None);
         try

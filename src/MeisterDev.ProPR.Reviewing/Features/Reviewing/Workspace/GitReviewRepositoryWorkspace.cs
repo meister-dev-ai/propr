@@ -594,6 +594,34 @@ internal sealed class GitReviewRepositoryWorkspace(
         return result.StandardOutput;
     }
 
+    /// <summary>A file of the head checkout.</summary>
+    /// <param name="Size">The size in bytes. A caller compares it with a limit before it reads the content into memory.</param>
+    /// <param name="LinkTarget">The text of the target when the file is a symbolic link, or null.</param>
+    internal sealed record HeadFile(long Size, string? LinkTarget);
+
+    /// <summary>
+    ///     Returns the file at the path in the head checkout without following a symbolic link, or null when the path names no
+    ///     file. The checkout also holds files that git wrote for itself, so the caller passes a path that the revision lists.
+    /// </summary>
+    internal HeadFile? FindHeadFile(string path)
+    {
+        var root = Path.GetFullPath(this.Lease.HeadWorkspacePath);
+        var candidatePath = Path.GetFullPath(Path.Combine(root, NormalizePath(path).Replace('/', Path.DirectorySeparatorChar)));
+        if (!candidatePath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var link = InspectLink(candidatePath, root, logger);
+        if (link.Target is { } target)
+        {
+            return new HeadFile(Encoding.UTF8.GetByteCount(target), target);
+        }
+
+        var file = new FileInfo(candidatePath);
+        return !link.LeadsThroughALink && file.Exists ? new HeadFile(file.Length, null) : null;
+    }
+
     private async Task<string?> ReadHeadFileAsync(string normalizedPath, CancellationToken ct)
     {
         var root = Path.GetFullPath(this.Lease.HeadWorkspacePath);

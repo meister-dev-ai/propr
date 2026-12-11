@@ -204,41 +204,75 @@ public sealed class ReviewArchiveStore(
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryId);
 
         return this.WithDbAsync<IReadOnlyList<RetainedThreadView>>(
+            async db => await this.ReadThreadsAsync(db, await ResolvePullRequestAsync(db, clientId, repositoryId, pullRequestId, ct), ct),
+            ct);
+    }
+
+    public Task<IReadOnlyList<RetainedThreadView>> GetThreadsForPullRequestAsync(
+        Guid clientId,
+        IReadOnlyCollection<Guid> connectionIds,
+        string repositoryId,
+        long pullRequestId,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionIds);
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryId);
+        if (connectionIds.Count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<RetainedThreadView>>([]);
+        }
+
+        var connections = connectionIds.ToList();
+        return this.WithDbAsync<IReadOnlyList<RetainedThreadView>>(
             async db =>
             {
-                var pullRequest = await ResolvePullRequestAsync(db, clientId, repositoryId, pullRequestId, ct);
-                if (pullRequest is null)
-                {
-                    return [];
-                }
-
-                var threads = await db.RetainedThreads
-                    .AsNoTracking()
-                    .Where(thread => thread.RetainedPullRequestId == pullRequest.Id)
-                    .Include(thread => thread.Comments)
-                    .OrderBy(thread => thread.UpdatedAt)
-                    .ToListAsync(ct);
-
-                return threads
-                    .Select(thread => new RetainedThreadView(
-                        thread.ThreadId,
-                        thread.FilePath,
-                        thread.Line,
-                        thread.Status,
-                        thread.UpdatedAt,
-                        thread.Comments
-                            .OrderBy(comment => comment.PublishedAt)
-                            .Select(comment => new RetainedCommentView(
-                                comment.CommentId,
-                                comment.AuthorIdentity,
-                                comment.IsAiAuthored,
-                                comment.PublishedAt,
-                                secretProtectionCodec.Unprotect(comment.EncryptedText, ThreadCommentPurpose),
-                                comment.OriginatingJobId))
-                            .ToList(), thread.ConcernAnchor))
-                    .ToList();
+                var pullRequest = await db.RetainedPullRequests
+                    .Where(pr => pr.ClientId == clientId
+                                 && connections.Contains(pr.ConnectionId)
+                                 && pr.RepositoryId == repositoryId
+                                 && pr.PullRequestId == pullRequestId)
+                    .OrderByDescending(pr => pr.LastActivityAt)
+                    .FirstOrDefaultAsync(ct);
+                return await this.ReadThreadsAsync(db, pullRequest, ct);
             },
             ct);
+    }
+
+    private async Task<IReadOnlyList<RetainedThreadView>> ReadThreadsAsync(
+        MeisterProPRDbContext db,
+        RetainedPullRequest? pullRequest,
+        CancellationToken ct)
+    {
+        if (pullRequest is null)
+        {
+            return [];
+        }
+
+        var threads = await db.RetainedThreads
+            .AsNoTracking()
+            .Where(thread => thread.RetainedPullRequestId == pullRequest.Id)
+            .Include(thread => thread.Comments)
+            .OrderBy(thread => thread.UpdatedAt)
+            .ToListAsync(ct);
+
+        return threads
+            .Select(thread => new RetainedThreadView(
+                thread.ThreadId,
+                thread.FilePath,
+                thread.Line,
+                thread.Status,
+                thread.UpdatedAt,
+                thread.Comments
+                    .OrderBy(comment => comment.PublishedAt)
+                    .Select(comment => new RetainedCommentView(
+                        comment.CommentId,
+                        comment.AuthorIdentity,
+                        comment.IsAiAuthored,
+                        comment.PublishedAt,
+                        secretProtectionCodec.Unprotect(comment.EncryptedText, ThreadCommentPurpose),
+                        comment.OriginatingJobId))
+                    .ToList(), thread.ConcernAnchor))
+            .ToList();
     }
 
     public Task<RetainedFileDiffView?> GetFileDiffAsync(

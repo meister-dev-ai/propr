@@ -72,6 +72,12 @@ public sealed record AiConnectionDto(
     public long ConfigurationRevision { get; init; } = 1;
 
     /// <summary>
+    ///     Whether the clients of the owning tenant can use the models of this connection for chat. ProPR reads it for
+    ///     a tenant connection only; a client connection is always available for the chat of its client.
+    /// </summary>
+    public bool ChatUseAllowed { get; init; }
+
+    /// <summary>
     ///     Whether this profile can be used as it is stored, and what stands in the way when it cannot.
     /// </summary>
     /// <remarks>

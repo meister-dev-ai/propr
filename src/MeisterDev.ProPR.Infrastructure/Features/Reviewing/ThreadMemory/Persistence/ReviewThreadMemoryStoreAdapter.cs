@@ -74,6 +74,19 @@ public sealed class ReviewThreadMemoryStoreAdapter(IThreadMemoryRepository inner
         return inner.GetDigestsForPullRequestAsync(clientId, organizationUrl, projectId, repositoryId, pullRequestId, source, limit, ct);
     }
 
+    public Task<IReadOnlyList<Guid>> FilterIdsByPullRequestAsync(
+        Guid clientId,
+        string organizationUrl,
+        string projectId,
+        string repositoryId,
+        int pullRequestId,
+        MemorySource source,
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default)
+    {
+        return inner.FilterIdsByPullRequestAsync(clientId, organizationUrl, projectId, repositoryId, pullRequestId, source, ids, ct);
+    }
+
     public Task<IReadOnlyList<ThreadMemoryMatchDto>> FindSimilarAsync(
         Guid clientId,
         float[] queryVector,

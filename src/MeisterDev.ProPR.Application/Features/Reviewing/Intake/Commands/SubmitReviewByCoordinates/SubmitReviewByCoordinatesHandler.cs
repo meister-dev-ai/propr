@@ -5,6 +5,8 @@ using System.Globalization;
 using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Ports;
+using MeisterDev.ProPR.Application.Features.PullRequestIndex;
+using MeisterDev.ProPR.Application.Features.PullRequestView;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Queries.ResolvePullRequest;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
@@ -37,6 +39,19 @@ namespace MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.Submit
 ///         covers all of them, and webhook filters record names where the caller has an identity.
 ///     </para>
 ///     <para>
+///         When no configuration covers the coordinates, a repository of the pull request index counts as
+///         coverage: the index lists the repositories of the client's enabled scopes on its active connections,
+///         and it records the provider family of each. The source must belong to the same client, agree on the
+///         scope path, the project key and the repository identifier, its connection must still be active, and a
+///         scope that listed the repository must still exist and be enabled.
+///         A configuration still wins when both match, because it carries the review settings the client chose
+///         for that repository. A review covered only by the index reads every code-knowledge source of the
+///         client, runs at the model's own temperature, allows every destination branch, and takes the client's
+///         default review strategy in the shared synchronization path. A request through a tenant machine
+///         credential gets no index coverage, because the hosted platform limits the number of enabled review targets
+///         of a customer and a repository of the index need not be one.
+///     </para>
+///     <para>
 ///         Submission itself goes through the same shared synchronization path the crawler and webhooks use,
 ///         so duplicate detection, superseded-job cancellation, blocked pull requests and profile resolution
 ///         behave identically however a review was triggered. Only the two change-detection guards are
@@ -51,9 +66,17 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
     IWebhookConfigurationRepository webhookConfigurationRepository,
     IScmProviderRegistry providerRegistry,
     IPullRequestSynchronizationService synchronizationService,
-    ILogger<SubmitReviewByCoordinatesHandler> logger)
+    ILogger<SubmitReviewByCoordinatesHandler> logger,
+    IPullRequestIndexStore? indexStore = null,
+    IClientScmConnectionRepository? connectionRepository = null,
+    IPullRequestReviewSuppressionStore? suppressionStore = null,
+    IClientScmScopeRepository? scopeRepository = null,
+    IPullRequestViewReviewReader? jobCoordinateReader = null)
 {
     private const string SummaryLabel = "an explicitly requested review";
+
+    private readonly PullRequestCoverageResolver _coverage = new(
+        crawlConfigurationRepository, webhookConfigurationRepository, providerRegistry, indexStore, connectionRepository, scopeRepository);
 
     /// <summary>Resolves the pull request from its coordinates and queues a review of its current revision.</summary>
     /// <param name="command">The coordinates to review.</param>
@@ -71,7 +94,7 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
         PullRequestCoverage? coverage;
         try
         {
-            coverage = await this.FindCoveringConfigurationAsync(command, cancellationToken).ConfigureAwait(false);
+            coverage = await this._coverage.FindAsync(CoverageRequest(command), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (command.IsCustomerRequest && ex is not OperationCanceledException)
         {
@@ -84,7 +107,9 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
             LogNotCovered(logger, command.ClientId, command.RepositoryId, command.PullRequestId);
             return new SubmitReviewByCoordinatesResult(
                 SubmitReviewByCoordinatesOutcome.NotAuthorized,
-                Reason: "No crawl or webhook configuration of this client covers the supplied coordinates.");
+                Reason: command.IsCustomerRequest
+                    ? "No crawl or webhook configuration of this client covers the supplied coordinates."
+                    : "No crawl configuration, webhook configuration or enabled scope of this client covers the supplied coordinates.");
         }
 
         var host = new ProviderHostRef(coverage.Provider, coverage.ProviderScopePath);
@@ -119,6 +144,15 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
                 Reason: $"The provider reports no pull request #{command.PullRequestId} in this repository.");
         }
 
+        if (ReportsAnotherRepository(item))
+        {
+            LogRepositoryMismatch(logger, command.ClientId, item.Repository.ExternalRepositoryId, item.ProviderRepositoryId, command.PullRequestId);
+            return new SubmitReviewByCoordinatesResult(
+                SubmitReviewByCoordinatesOutcome.NotAuthorized,
+                Reason: "The provider answered for another repository than the requested one. The repository may have been renamed or " +
+                        "moved; start the review again after the pull request list is refreshed.");
+        }
+
         if (item.ReviewState is not (CodeReviewState.Open or CodeReviewState.Draft))
         {
             return new SubmitReviewByCoordinatesResult(
@@ -126,7 +160,7 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
                 Reason: $"Pull request #{command.PullRequestId} is {item.ReviewState.ToString().ToLowerInvariant()} and cannot be reviewed.");
         }
 
-        if (coverage.IsCanonicalRepositoryTarget && !MatchesCanonicalRepository(coverage, item.Repository))
+        if (coverage.IsCanonicalRepositoryTarget && !this._coverage.MatchesCanonicalRepository(coverage, item.Repository))
         {
             return new SubmitReviewByCoordinatesResult(
                 SubmitReviewByCoordinatesOutcome.NotAuthorized,
@@ -203,7 +237,7 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
         await using var admission = admissionLease;
         try
         {
-            coverage = await this.FindCoveringConfigurationAsync(command, cancellationToken, item.Repository, coverage.Provider);
+            coverage = await this._coverage.FindAsync(CoverageRequest(command), cancellationToken, item.Repository, coverage.Provider);
         }
         catch (Exception ex) when (command.IsCustomerRequest && ex is not OperationCanceledException)
         {
@@ -215,7 +249,9 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
         {
             return new SubmitReviewByCoordinatesResult(
                 SubmitReviewByCoordinatesOutcome.NotAuthorized,
-                Reason: "The repository is no longer covered by this client's configuration.");
+                Reason: command.IsCustomerRequest
+                    ? "The repository is no longer covered by this client's configuration."
+                    : "The repository is no longer covered by a configuration or an enabled scope of this client.");
         }
 
         var patterns = coverage.IsCanonicalRepositoryTarget ? coverage.CoveredRepositories[0].TargetBranchPatterns : null;
@@ -242,8 +278,91 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
             return SubmissionFailed();
         }
 
-        return MapOutcome(outcome);
+        var result = MapOutcome(outcome);
+        if (result.Outcome is SubmitReviewByCoordinatesOutcome.Submitted or SubmitReviewByCoordinatesOutcome.DuplicateActiveJob)
+        {
+            await this.ClearSuppressionAsync(command, host, item.Repository.ExternalRepositoryId);
+        }
+
+        return result;
     }
+
+    /// <summary>
+    ///     Ends a suppression of automatic reviews that a stop recorded, because a review someone asks for is the
+    ///     decision the suppression waits for.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The store ends the suppression of the pull request for the requested repository identifier and the one
+    ///         that the provider reports, on the scope of the request
+    ///         (see <see cref="IPullRequestReviewSuppressionStore.ClearPullRequestAsync" />).
+    ///     </para>
+    ///     <para>
+    ///         A stop records the coordinates of its request, and these can be the coordinates of an earlier review job
+    ///         of the pull request: an Azure DevOps job can name the project by its identifier where the request names it
+    ///         by its name. The store also ends the suppressions under the coordinates of every review job of the pull
+    ///         request in the client, which the PR view reads to show the pause. The jobs are those of the provider, the
+    ///         host, the repository and the number of the pull request.
+    ///     </para>
+    ///     <para>
+    ///         The review is already queued at this point, so the removal ignores the request's cancellation, and a
+    ///         failure to remove the suppression is logged and the accepted outcome is returned unchanged. The
+    ///         suppression then ends with the next push.
+    ///     </para>
+    /// </remarks>
+    private async Task ClearSuppressionAsync(SubmitReviewByCoordinatesCommand command, ProviderHostRef host, string providerRepositoryId)
+    {
+        if (suppressionStore is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var repositoryIds = new[] { command.RepositoryId, providerRepositoryId }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var cleared = new HashSet<PullRequestReviewSuppressionKey>();
+            foreach (var repositoryId in repositoryIds)
+            {
+                await this.ClearOnceAsync(
+                    new PullRequestReviewSuppressionKey(
+                        command.ClientId, command.ProviderScopePath, command.ProviderProjectKey, repositoryId, command.PullRequestId),
+                    cleared);
+            }
+
+            if (jobCoordinateReader is null)
+            {
+                return;
+            }
+
+            foreach (var repositoryId in repositoryIds)
+            {
+                var identity = new PullRequestIdentity(host.Provider, host.HostBaseUrl, repositoryId, command.PullRequestId);
+                foreach (var coordinate in await jobCoordinateReader.ReadJobCoordinatesAsync(command.ClientId, identity, CancellationToken.None))
+                {
+                    await this.ClearOnceAsync(
+                        new PullRequestReviewSuppressionKey(
+                            command.ClientId, coordinate.ProviderScopePath, coordinate.ProviderProjectKey, coordinate.RepositoryId, command.PullRequestId),
+                        cleared);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogSuppressionNotCleared(logger, command.ClientId, command.PullRequestId, ex);
+        }
+    }
+
+    // Removes the suppressions of one coordinate set once; the store compares the normalized key.
+    private async Task ClearOnceAsync(PullRequestReviewSuppressionKey key, HashSet<PullRequestReviewSuppressionKey> cleared)
+    {
+        if (cleared.Add(key.Normalize()))
+        {
+            await suppressionStore!.ClearPullRequestAsync(key, CancellationToken.None);
+        }
+    }
+
+    private static PullRequestCoverageRequest CoverageRequest(SubmitReviewByCoordinatesCommand command) =>
+        new(command.ClientId, command.ProviderScopePath, command.ProviderProjectKey, command.RepositoryId, command.IsCustomerRequest);
 
     private static SubmitReviewByCoordinatesResult SubmissionFailed()
     {
@@ -288,122 +407,18 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
             : "The pull request could not be submitted for review.";
     }
 
-    /// <summary>
-    ///     Finds the configuration that both authorizes this request and names the provider family it runs
-    ///     against, preferring one that describes the repository.
-    /// </summary>
-    private async Task<PullRequestCoverage?> FindCoveringConfigurationAsync(
-        SubmitReviewByCoordinatesCommand command,
-        CancellationToken cancellationToken,
-        RepositoryRef? authoritativeRepository = null,
-        ScmProvider? provider = null)
+    // GitHub and Forgejo address a pull request by the owner and the name of its repository. The index or a
+    // configuration can hold a path that now belongs to another repository, for example after a rename and a new
+    // repository under the old name. The provider then answers for that repository, and its numeric identifier differs
+    // from the one that the coverage authorized. A repository coordinate that is not a number, such as a bare name in a
+    // request to the API, has no identifier to compare.
+    private static bool ReportsAnotherRepository(ReviewDiscoveryItemDto item)
     {
-        Guid[] clientIds = [command.ClientId];
-        var crawlConfigurations = await crawlConfigurationRepository.GetByClientIdsAsync(clientIds, cancellationToken);
-        var webhookConfigurations = await webhookConfigurationRepository.GetByClientIdsAsync(clientIds, cancellationToken);
-
-        if (command.IsCustomerRequest)
-        {
-            var targets = await crawlConfigurationRepository.GetManagementTargetsAsync(command.ClientId, cancellationToken).ConfigureAwait(false);
-            if (targets.Any(target => target.ClientId == command.ClientId && target.ReviewTargetLifecycle != ReviewTargetLifecycle.Enabled &&
-                                      (provider is null || target.Provider == provider) && Matches(
-                                          target.ProviderScopePath.TrimEnd('/'), command.ProviderScopePath.TrimEnd('/')) &&
-                                      Matches(target.ProviderProjectKey, command.ProviderProjectKey) && target.RepoFilters.Count == 1 &&
-                                      target.RepoFilters[0].CanonicalSourceRef is { } reference &&
-                                      providerRegistry.GetSourceIdentityPolicy(target.Provider).MatchesCapturedRepository(
-                                          reference.Value, target.RepoFilters[0].RepositoryName, target.ProviderProjectKey,
-                                          authoritativeRepository?.ExternalRepositoryId ?? command.RepositoryId,
-                                          authoritativeRepository?.ProjectPath ?? command.RepositoryId, normalizeWhitespace: true)))
-            {
-                return null;
-            }
-        }
-
-        var coverages = new List<PullRequestCoverage>(crawlConfigurations.Count + webhookConfigurations.Count);
-        coverages.AddRange(crawlConfigurations.Select(PullRequestCoverage.FromCrawlConfiguration));
-        coverages.AddRange(
-            webhookConfigurations.Select(configuration => PullRequestCoverage.FromWebhookConfiguration(
-                configuration, providerRegistry.CompatibilityCodec.ResolveCoverageProvider(configuration.ProviderType))));
-
-        return coverages
-            // Scoping the read to the client is not enough on its own: a repository that over-returns would
-            // otherwise let one client's request run under another client's configuration.
-            .Where(coverage => coverage.ClientId == command.ClientId
-                               && (provider is null || coverage.Provider == provider)
-                               && Matches(coverage.ProviderScopePath, command.ProviderScopePath)
-                               && Matches(coverage.ProviderProjectKey, command.ProviderProjectKey)
-                               && (authoritativeRepository is not null && coverage.IsCanonicalRepositoryTarget
-                                   ? MatchesCanonicalRepository(coverage, authoritativeRepository)
-                                   : CoversRepository(coverage, command.RepositoryId)))
-            // An inactive configuration still authorizes. Switching a crawl or webhook configuration off
-            // means "stop starting reviews by yourself", not "revoke the right to ask for one", and asking
-            // by hand against an otherwise idle configuration is a mode people deliberately run in.
-            .OrderByDescending(coverage => CanonicalTargetPriority(coverage, command.RepositoryId, authoritativeRepository))
-            .ThenByDescending(coverage => FindNamedRepository(coverage, command.RepositoryId) is not null)
-            .ThenByDescending(coverage => coverage.IsActive)
-            .FirstOrDefault();
-    }
-
-    private int CanonicalTargetPriority(PullRequestCoverage coverage, string requestedId, RepositoryRef? repository)
-    {
-        if (!coverage.IsCanonicalRepositoryTarget)
-        {
-            return 0;
-        }
-
-        if (repository is not null && string.Equals(
-                coverage.CoveredRepositories[0].ExternalRepositoryId, repository.ExternalRepositoryId, StringComparison.OrdinalIgnoreCase))
-        {
-            return 3;
-        }
-
-        if (repository is not null && MatchesCanonicalRepository(coverage, repository))
-        {
-            return 2;
-        }
-
-        return FindNamedRepository(coverage, requestedId) is not null ? 1 : 0;
-    }
-
-    private bool MatchesCanonicalRepository(PullRequestCoverage coverage, RepositoryRef repository)
-    {
-        if (!coverage.IsCanonicalRepositoryTarget)
-        {
-            return false;
-        }
-
-        var named = coverage.CoveredRepositories[0];
-        return providerRegistry.GetSourceIdentityPolicy(coverage.Provider).MatchesCapturedRepository(
-            named.ExternalRepositoryId!, named.Name, coverage.ProviderProjectKey,
-            repository.ExternalRepositoryId, repository.ProjectPath);
-    }
-
-    /// <summary>
-    ///     Decides whether a configuration that matches the scope covers this particular repository.
-    /// </summary>
-    /// <remarks>
-    ///     Verify when verifiable. A configuration that names repositories <em>and</em> recorded their
-    ///     provider identities can answer the question exactly, and is held to it: accepting an unnamed
-    ///     repository there would let one covered repository's coordinates carry a request aimed at any
-    ///     other repository in the scope. A configuration that names nothing covers its whole scope by
-    ///     definition, and a configuration whose named repositories carry no identity cannot be checked at
-    ///     all, because webhook filters record names where the caller only has an identity. Refusing those
-    ///     two would reject requests that are legitimate, so the check applies exactly where it can decide.
-    /// </remarks>
-    private static bool CoversRepository(PullRequestCoverage coverage, string repositoryId)
-    {
-        if (coverage.CoveredRepositories.Count == 0)
-        {
-            return true;
-        }
-
-        var identified = coverage.CoveredRepositories
-            .Where(repository => !string.IsNullOrWhiteSpace(repository.ExternalRepositoryId))
-            .ToList();
-
-        return identified.Count == 0
-               || identified.Any(repository =>
-                   string.Equals(repository.ExternalRepositoryId, repositoryId, StringComparison.OrdinalIgnoreCase));
+        var addressed = item.Repository.ExternalRepositoryId.Trim();
+        return item.ProviderRepositoryId is { } reported &&
+               addressed.Length > 0 &&
+               addressed.All(char.IsAsciiDigit) &&
+               !string.Equals(addressed, reported.Trim(), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -420,7 +435,13 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
         SubmitReviewByCoordinatesCommand command,
         CancellationToken cancellationToken)
     {
-        var named = FindNamedRepository(coverage, command.RepositoryId);
+        if (coverage.IndexedRepository is { } indexed &&
+            string.Equals(indexed.ExternalRepositoryId, command.RepositoryId, StringComparison.OrdinalIgnoreCase))
+        {
+            return indexed;
+        }
+
+        var named = PullRequestCoverageResolver.FindNamedRepository(coverage, command.RepositoryId);
         if (named is not null && !string.IsNullOrWhiteSpace(named.Name))
         {
             return BuildRepositoryRef(coverage, host, command.RepositoryId, named.Name.Trim());
@@ -481,17 +502,6 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
         }
     }
 
-    private static CoveredRepository? FindNamedRepository(PullRequestCoverage coverage, string repositoryId)
-    {
-        return coverage.CoveredRepositories.FirstOrDefault(repository =>
-            string.Equals(repository.ExternalRepositoryId, repositoryId, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static bool Matches(string? configured, string? requested)
-    {
-        return string.Equals(configured?.Trim(), requested?.Trim(), StringComparison.OrdinalIgnoreCase);
-    }
-
     [LoggerMessage(
         EventId = 6311,
         Level = LogLevel.Information,
@@ -523,6 +533,17 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
         Exception exception);
 
     [LoggerMessage(
+        EventId = 6315,
+        Level = LogLevel.Warning,
+        Message =
+            "The review of pull request {PullRequestId} for client {ClientId} was queued, but the pause of its automatic reviews could not be removed.")]
+    private static partial void LogSuppressionNotCleared(
+        ILogger logger,
+        Guid clientId,
+        int pullRequestId,
+        Exception exception);
+
+    [LoggerMessage(
         EventId = 6313,
         Level = LogLevel.Debug,
         Message =
@@ -533,4 +554,16 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
         string provider,
         string repositoryId,
         Exception exception);
+
+    [LoggerMessage(
+        EventId = 6316,
+        Level = LogLevel.Warning,
+        Message =
+            "The provider answered pull request {PullRequestId} of repository {RepositoryId} for client {ClientId} with repository {ReportedRepositoryId}; the review request is refused.")]
+    private static partial void LogRepositoryMismatch(
+        ILogger logger,
+        Guid clientId,
+        string repositoryId,
+        string? reportedRepositoryId,
+        int pullRequestId);
 }

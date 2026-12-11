@@ -94,6 +94,7 @@ public sealed class ReviewOrchestrationServiceAuthorRecordingTests
             this._job.SetReviewRevision(new ReviewRevision("head-sha", "base-sha", null, "1", null));
 
             this.Jobs = Substitute.For<IReviewJobExecutionStore>();
+            this.Jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
             if (authorWriteFails)
             {
                 this.Jobs.UpdatePullRequestAuthorAsync(

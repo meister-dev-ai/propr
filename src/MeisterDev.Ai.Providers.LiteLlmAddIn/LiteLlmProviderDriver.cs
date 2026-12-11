@@ -235,7 +235,8 @@ public sealed class LiteLlmProviderDriver : IAiProviderDriver
     /// <remarks>
     ///     Nothing is claimed on this family's behalf. A provider-managed session, a background response and
     ///     prompt caching are affordances of whatever the gateway forwards to, and the gateway states none of
-    ///     them, so claiming one would leave a review waiting for a continuation that never arrives.
+    ///     them, so claiming one would leave a review waiting for a continuation that never arrives. Streaming is part of
+    ///     both APIs that the gateway serves, and the SDK adapters stream, so the family claims it.
     /// </remarks>
     public ProviderRuntimeCapabilities GetChatRuntimeCapabilities(
         ProviderEndpoint endpoint,
@@ -246,7 +247,7 @@ public sealed class LiteLlmProviderDriver : IAiProviderDriver
         _ = model;
         _ = protocolMode;
 
-        return ProviderRuntimeCapabilities.None;
+        return ProviderRuntimeCapabilities.None with { SupportsStreaming = true };
     }
 
     /// <inheritdoc />

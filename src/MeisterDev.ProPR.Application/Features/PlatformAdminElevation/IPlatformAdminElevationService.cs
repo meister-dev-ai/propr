@@ -138,18 +138,30 @@ public sealed record ContentAccessGrant(
     ContentAccessKind Kind,
     PlatformAdminElevationDto? Elevation = null);
 
-/// <summary>A content read of a platform administrator under one elevation, for the audit history of the tenant.</summary>
-/// <param name="Elevation">The elevation the read happened under.</param>
-/// <param name="Clients">The clients whose content the read returned.</param>
-/// <param name="Resource">What the read returned, as a noun phrase, for example <c>the protocol of a review job</c>.</param>
+/// <summary>
+///     A content read of a platform administrator under one elevation, or a request to write content to the provider of a
+///     client, for the audit history of the tenant.
+/// </summary>
+/// <param name="Elevation">The elevation the read or the write request happened under.</param>
+/// <param name="Clients">The clients whose content the read returned or the request writes.</param>
+/// <param name="Resource">
+///     What the read returned or the request writes, as a noun phrase, for example <c>the protocol of a review job</c> or
+///     <c>a comment on a pull request</c>.
+/// </param>
 /// <param name="Request">The HTTP method and path of the request.</param>
 /// <param name="ReviewJobId">The review job or thread pass the read concerned, when it concerned one.</param>
+/// <param name="Write">
+///     True for a request that writes content to the provider. ProPR records it before the write, so the record also
+///     stands for a write that the provider refused.
+/// </param>
 public sealed record ContentRead(
     PlatformAdminElevationDto Elevation,
     IReadOnlyList<ContentAccessGrant> Clients,
     string Resource,
     string Request,
-    Guid? ReviewJobId);
+    Guid? ReviewJobId,
+    bool Write = false,
+    string? Target = null);
 
 /// <summary>Limits of the values a platform administrator enters for an elevation.</summary>
 public static class PlatformAdminElevationLimits
@@ -172,6 +184,9 @@ public static class PlatformAdminElevationAuditEvents
 
     /// <summary>A platform administrator read content under an elevation.</summary>
     public const string ContentRead = "elevation.content_read";
+
+    /// <summary>A platform administrator requested a write of content to the provider of a client under an elevation.</summary>
+    public const string ContentWrite = "elevation.content_write";
 }
 
 /// <summary>

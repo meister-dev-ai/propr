@@ -6,6 +6,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
+using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -55,12 +56,13 @@ public sealed class RestartReviewJobHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_WhenFailed_ClonesCoordinatesQueuesNewJob()
+    public async Task HandleAsync_WhenFailed_ClonesCoordinatesAndGroupingSettingsAndQueuesNewJob()
     {
         var jobs = Substitute.For<IJobRepository>();
         var queue = Substitute.For<IReviewExecutionQueue>();
         var job = MakeJob();
         job.Status = JobStatus.Failed;
+        job.SetFileReviewGrouping(new FileReviewGroupingSettings(true, 12_000));
         jobs.GetById(job.Id).Returns(job);
         ReviewJob? persisted = null;
         jobs.TryAddIfNoActiveDuplicateAsync(Arg.Any<ReviewJob>(), Arg.Any<CancellationToken>())
@@ -97,6 +99,8 @@ public sealed class RestartReviewJobHandlerTests
         Assert.NotNull(persisted);
         Assert.Equal(persisted!.Id, result.NewJobId);
         Assert.Equal(persisted.Id, Assert.Single(queued));
+        Assert.True(persisted.GroupFileReviews);
+        Assert.Equal(12_000, persisted.GroupFileReviewMaxInputTokens);
     }
 
     [Theory]

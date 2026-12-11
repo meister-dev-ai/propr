@@ -197,6 +197,26 @@ public sealed class ThreadOwnershipResolverTests
     }
 
     [Fact]
+    public void Restrict_MatchesOnlyTheAcceptedRowsAndKeepsTheIdentity()
+    {
+        var otherJobId = Guid.NewGuid();
+        var sut = ThreadOwnershipResolver.Create(
+            [new PostedCommentOriginRow("PRRT_a", "100", PostingJobId), new PostedCommentOriginRow("17", "200", otherJobId)],
+            ThreadOwnerIdentity.None,
+            ProviderCommentIdScope.PullRequest);
+        sut.ContributeIdentity(new ThreadOwnerIdentity(TokenIdentityId));
+
+        var restricted = sut.Restrict(row => row.ProviderThreadId == "17");
+
+        Assert.Null(restricted.ResolveOriginatingJobId(null, "100"));
+        Assert.Equal(otherJobId, restricted.ResolveOriginatingJobId(null, "200"));
+        Assert.True(restricted.OwnsComment(new ThreadCommentRef(null, "300", TokenIdentityId, null)));
+
+        // The resolver that was restricted keeps every row.
+        Assert.Equal(PostingJobId, sut.ResolveOriginatingJobId(null, "100"));
+    }
+
+    [Fact]
     public void ContributeIdentity_ResolvedNothing_LeavesTheIdentityThePassAlreadyHad()
     {
         // A handshake that could not name the account has nothing to say, and must not erase what the pass

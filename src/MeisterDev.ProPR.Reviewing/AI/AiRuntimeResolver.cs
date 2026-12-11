@@ -6,6 +6,8 @@ using MeisterDev.ProPR.Application.AI;
 using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Exceptions;
 using MeisterDev.ProPR.Application.Features.Budgeting;
+using MeisterDev.ProPR.Application.Features.Chat;
+using MeisterDev.ProPR.Application.Features.Licensing.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Support;
 using MeisterDev.ProPR.Domain.Enums;
@@ -20,13 +22,20 @@ namespace MeisterDev.ProPR.Infrastructure.AI;
 ///     runtime -- resolving the driver and composing the per-call decorators around it -- happens only there, so a
 ///     behaviour added to model calls cannot miss this path.
 /// </summary>
-public sealed class AiRuntimeResolver(
+public sealed partial class AiRuntimeResolver(
     IAiConnectionRepository aiConnectionRepository,
     IAiRuntimeFactory runtimeFactory,
     ITenantProviderPolicyProvider providerPolicies,
     IAiProviderDriverRegistry providerDrivers,
     ILogicalModelResolver? logicalModelResolver = null,
-    ILogicalModelCatalogRepository? logicalModelCatalog = null) : IAiRuntimeResolver
+    ILogicalModelCatalogRepository? logicalModelCatalog = null,
+    // The last four parameters serve only the models of client uses in AiRuntimeResolver.Chat.cs, which implements
+    // commercial functionality. They are declared in this file because C# allows the primary constructor of a partial
+    // class on one part only.
+    IChatSettingsStore? clientModelUses = null,
+    IAiConnectionScopeGuard? scopeGuard = null,
+    IClientRegistry? clients = null,
+    ILicensingCapabilityService? licensing = null) : IAiRuntimeResolver
 {
     public async Task<IResolvedAiChatRuntime> ResolveChatRuntimeAsync(
         Guid clientId,

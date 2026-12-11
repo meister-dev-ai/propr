@@ -58,4 +58,11 @@ public sealed class ClientTokenUsageSample
     ///     Null until a priced contribution is recorded (distinct from a real cost of zero).
     /// </summary>
     public decimal? EstimatedCostUsd { get; set; }
+
+    /// <summary>
+    ///     Whether <see cref="EstimatedCostUsd" /> is approximate, because a contribution on this date had no price, no
+    ///     reported usage, estimated tokens or a rate that stands in for a missing one. A later exact contribution keeps
+    ///     the flag set, because the sum of the day still holds the approximate part.
+    /// </summary>
+    public bool CostIsApproximate { get; set; }
 }

@@ -43,6 +43,10 @@ function normalizeTraceFilterValue(value: unknown): string {
     return ''
 }
 
+function pathsForPass(protocol: ReviewProtocolPass): Array<string | null | undefined> {
+    return protocol.reviewGroup?.filePaths ?? [protocol.fileOutcome?.filePath ?? protocol.label]
+}
+
 function traceAutocompleteValue(value: string): string | null {
     return value.trim().length > 0 ? value : null
 }
@@ -247,7 +251,12 @@ export function useTraceSearch(protocols: Ref<ReviewProtocolPass[]>) {
         const row = buildTraceSearchableRow(protocol, event)
 
         if (filters.queryText && !row.matchSnippet) return false
-        if (filters.filePath && !(row.filePath ?? '').toLowerCase().includes(filters.filePath)) return false
+        if (filters.filePath) {
+            const pathMatches = protocol.reviewGroup
+                ? protocol.reviewGroup.filePaths?.some(path => path.toLowerCase().includes(filters.filePath))
+                : row.filePath?.toLowerCase().includes(filters.filePath)
+            if (!pathMatches) return false
+        }
         if (filters.modelId && !(row.modelId ?? '').toLowerCase().includes(filters.modelId)) return false
         return true
     }
@@ -265,7 +274,7 @@ export function useTraceSearch(protocols: Ref<ReviewProtocolPass[]>) {
         const collect = (values: Array<string | null | undefined>) => Array.from(new Set(values.filter((value): value is string => !!value && value.trim().length > 0))).sort((left, right) => left.localeCompare(right))
 
         return {
-            filePaths: collect(protocols.value.map(protocol => protocol.fileOutcome?.filePath ?? protocol.label ?? null)),
+            filePaths: collect(protocols.value.flatMap(pathsForPass)),
             modelIds: collect(protocols.value.map(protocol => protocol.modelId ?? null)),
         }
     })

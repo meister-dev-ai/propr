@@ -80,8 +80,40 @@ public sealed partial class ReviewOrchestrationService
         Message = "Abandoned publication for job {JobId}: the job is no longer processing, so its review was not posted")]
     private static partial void LogPublicationAbandoned(ILogger logger, Guid jobId);
 
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message =
+            "Did not delete job {JobId} after its review found nothing to do: the job no longer exists, or its stored status records a stop, a cancellation, a supersede or a refused admission. The review watermark stays where it was")]
+    private static partial void LogSkippedJobKept(ILogger logger, Guid jobId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Stopped publication for job {JobId} before the next write to the provider: its stored status is {Status}")]
+    private static partial void LogPublicationStopped(ILogger logger, Guid jobId, JobStatus status);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message =
+            "Did not complete job {JobId}: the job was stopped before its completion. Its stored status records a stop, a cancellation, a supersede or a refused admission, or the job no longer exists. The job keeps its stored status, and the comments that its publication posted stay on the pull request")]
+    private static partial void LogStoppedBeforeCompletion(ILogger logger, Guid jobId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Could not read the stored status of job {JobId} before a write to the provider; the write goes ahead")]
+    private static partial void LogPublicationStopCheckFailed(ILogger logger, Guid jobId, Exception ex);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Did not move the review watermark for job {JobId}: the store did not complete the job")]
+    private static partial void LogWatermarkKeptForUncompletedJob(ILogger logger, Guid jobId);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Review failed for job {JobId}")]
     private static partial void LogReviewFailed(ILogger logger, Guid jobId, Exception ex);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Review of job {JobId} stopped before it completed: a user stopped the job, or its processing was cancelled.")]
+    private static partial void LogReviewCancelled(ILogger logger, Guid jobId);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

@@ -55,8 +55,10 @@ public sealed partial class ThreadPassWorker(
 
             await threadPassService.ProcessAsync(job, stoppingToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
+            // Also takes an OperationCanceledException that an HTTP timeout raises while the host keeps running, so
+            // that the loop goes on with the next pass.
             LogPassError(logger, job.Id, ex);
         }
     }

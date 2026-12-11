@@ -3,7 +3,7 @@
 
 <template>
     <div class="pass-selector" data-testid="pass-selector">
-        <!-- Prev / file trigger / next: step through passes sequentially or jump to any file. -->
+        <!-- Step through passes sequentially or select a review scope. -->
         <div class="pass-selector-trigger-row">
             <button
                 type="button"
@@ -57,7 +57,7 @@
                     ref="dropdownRef"
                     class="pass-selector-dropdown"
                     role="listbox"
-                    aria-label="Reviewed files"
+                    :aria-label="hasReviewGroups ? 'Review groups and files' : 'Reviewed files'"
                     :style="dropdownStyle"
                 >
             <div
@@ -78,7 +78,14 @@
                     :aria-selected="file.path === activeFilePath"
                     @click="onSelectFile(file.path)"
                 >
-                    <span class="pass-selector-option-path">{{ file.label }}</span>
+                    <span class="pass-selector-option-path">
+                        {{ file.label }}
+                        <span
+                            v-for="member in file.reviewGroup?.filePaths"
+                            :key="member"
+                            class="pass-selector-option-member"
+                        >{{ member }}</span>
+                    </span>
                     <span class="pass-selector-option-stats">
                         <span class="stat-tokens" :aria-label="`${formatTokens(file.totalTokens)} tokens`">
                             <i class="fi fi-rr-coins" aria-hidden="true"></i>
@@ -178,7 +185,8 @@ const isOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
 const tabRefs = ref<HTMLButtonElement[]>([])
 
-const emptyPlaceholder = computed(() => props.emptyPlaceholder ?? 'Select a file...')
+const hasReviewGroups = computed(() => props.fileGroups.some(group => !!group.reviewGroup))
+const emptyPlaceholder = computed(() => props.emptyPlaceholder ?? (hasReviewGroups.value ? 'Select a review group or file…' : 'Select a file…'))
 
 const activeGroup = computed<FileGroup | null>(
     () => props.fileGroups.find(group => group.path === props.activeFilePath) ?? props.fileGroups[0] ?? null,
@@ -487,6 +495,14 @@ onUnmounted(() => {
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+.pass-selector-option-member {
+    display: block;
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .pass-selector-option-stats {

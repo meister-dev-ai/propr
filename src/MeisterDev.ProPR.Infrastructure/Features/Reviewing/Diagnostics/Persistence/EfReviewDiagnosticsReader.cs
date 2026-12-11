@@ -57,6 +57,7 @@ public sealed class EfReviewDiagnosticsReader(
         ReviewProtocolEventNames.ReviewAgentSessionBinding,
         ReviewProtocolEventNames.ReviewAgentSessionTurn,
         ReviewProtocolEventNames.ReviewAgentSessionFallback,
+        ReviewProtocolEventNames.ReviewGroupStarted,
     ];
 
     public async Task<GetReviewJobProtocolResult?> GetJobProtocolAsync(
@@ -77,9 +78,10 @@ public sealed class EfReviewDiagnosticsReader(
 
         var protocols = new List<ReviewJobProtocolDto>(job.Protocols.Count + job.FileReviewResults.Count);
 
-        protocols.AddRange(job.Protocols.Select(protocol => CreateProtocolDto(job, protocol, includeEvents: includeEvents)));
+        var filesByPath = job.FileReviewResults.ToDictionary(file => file.FilePath, StringComparer.Ordinal);
+        protocols.AddRange(job.Protocols.Select(protocol => CreateProtocolDto(job, protocol, includeEvents: includeEvents, filesByPath: filesByPath)));
 
-        var inheritedProtocols = await this.LoadInheritedProtocolsAsync(job, includeEvents, ct);
+        var inheritedProtocols = await this.LoadInheritedProtocolsAsync(job, filesByPath, includeEvents, ct);
         protocols.AddRange(inheritedProtocols);
 
         return new GetReviewJobProtocolResult(job.ClientId, protocols.AsReadOnly());
@@ -125,16 +127,10 @@ public sealed class EfReviewDiagnosticsReader(
         return await this.LoadInheritedProtocolPassFromStoreAsync(job, protocolId, ct);
     }
 
-    private async Task<IReadOnlyList<ReviewJobProtocolDto>> LoadInheritedProtocolsAsync(ReviewJob job, bool includeEvents, CancellationToken ct)
+    private async Task<IReadOnlyList<ReviewJobProtocolDto>> LoadInheritedProtocolsAsync(
+        ReviewJob job, IReadOnlyDictionary<string, ReviewFileResult> filesByPath, bool includeEvents, CancellationToken ct)
     {
-        var resumedFileResults = job.FileReviewResults
-            .Where(result => result.IsComplete
-                             && !result.IsFailed
-                             && !result.IsExcluded
-                             && !result.IsCarriedForward
-                             && result.ResumedFromJobId.HasValue
-                             && result.ResumedFromFileResultId.HasValue)
-            .ToList();
+        var resumedFileResults = InheritedReviewProtocol.ResumedFiles(job).ToList();
 
         if (resumedFileResults.Count == 0)
         {
@@ -143,6 +139,8 @@ public sealed class EfReviewDiagnosticsReader(
 
         var inheritedProtocols = new List<ReviewJobProtocolDto>(resumedFileResults.Count);
         var sourceProtocols = await this.LoadInheritedSourceProtocolsAsync(resumedFileResults, ct);
+        var sourceFilesByProtocol = sourceProtocols.ToLookup(pair => pair.Value.Id, pair => pair.Key.SourceFileResultId);
+        var inheritedGroupIds = new HashSet<Guid>();
 
         foreach (var resumedFileResult in resumedFileResults)
         {
@@ -153,17 +151,12 @@ public sealed class EfReviewDiagnosticsReader(
                 continue;
             }
 
-            inheritedProtocols.Add(
-                CreateProtocolDto(
-                    job,
-                    sourceProtocol,
-                    resumedFileResult,
-                    includeEvents,
-                    new ProtocolInheritanceDto(
-                        sourceJobId,
-                        resumedFileResult.ResumedFromFileResultId,
-                        sourceProtocol.Id,
-                        sourceProtocol.CompletedAt)));
+            if (sourceProtocol.FileResultId.HasValue || inheritedGroupIds.Add(sourceProtocol.Id))
+            {
+                inheritedProtocols.Add(
+                    CreateInheritedProtocolDto(
+                        job, sourceProtocol, resumedFileResult, sourceFilesByProtocol[sourceProtocol.Id].ToHashSet(), includeEvents, filesByPath));
+            }
         }
 
         return inheritedProtocols;
@@ -174,50 +167,39 @@ public sealed class EfReviewDiagnosticsReader(
         Guid protocolId,
         CancellationToken ct)
     {
-        var resumedFileResult = job.FileReviewResults.FirstOrDefault(result =>
-            result.IsComplete
-            && !result.IsFailed
-            && !result.IsExcluded
-            && !result.IsCarriedForward
-            && result.ResumedFromJobId.HasValue
-            && result.ResumedFromFileResultId.HasValue);
-
-        if (resumedFileResult is null || dbContextFactory is null)
+        var resumed = InheritedReviewProtocol.ResumedFiles(job).ToArray();
+        var sourceJobIds = resumed.Select(result => result.ResumedFromJobId!.Value).Distinct().ToArray();
+        if (sourceJobIds.Length == 0 || dbContextFactory is null)
         {
             return null;
         }
 
         await using var db = await dbContextFactory.CreateDbContextAsync(ct);
-        var sourceProtocol = await db.ReviewJobProtocols
+        var sourceJobId = await db.ReviewJobProtocols
             .AsNoTracking()
-            .Where(candidate => candidate.Id == protocolId)
-            .Include(candidate => candidate.Events.OrderBy(evt => evt.OccurredAt))
+            .Where(candidate => candidate.Id == protocolId && candidate.JobId.HasValue && sourceJobIds.Contains(candidate.JobId.Value))
+            .Select(candidate => candidate.JobId)
             .FirstOrDefaultAsync(ct);
-
-        if (sourceProtocol is null)
+        if (sourceJobId is not { } sourceId)
         {
             return null;
         }
 
-        var matchingFileResult = job.FileReviewResults.FirstOrDefault(result =>
-            result.ResumedFromJobId == sourceProtocol.JobId
-            && result.ResumedFromFileResultId == sourceProtocol.FileResultId);
-
+        var sourceResumes = resumed.Where(result => result.ResumedFromJobId == sourceId).ToArray();
+        var selected = await SelectInheritedSourcePassesAsync(db, sourceId, sourceResumes, ct);
+        var sourceFileIds = selected.Where(pair => pair.Value == protocolId).Select(pair => pair.Key).ToHashSet();
+        var matchingFileResult = sourceResumes.FirstOrDefault(result => sourceFileIds.Contains(result.ResumedFromFileResultId!.Value));
         if (matchingFileResult is null)
         {
             return null;
         }
 
-        return CreateProtocolDto(
-            job,
-            sourceProtocol,
-            matchingFileResult,
-            true,
-            new ProtocolInheritanceDto(
-                matchingFileResult.ResumedFromJobId!.Value,
-                matchingFileResult.ResumedFromFileResultId,
-                sourceProtocol.Id,
-                sourceProtocol.CompletedAt));
+        var sourceProtocol = await db.ReviewJobProtocols
+            .AsNoTracking()
+            .Where(candidate => candidate.Id == protocolId)
+            .Include(candidate => candidate.Events.OrderBy(evt => evt.OccurredAt))
+            .FirstOrDefaultAsync(ct);
+        return sourceProtocol is null ? null : CreateInheritedProtocolDto(job, sourceProtocol, matchingFileResult, sourceFileIds, true);
     }
 
     private async Task<ReviewJobProtocolDto?> LoadInheritedProtocolPassFallbackAsync(
@@ -225,39 +207,21 @@ public sealed class EfReviewDiagnosticsReader(
         Guid protocolId,
         CancellationToken ct)
     {
-        var resumedFileResults = job.FileReviewResults.Where(result =>
-                result.IsComplete
-                && !result.IsFailed
-                && !result.IsExcluded
-                && !result.IsCarriedForward
-                && result.ResumedFromJobId.HasValue
-                && result.ResumedFromFileResultId.HasValue)
-            .ToList();
-
-        foreach (var resumedFileResult in resumedFileResults)
+        var sourceJobIds = InheritedReviewProtocol.ResumedFiles(job).Select(result => result.ResumedFromJobId!.Value).Distinct();
+        foreach (var sourceJobId in sourceJobIds)
         {
-            var sourceJob = await jobRepository.GetByIdWithProtocolsAsync(resumedFileResult.ResumedFromJobId!.Value, ct);
+            var sourceJob = await jobRepository.GetByIdWithProtocolsAsync(sourceJobId, ct);
             if (sourceJob is null)
             {
                 continue;
             }
 
             var sourceProtocol = sourceJob.Protocols.FirstOrDefault(candidate => candidate.Id == protocolId);
-            if (sourceProtocol is null)
+            if (sourceProtocol is not null && InheritedReviewProtocol.FindResumedFiles(job, sourceJob, protocolId) is [var first, ..] matched)
             {
-                continue;
+                var sourceFileIds = matched.Select(result => result.ResumedFromFileResultId!.Value).ToHashSet();
+                return CreateInheritedProtocolDto(job, sourceProtocol, first, sourceFileIds, true);
             }
-
-            return CreateProtocolDto(
-                job,
-                sourceProtocol,
-                resumedFileResult,
-                true,
-                new ProtocolInheritanceDto(
-                    sourceJob.Id,
-                    resumedFileResult.ResumedFromFileResultId,
-                    sourceProtocol.Id,
-                    sourceProtocol.CompletedAt));
         }
 
         return null;
@@ -281,33 +245,8 @@ public sealed class EfReviewDiagnosticsReader(
 
         foreach (var sourceJobGroup in resumedFileResults.GroupBy(result => result.ResumedFromJobId!.Value))
         {
-            var sourceFileResultIds = sourceJobGroup
-                .Select(result => result.ResumedFromFileResultId!.Value)
-                .Distinct()
-                .ToArray();
-
-            var selectedProtocolIds = (await db.ReviewJobProtocols
-                    .AsNoTracking()
-                    .Where(protocol => protocol.JobId == sourceJobGroup.Key
-                                       && protocol.FileResultId.HasValue
-                                       && sourceFileResultIds.Contains(protocol.FileResultId.Value))
-                    .Select(protocol => new
-                    {
-                        protocol.Id,
-                        FileResultId = protocol.FileResultId!.Value,
-                        protocol.CompletedAt,
-                        protocol.StartedAt,
-                        protocol.Outcome,
-                    })
-                    .ToListAsync(ct))
-                .Where(protocol => string.Equals(protocol.Outcome, "Completed", StringComparison.OrdinalIgnoreCase))
-                .GroupBy(protocol => protocol.FileResultId)
-                .Select(group => group
-                    .OrderByDescending(protocol => protocol.CompletedAt ?? DateTimeOffset.MinValue)
-                    .ThenByDescending(protocol => protocol.StartedAt)
-                    .Select(protocol => protocol.Id)
-                    .First())
-                .ToArray();
+            var selectedByFileResult = await SelectInheritedSourcePassesAsync(db, sourceJobGroup.Key, sourceJobGroup.ToArray(), ct);
+            var selectedProtocolIds = selectedByFileResult.Values.Distinct().ToArray();
 
             if (selectedProtocolIds.Length == 0)
             {
@@ -360,6 +299,7 @@ public sealed class EfReviewDiagnosticsReader(
                 })
                 .ToListAsync(ct);
 
+            var selectedProtocolsById = new Dictionary<Guid, ReviewJobProtocol>();
             foreach (var proj in selectedProtocolsProj)
             {
                 var protocol = proj.Protocol;
@@ -407,9 +347,14 @@ public sealed class EfReviewDiagnosticsReader(
                     protocol.Events.Add(evt);
                 }
 
-                if (protocol.FileResultId.HasValue)
+                selectedProtocolsById.Add(protocol.Id, protocol);
+            }
+
+            foreach (var (fileResultId, protocolId) in selectedByFileResult)
+            {
+                if (selectedProtocolsById.TryGetValue(protocolId, out var protocol))
                 {
-                    sourceProtocols[(sourceJobGroup.Key, protocol.FileResultId.Value)] = protocol;
+                    sourceProtocols[(sourceJobGroup.Key, fileResultId)] = protocol;
                 }
             }
         }
@@ -417,47 +362,37 @@ public sealed class EfReviewDiagnosticsReader(
         return sourceProtocols;
     }
 
+    private static async Task<IReadOnlyDictionary<Guid, Guid>> SelectInheritedSourcePassesAsync(
+        MeisterProPRDbContext db, Guid sourceJobId, IReadOnlyCollection<ReviewFileResult> resumes, CancellationToken ct)
+    {
+        var sourceFileIds = resumes.Select(result => result.ResumedFromFileResultId!.Value).Distinct().ToArray();
+        var candidates = await InheritedReviewProtocol.SourcePassCandidates(db.ReviewJobProtocols.AsNoTracking(), [sourceJobId], sourceFileIds)
+            .ToListAsync(ct);
+        return InheritedReviewProtocol.SelectSourcePasses(resumes, candidates.Select(candidate => candidate.Pass));
+    }
+
     private async Task<IReadOnlyDictionary<(Guid SourceJobId, Guid SourceFileResultId), ReviewJobProtocol>> LoadInheritedSourceProtocolsFromRepositoryAsync(
         IReadOnlyList<ReviewFileResult> resumedFileResults,
         CancellationToken ct)
     {
         var sourceProtocols = new Dictionary<(Guid SourceJobId, Guid SourceFileResultId), ReviewJobProtocol>();
-        var sourceJobs = new Dictionary<Guid, ReviewJob?>();
 
-        foreach (var resumedFileResult in resumedFileResults)
+        foreach (var sourceJobGroup in resumedFileResults.GroupBy(result => result.ResumedFromJobId!.Value))
         {
-            var sourceJobId = resumedFileResult.ResumedFromJobId!.Value;
-            if (!sourceJobs.TryGetValue(sourceJobId, out var sourceJob))
-            {
-                sourceJob = await jobRepository.GetByIdWithProtocolsAsync(sourceJobId, ct);
-                sourceJobs[sourceJobId] = sourceJob;
-            }
-
+            var sourceJob = await jobRepository.GetByIdWithProtocolsAsync(sourceJobGroup.Key, ct);
             if (sourceJob is null)
             {
                 continue;
             }
 
-            var sourceFileResultId = resumedFileResult.ResumedFromFileResultId!.Value;
-            var sourceProtocol = ResolveInheritedSourceProtocol(sourceJob, sourceFileResultId);
-            if (sourceProtocol is null)
+            var protocolsById = sourceJob.Protocols.ToDictionary(protocol => protocol.Id);
+            foreach (var (sourceFileId, selectedProtocolId) in InheritedReviewProtocol.SelectSourcePasses(sourceJob, sourceJobGroup.ToArray()))
             {
-                continue;
+                sourceProtocols[(sourceJob.Id, sourceFileId)] = protocolsById[selectedProtocolId];
             }
-
-            sourceProtocols[(sourceJobId, sourceFileResultId)] = sourceProtocol;
         }
 
         return sourceProtocols;
-    }
-
-    private static ReviewJobProtocol? ResolveInheritedSourceProtocol(ReviewJob sourceJob, Guid sourceFileResultId)
-    {
-        return sourceJob.Protocols
-            .Where(protocol => protocol.FileResultId == sourceFileResultId)
-            .OrderByDescending(protocol => protocol.CompletedAt ?? DateTimeOffset.MinValue)
-            .ThenByDescending(protocol => protocol.StartedAt)
-            .FirstOrDefault(protocol => string.Equals(protocol.Outcome, "Completed", StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<GetReviewJobProtocolResult?> GetThreadPassProtocolAsync(
@@ -569,8 +504,12 @@ public sealed class EfReviewDiagnosticsReader(
         ReviewJobProtocol protocol,
         ReviewFileResult? fileResultOverride = null,
         bool includeEvents = true,
-        ProtocolInheritanceDto? inheritance = null)
+        ProtocolInheritanceDto? inheritance = null,
+        IReadOnlyDictionary<string, ReviewFileResult>? filesByPath = null,
+        IReadOnlySet<Guid>? inheritedSourceFileIds = null)
     {
+        var group = ReviewGroupProtocolProjection.Create(projectionJob, protocol, filesByPath, inheritedSourceFileIds);
+        var inheritedGroup = inheritance is not null && group is not null;
         return new ReviewJobProtocolDto(
             protocol.Id,
             projectionJob.Id,
@@ -580,15 +519,16 @@ public sealed class EfReviewDiagnosticsReader(
             protocol.StartedAt,
             protocol.CompletedAt,
             protocol.Outcome,
-            protocol.TotalInputTokens,
-            protocol.TotalOutputTokens,
+            inheritedGroup ? null : protocol.TotalInputTokens,
+            inheritedGroup ? null : protocol.TotalOutputTokens,
             protocol.IterationCount,
             protocol.ToolCallCount,
             protocol.FinalConfidence,
             protocol.AiConnectionCategory,
             protocol.ModelId,
-            ResolveFinalSummary(projectionJob, protocol, fileResultOverride),
-            ResolveFinalComments(projectionJob, protocol, fileResultOverride),
+            group?.Summary ?? ResolveFinalSummary(projectionJob, protocol, fileResultOverride),
+            group?.Comments?.Select(comment => ToProtocolReviewCommentDto(comment, protocol.PassKind)).ToArray()
+            ?? ResolveFinalComments(projectionJob, protocol, fileResultOverride),
             CreateEventDtos(protocol, includeEvents, inheritance is not null))
         {
             Provider = projectionJob.Provider,
@@ -597,14 +537,15 @@ public sealed class EfReviewDiagnosticsReader(
             RepositoryId = projectionJob.RepositoryId,
             PullRequestId = projectionJob.PullRequestId,
             FileOutcome = ResolveFileOutcome(projectionJob, protocol, fileResultOverride),
+            ReviewGroup = group?.Group,
             FollowUp = ResolveFollowUp(protocol),
             RepeatedJudgment = ResolveRepeatedJudgment(protocol),
             ProRvPrefilter = ResolveProRvPrefilter(protocol),
             AgentSession = ResolveAgentSession(protocol),
             Workspace = ResolveWorkspace(protocol),
-            TotalCachedInputTokens = protocol.TotalCachedInputTokens,
-            TotalCacheWriteTokens = protocol.TotalCacheWriteTokens,
-            TotalReasoningTokens = protocol.TotalReasoningTokens,
+            TotalCachedInputTokens = inheritedGroup ? null : protocol.TotalCachedInputTokens,
+            TotalCacheWriteTokens = inheritedGroup ? null : protocol.TotalCacheWriteTokens,
+            TotalReasoningTokens = inheritedGroup ? null : protocol.TotalReasoningTokens,
             CacheObservability = protocol.CacheObservability,
             IsInherited = inheritance is not null,
             Inheritance = inheritance,
@@ -612,6 +553,18 @@ public sealed class EfReviewDiagnosticsReader(
             Reason = protocol.Reason,
         };
     }
+
+    private static ReviewJobProtocolDto CreateInheritedProtocolDto(
+        ReviewJob job, ReviewJobProtocol source, ReviewFileResult result, IReadOnlySet<Guid> sourceFileIds, bool includeEvents,
+        IReadOnlyDictionary<string, ReviewFileResult>? filesByPath = null) =>
+        CreateProtocolDto(
+            job,
+            source,
+            source.FileResultId.HasValue ? result : null,
+            includeEvents,
+            InheritedReviewProtocol.CreateMetadata(source, result),
+            filesByPath,
+            sourceFileIds);
 
     private static ProtocolWorkspaceDto? ResolveWorkspace(ReviewJobProtocol protocol)
     {

@@ -108,7 +108,10 @@ internal sealed class GitHubAuthenticationService
                 connection.Id,
                 safeHostBaseUrl,
                 (int)response.StatusCode);
-            throw new InvalidOperationException(await BuildStatusMessageAsync("GitHub App installation lookup failed", response, ct));
+            throw new MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderVerificationFailedException(
+                await BuildStatusMessageAsync("GitHub App installation lookup failed", response, ct),
+                response.StatusCode,
+                MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Support.GitHubReadFailures.IsThrottled(response));
         }
 
         var payload = await response.Content.ReadFromJsonAsync<GitHubInstallationResponse>(ct)
@@ -223,7 +226,10 @@ internal sealed class GitHubAuthenticationService
                 connection.Id,
                 safeHostBaseUrl,
                 (int)response.StatusCode);
-            throw new InvalidOperationException(await BuildStatusMessageAsync("GitHub App installation token request failed", response, ct));
+            throw new MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderVerificationFailedException(
+                await BuildStatusMessageAsync("GitHub App installation token request failed", response, ct),
+                response.StatusCode,
+                MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Support.GitHubReadFailures.IsThrottled(response));
         }
 
         var payload = await response.Content.ReadFromJsonAsync<GitHubInstallationAccessTokenResponse>(ct)

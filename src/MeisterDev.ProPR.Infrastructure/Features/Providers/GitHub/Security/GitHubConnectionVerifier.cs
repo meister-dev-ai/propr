@@ -85,6 +85,16 @@ internal sealed class GitHubConnectionVerifier(
         return await this.VerifyConnectionAsync(connection, host, ct, true).ConfigureAwait(false);
     }
 
+    /// <summary>
+    ///     Verifies a credential that ProPR holds in memory, such as a user's personal token, the same way it verifies
+    ///     the credential of a client connection.
+    /// </summary>
+    /// <param name="credential">The credential to verify.</param>
+    /// <param name="host">The host the credential is used for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal Task<GitHubConnectionContext> VerifyCredentialAsync(ClientScmConnectionCredentialDto credential, ProviderHostRef host, CancellationToken ct) =>
+        this.VerifyConnectionAsync(credential, host, ct);
+
     private async Task<GitHubConnectionContext> VerifyConnectionAsync(
         ClientScmConnectionCredentialDto connection, ProviderHostRef host, CancellationToken ct, bool readOutcomes = false)
     {
@@ -112,6 +122,9 @@ internal sealed class GitHubConnectionVerifier(
             GitHubReadFailures.ThrowIfDeniedOrThrottled(response, true);
         }
 
+        // A rate limit and an error answer raise the typed failure with the message of a failed verification, so the
+        // callers that handle a failed verification see no difference and the PR view tells them from rejected credentials.
+        var throttled = GitHubReadFailures.IsThrottled(response);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             this._logger.LogWarning(
@@ -119,7 +132,10 @@ internal sealed class GitHubConnectionVerifier(
                 connection.Id,
                 safeHostBaseUrl,
                 (int)response.StatusCode);
-            throw new InvalidOperationException("GitHub connection authentication failed.");
+            const string authenticationFailed = "GitHub connection authentication failed.";
+            throw throttled
+                ? new ProviderVerificationFailedException(authenticationFailed, response.StatusCode, true)
+                : new InvalidOperationException(authenticationFailed);
         }
 
         if (!response.IsSuccessStatusCode)
@@ -129,7 +145,8 @@ internal sealed class GitHubConnectionVerifier(
                 connection.Id,
                 safeHostBaseUrl,
                 (int)response.StatusCode);
-            throw new InvalidOperationException($"GitHub connection verification failed with status {(int)response.StatusCode}.");
+            throw new ProviderVerificationFailedException(
+                $"GitHub connection verification failed with status {(int)response.StatusCode}.", response.StatusCode, throttled);
         }
 
         var user = await response.Content.ReadFromJsonAsync<GitHubUserResponse>(ct);

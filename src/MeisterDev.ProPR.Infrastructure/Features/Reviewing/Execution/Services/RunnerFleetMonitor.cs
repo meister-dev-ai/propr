@@ -134,13 +134,19 @@ public sealed class RunnerFleetMonitor(
             .AsNoTracking()
             .CountAsync(j => j.Status == JobStatus.Pending, ct);
 
-        // Tag mismatch is reported ahead of the fleet being offline, because it is the cause that stays
-        // true after the fleet comes back: an operator who only sees "no active runner" restarts runners
-        // and watches the same jobs sit there.
         var unroutable = await offers.GetUnroutableJobsAsync(activeSince, 5, ct);
+        if (unroutable.FirstOrDefault()?.RequiresGroupingUpgrade == true)
+        {
+            return new QueueStallCondition(
+                QueueStallCause.NoRunnerSupportsGroupedReviews,
+                pendingCount,
+                oldest.Value,
+                $"Upgrade an eligible runner to contract version {RunnerContractVersion.FirstWithFileReviewGrouping} to run grouped file reviews.");
+        }
+
         if (unroutable.Count > 0)
         {
-            var tags = string.Join(", ", unroutable.SelectMany(j => j.RequiredTags).Distinct().Order());
+            var tags = string.Join(", ", unroutable.Where(job => !job.RequiresGroupingUpgrade).SelectMany(j => j.RequiredTags).Distinct().Order());
             return new QueueStallCondition(
                 QueueStallCause.NoRunnerMatchesRequiredTags,
                 pendingCount,

@@ -1,0 +1,20 @@
+{
+  "description": "Lists the open pull requests of acme/shop and answers after 25 seconds, so a test can restart the API after the tool step is stored and while the second model call runs.",
+  "steps": [
+    {
+      "toolCalls": [
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "state": "open",
+            "repository": "acme/shop"
+          }
+        }
+      ]
+    },
+    {
+      "delayMs": 25000,
+      "text": "The first open pull request is titled \"{{result:list_pull_requests.items.0.title}}\"."
+    }
+  ]
+}

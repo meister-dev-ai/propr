@@ -54,10 +54,15 @@ public interface IAiCommentResolutionCore
         ThreadEvidenceAccess? evidence = null);
 
     /// <summary>
-    ///     Generates a conversational response to new human replies in <paramref name="thread" />,
-    ///     when no new commits have been pushed since the thread was last processed.
+    ///     Evaluates <paramref name="thread" /> again after a new reply of a developer, when no new commits have been
+    ///     pushed since the thread was last processed. The evaluation answers the developer and resolves the thread when
+    ///     the reply settles the concern.
     /// </summary>
     /// <param name="thread">The reviewer-owned comment thread containing the new replies.</param>
+    /// <param name="pr">
+    ///     The pull request with the list of its changed files and the file that the thread is on, so that a statement of
+    ///     the developer is checked against the code.
+    /// </param>
     /// <param name="chatClient">The client-scoped AI chat client to use.</param>
     /// <param name="modelId">The model deployment identifier for the client-scoped AI connection.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
@@ -65,14 +70,20 @@ public interface IAiCommentResolutionCore
     ///     The client's configured output language as an IETF BCP 47 tag, stated in the system prompt so the reply
     ///     is written in the same language as the rest of the review. <see langword="null" /> states no language.
     /// </param>
+    /// <param name="evidence">
+    ///     Allows the evaluation to request the diffs of other files that the pull request changed, once and with at most
+    ///     one further model call. <see langword="null" /> always costs one call.
+    /// </param>
     /// <returns>
-    ///     A <see cref="ThreadResolutionResult" /> with <c>IsResolved = false</c> and
-    ///     a <c>ReplyText</c> to post as a conversational follow-up.
+    ///     A <see cref="ThreadResolutionResult" /> indicating whether the reply settles the concern, and the answer to
+    ///     post in the thread, if any.
     /// </returns>
     Task<ThreadResolutionResult> EvaluateConversationalReplyAsync(
         PrCommentThread thread,
+        PullRequest pr,
         IChatClient chatClient,
         string modelId,
         CancellationToken cancellationToken = default,
-        string? outputLanguage = null);
+        string? outputLanguage = null,
+        ThreadEvidenceAccess? evidence = null);
 }

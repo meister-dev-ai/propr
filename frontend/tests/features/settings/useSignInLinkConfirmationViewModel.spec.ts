@@ -6,6 +6,21 @@ import { ref } from 'vue'
 import type { PendingTenantSignInLink } from '@/services/tenantAuthService'
 
 const loadClientRolesMock = vi.fn(async () => true)
+const routeQuery: Record<string, unknown> = {}
+
+vi.mock('vue-router', async () => {
+  const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
+  const page = { template: '<div />' }
+  const router = actual.createRouter({
+    history: actual.createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'home', component: page },
+      { path: '/login', name: 'login', component: page },
+      { path: '/reviews', name: 'reviews', component: page },
+    ],
+  })
+  return { useRoute: () => ({ query: routeQuery }), useRouter: () => router }
+})
 
 vi.mock('@/composables/useSession', () => ({
   useSession: () => ({ username: ref('person'), loadClientRoles: loadClientRolesMock }),
@@ -27,6 +42,21 @@ describe('useSignInLinkConfirmationViewModel', () => {
   beforeEach(() => {
     loadClientRolesMock.mockReset()
     loadClientRolesMock.mockResolvedValue(true)
+    delete routeQuery.redirect
+  })
+
+  it('offers the requested page from the redirect query', () => {
+    routeQuery.redirect = '/reviews?state=open'
+    const vm = useSignInLinkConfirmationViewModel({ getLocationHash: () => '', autoLoad: false })
+
+    expect(vm.destination.value).toBe('/reviews?state=open')
+  })
+
+  it.each(['https://evil.example/', '//evil.example', '/login'])('offers no destination for the redirect query %s', (redirect) => {
+    routeQuery.redirect = redirect
+    const vm = useSignInLinkConfirmationViewModel({ getLocationHash: () => '', autoLoad: false })
+
+    expect(vm.destination.value).toBeUndefined()
   })
 
   it('loads the sign-in that waits in this browser', async () => {

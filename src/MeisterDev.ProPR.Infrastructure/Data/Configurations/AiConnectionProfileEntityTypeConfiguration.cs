@@ -90,6 +90,7 @@ internal sealed class AiConnectionProfileEntityTypeConfiguration : IEntityTypeCo
             .HasMaxLength(256);
         builder.Property(x => x.CredentialAuthorizedAt).HasColumnName("credential_authorized_at");
         builder.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(false).IsRequired();
+        builder.Property(x => x.ChatUseAllowed).HasColumnName("chat_use_allowed").HasDefaultValue(false).IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired().IsConcurrencyToken();
 

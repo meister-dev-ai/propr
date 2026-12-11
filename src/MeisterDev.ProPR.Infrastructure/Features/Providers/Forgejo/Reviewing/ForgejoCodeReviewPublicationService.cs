@@ -46,7 +46,7 @@ internal sealed class ForgejoCodeReviewPublicationService(
         activity?.SetTag("publication.author.login", reviewer.Login);
 
         var context = await connectionVerifier.VerifyAsync(clientId, review.Repository.Host, ct);
-        await this.DeletePendingReviewsAsync(review, reviewer, context.Connection.Secret, ct);
+        await this.DeletePendingReviewsAsync(review, reviewer, context.Connection.Secret, publicationContext, ct);
         var payload = BuildPayload(revision, result, composer, publicationContext?.FindingBadgeStyle ?? FindingBadgeStyle.ShieldsIo);
         using var request = ForgejoConnectionVerifier.CreateAuthenticatedRequest(
             ForgejoConnectionVerifier.BuildApiUri(
@@ -56,6 +56,7 @@ internal sealed class ForgejoCodeReviewPublicationService(
             HttpMethod.Post);
         request.Content = JsonContent.Create(payload);
 
+        await ReviewPublicationContext.BeforeProviderWriteAsync(publicationContext, ct);
         using var response = await httpClientFactory.CreateClient("ForgejoProvider").SendAsync(request, ct);
         var responseBody = await ReadFailureDetailAsync(response, ct);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -131,7 +132,7 @@ internal sealed class ForgejoCodeReviewPublicationService(
                     comment.Id!.Value.ToString(CultureInfo.InvariantCulture),
                     reviewIdText,
                     string.IsNullOrWhiteSpace(comment.Path) ? null : comment.Path,
-                    comment.Position ?? comment.OriginalPosition))
+                    comment.Line ?? comment.OriginalPosition))
                 .ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -144,6 +145,7 @@ internal sealed class ForgejoCodeReviewPublicationService(
         CodeReviewRef review,
         ReviewerIdentity author,
         string secret,
+        ReviewPublicationContext? publicationContext,
         CancellationToken ct)
     {
         var repositoryPath = ForgejoCodeReviewQueryService.BuildRepositoryPath(review.Repository);
@@ -168,6 +170,7 @@ internal sealed class ForgejoCodeReviewPublicationService(
         foreach (var pendingReview in reviews.Where(candidate =>
                      IsPendingReview(candidate) && IsOwnedByReviewer(candidate, author)))
         {
+            await ReviewPublicationContext.BeforeProviderWriteAsync(publicationContext, ct);
             using var deleteRequest = ForgejoConnectionVerifier.CreateAuthenticatedRequest(
                 ForgejoConnectionVerifier.BuildApiUri(
                     review.Repository.Host,
@@ -328,7 +331,18 @@ internal sealed class ForgejoCodeReviewPublicationService(
         [property: JsonPropertyName("position")]
         int? Position,
         [property: JsonPropertyName("original_position")]
-        int? OriginalPosition);
+        int? OriginalPosition)
+    {
+        [JsonPropertyName("diff_hunk")]
+        public string? DiffHunk { get; init; }
+
+        [JsonPropertyName("extra_lines_count")]
+        public int? ExtraLines { get; init; }
+
+        /// <summary>The line on the new side in the revision on which the author wrote the comment.</summary>
+        [JsonIgnore]
+        public int? Line => ForgejoCommentLine.OnNewSide(this.Position, this.DiffHunk, this.ExtraLines);
+    }
 
     private sealed record ForgejoPullReviewSummary(
         [property: JsonPropertyName("id")] long Id,

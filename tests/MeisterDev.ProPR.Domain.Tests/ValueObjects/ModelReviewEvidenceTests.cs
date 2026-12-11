@@ -152,6 +152,31 @@ public sealed class ModelReviewEvidenceTests
             }).IsBounded);
     }
 
+    [Fact]
+    public void BoundedEvidencePreservesTheAttemptAndLeaseWhenCandidatesExceedTheCaptureLimit()
+    {
+        var candidates = Enumerable.Range(1, ModelReviewEvidence.MaximumCandidates + 1)
+            .Select(index => new ModelReviewCandidate($"candidate-{index}", "src/Foo.cs", index, "Finding"))
+            .ToArray();
+        var source = new ModelReviewEvidence
+        {
+            JobId = Guid.NewGuid(),
+            FilePath = "src/Foo.cs",
+            Attempt = 2,
+            LeaseGeneration = 3,
+            Passes = [Pass() with { Candidates = candidates[..^1] }, Pass() with { PassKey = "second", Candidates = [candidates[^1]] }],
+        };
+
+        Assert.True((source with { Passes = [source.Passes[0]] }).IsBounded);
+        Assert.True((source with { Passes = [source.Passes[1]] }).IsBounded);
+        var bounded = source.BoundedOrUnknown();
+
+        Assert.Empty(bounded.Passes);
+        Assert.Equal("model-proof-limit-exceeded", bounded.UnavailableReason);
+        Assert.Equal(source.Attempt, bounded.Attempt);
+        Assert.Equal(source.LeaseGeneration, bounded.LeaseGeneration);
+    }
+
     private static ModelReviewPassEvidence Pass() => new()
     {
         PassKey = "baseline", ModelId = "model-a", CandidateSetComplete = true,

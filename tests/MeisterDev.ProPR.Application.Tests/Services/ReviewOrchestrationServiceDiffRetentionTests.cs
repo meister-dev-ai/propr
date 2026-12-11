@@ -90,6 +90,21 @@ public sealed class ReviewOrchestrationServiceDiffRetentionTests
             .HandleReviewIncrementDiffsAsync(Arg.Any<ReviewIncrementCompletedEvent>(), Arg.Any<CancellationToken>());
     }
 
+    // The user stopped the job on another instance after the last check before the completion, so the store refused
+    // the completion. The archive records completed reviews only, and the increment is not retained.
+    [Fact]
+    public async Task ProcessAsync_StoreDiffsOnAndCompletionRefused_DoesNotSaveAnyDiffs()
+    {
+        var harness = new Harness(true);
+        harness.Jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(false);
+
+        await harness.RunAsync();
+
+        await harness.Jobs.Received(1).SetResultAsync(Arg.Any<Guid>(), Arg.Any<ReviewResult>(), Arg.Any<CancellationToken>());
+        await harness.IngestionService.DidNotReceive()
+            .HandleReviewIncrementDiffsAsync(Arg.Any<ReviewIncrementCompletedEvent>(), Arg.Any<CancellationToken>());
+    }
+
     private sealed class Harness
     {
         public IClientScmConnectionRepository Connections { get; private set; } = null!;
@@ -111,6 +126,7 @@ public sealed class ReviewOrchestrationServiceDiffRetentionTests
             this._job.SetReviewRevision(new ReviewRevision("head-sha", "base-sha", null, "1", null));
 
             var jobs = Substitute.For<IReviewJobExecutionStore>();
+            jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
             this.Jobs = jobs;
 
             var pr = CreatePullRequest();

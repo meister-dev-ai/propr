@@ -37,6 +37,14 @@
           >
             <i class="fi fi-rr-plug-connection"></i> Connected applications
           </button>
+          <button
+            data-testid="settings-scm-accounts-tab"
+            class="sidebar-nav-link"
+            :class="{ active: activeTab === 'scm-accounts' }"
+            @click="activeTab = 'scm-accounts'"
+          >
+            <i class="fi fi-rr-code-branch"></i> Source control accounts
+          </button>
         </div>
       </div>
     </aside>
@@ -114,12 +122,14 @@
         <SignInLinksPanel />
       </div>
       <ConnectedApplicationsPanel v-if="activeTab === 'applications'" />
+      <ScmAccountsPanel v-if="activeTab === 'scm-accounts'" />
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useSession } from '@/composables/useSession'
 import { useSettingsViewModel } from '@/features/settings/view-models/useSettingsViewModel'
 import { offersPasswordSignIn, turnsOffTenantSignIn } from '@/features/auth/installationSignIns'
@@ -127,15 +137,26 @@ import { getAuthOptions, type AuthOptions } from '@/services/authOptionsService'
 import PatsView from '@/features/pats/views/PatsView.vue'
 import SignInLinksPanel from '@/features/settings/components/SignInLinksPanel.vue'
 import ConnectedApplicationsPanel from '@/features/settings/components/ConnectedApplicationsPanel.vue'
+import ScmAccountsPanel from '@/features/settings/components/ScmAccountsPanel.vue'
+
+type SettingsTab = 'profile' | 'pats' | 'sign-ins' | 'applications' | 'scm-accounts'
+const SETTINGS_TABS: readonly SettingsTab[] = ['profile', 'pats', 'sign-ins', 'applications', 'scm-accounts']
 
 const vm = useSettingsViewModel()
+const route = useRoute()
 const { isCapabilityAvailable } = useSession()
-const activeTab = ref<'profile' | 'pats' | 'sign-ins' | 'applications'>('profile')
+const activeTab = ref<SettingsTab>('profile')
 const signInOptions = ref<AuthOptions | null>(null)
 // A password serves only the password sign-in, so the form appears only while the installation offers it.
 const canChangePassword = computed(() => vm.hasLocalPassword.value && offersPasswordSignIn(signInOptions.value))
 // The sign-ins of tenants exist with single sign-on only, and only while the installation offers them.
 const showSignInLinks = computed(() => isCapabilityAvailable('sso-authentication') && !turnsOffTenantSignIn(signInOptions.value))
+
+// A link can open a section with ?tab=…, for example the link of the PR view to the Source control accounts.
+watch(() => route.query.tab, (tab) => {
+  const requested = SETTINGS_TABS.find((candidate) => candidate === tab)
+  if (requested) activeTab.value = requested
+}, { immediate: true })
 
 onMounted(async () => {
   signInOptions.value = await getAuthOptions().catch(() => null)

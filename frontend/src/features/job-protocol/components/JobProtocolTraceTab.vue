@@ -137,7 +137,7 @@
                 :role="vm.activeFilePassTabs.length > 1 ? 'tabpanel' : undefined"
                 :aria-labelledby="vm.activeFilePassTabs.length > 1 && vm.activePassId ? `pass-tab-${vm.activePassId}` : undefined"
             >
-                    <!-- The file path already lives in the selector dropdown above; the pass name only needs a
+                    <!-- The review scope already appears in the selector above. The pass name only needs a
                          heading when there's no pass switcher (a single pass), otherwise the active pill names it. -->
                     <div v-if="vm.activeFilePassTabs.length <= 1 || vm.activePass.isInherited" class="pass-detail-header">
                         <h4 v-if="vm.activeFilePassTabs.length <= 1" class="pass-detail-title">{{ vm.activePassLabel }}</h4>
@@ -150,7 +150,7 @@
                         This pass ended early: {{ vm.activePassReason ?? 'no reason recorded' }}. Partial events below.
                     </p>
 
-                    <div class="pass-detail-tabs" role="tablist" aria-label="Reviewed file detail">
+                    <div class="pass-detail-tabs" role="tablist" :aria-label="vm.activePass.reviewGroup ? 'Review group detail' : 'Reviewed file detail'">
                         <button
                             type="button"
                             role="tab"
@@ -165,6 +165,7 @@
                             <span class="pass-detail-tab-count">({{ vm.activePassEventRows.length }})</span>
                         </button>
                         <button
+                            v-if="!vm.activePass.reviewGroup"
                             type="button"
                             role="tab"
                             :aria-selected="vm.detailTab === 'diff'"
@@ -187,12 +188,24 @@
                         <div><dt>Tool Calls</dt><dd>{{ vm.activePass.toolCallCount ?? '—' }}</dd></div>
                         <div><dt>In Tokens</dt><dd class="fat-tokens">{{ vm.formatTokens(vm.activePass.totalInputTokens) }}</dd></div>
                         <div><dt>Out Tokens</dt><dd class="fat-tokens">{{ vm.formatTokens(vm.activePass.totalOutputTokens) }}</dd></div>
+                        <div v-if="vm.activePass.reviewGroup">
+                            <dt>Estimated Group Input</dt>
+                            <dd>{{ vm.formatTokens(vm.activePass.reviewGroup.estimatedInputTokens) }} / {{ vm.formatTokens(vm.activePass.reviewGroup.inputTokenBudget) }} tokens</dd>
+                        </div>
+                        <div v-if="vm.activePass.reviewGroup && vm.activePass.outcome"><dt>Outcome</dt><dd>{{ vm.activePass.outcome }}</dd></div>
                         <!-- File outcome folded into the attribute grid; the path is omitted because it's the file already
                              named by the selector above. -->
                         <div v-if="vm.activePassFileOutcome"><dt>Outcome</dt><dd>{{ vm.formatFileOutcomeStatus(vm.activePassFileOutcome) }}</dd></div>
                         <div v-if="vm.activePassFileOutcome?.exclusionReason"><dt>Exclusion</dt><dd>{{ vm.activePassFileOutcome.exclusionReason }}</dd></div>
                         <div v-if="vm.activePassFileOutcome?.errorMessage"><dt>Error</dt><dd>{{ vm.activePassFileOutcome.errorMessage }}</dd></div>
                     </dl>
+
+                    <section v-if="vm.activePass.reviewGroup" class="pass-file-outcome-section">
+                        <h4>Files in group</h4>
+                        <ul class="review-group-members" data-testid="review-group-members">
+                            <li v-for="path in vm.activePass.reviewGroup.filePaths" :key="path">{{ path }}</li>
+                        </ul>
+                    </section>
 
                     <p
                         v-if="vm.detailTab === 'events' && vm.activePassUnionContribution"
@@ -276,11 +289,11 @@
 
                     <section v-if="vm.detailTab === 'events' && (vm.activePass.finalSummary || vm.activePassFinalComments.length)" class="pass-final-result-section">
                         <div class="pass-final-result-header">
-                            <h4>Final File Result</h4>
+                            <h4>{{ vm.activePass.reviewGroup ? 'Final Group Result' : 'Final File Result' }}</h4>
                             <span v-if="vm.activePassFinalComments.length" class="chip chip-muted">{{ vm.activePassFinalComments.length }} final comment{{ vm.activePassFinalComments.length === 1 ? '' : 's' }}</span>
                         </div>
                         <div v-if="vm.activePass.finalSummary" class="markdown-content pass-final-summary-text" v-html="vm.renderMarkdown(vm.activePass.finalSummary)"></div>
-                        <p v-else class="pass-final-summary-empty">No final per-file summary was captured for this pass.</p>
+                        <p v-else class="pass-final-summary-empty">No final summary was captured for this pass.</p>
                         <JobProtocolCommentGroups
                             v-if="vm.activePassFinalComments.length"
                             :vm="vm"
@@ -480,6 +493,12 @@ function retryFileDiff() {
 </script>
 
 <style scoped>
+.review-group-members {
+    margin: 0.5rem 0 0;
+    padding-inline-start: 1.25rem;
+    overflow-wrap: anywhere;
+}
+
 .trace-workspace {
     display: flex;
     flex-direction: column;

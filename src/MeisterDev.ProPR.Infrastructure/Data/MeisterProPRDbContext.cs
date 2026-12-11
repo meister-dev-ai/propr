@@ -120,6 +120,69 @@ public sealed class MeisterProPRDbContext(DbContextOptions<MeisterProPRDbContext
     /// <summary>User-generated Personal Access Tokens.</summary>
     public DbSet<UserPatRecord> UserPats => this.Set<UserPatRecord>();
 
+    /// <summary>Personal source-control tokens of users, used to comment with the user's own account.</summary>
+    public DbSet<UserScmCredentialRecord> UserScmCredentials => this.Set<UserScmCredentialRecord>();
+
+    /// <summary>The repositories selected for personal source-control tokens.</summary>
+    public DbSet<UserScmCredentialRepositoryRecord> UserScmCredentialRepositories => this.Set<UserScmCredentialRepositoryRecord>();
+
+    /// <summary>The state of the pull request index per client.</summary>
+    public DbSet<PullRequestIndexClientRecord> PullRequestIndexClients => this.Set<PullRequestIndexClientRecord>();
+
+    /// <summary>The repositories per client whose pull requests the index lists.</summary>
+    public DbSet<PullRequestIndexSourceRecord> PullRequestIndexSources => this.Set<PullRequestIndexSourceRecord>();
+
+    /// <summary>The pull requests of the index.</summary>
+    public DbSet<PullRequestIndexEntryRecord> PullRequestIndexEntries => this.Set<PullRequestIndexEntryRecord>();
+
+    /// <summary>The temporary copies of pull requests that the PR view read live.</summary>
+    public DbSet<PullRequestViewCopyRecord> PullRequestViewCopies => this.Set<PullRequestViewCopyRecord>();
+
+    /// <summary>The encrypted parts of the temporary copies.</summary>
+    public DbSet<PullRequestViewCopyPartRecord> PullRequestViewCopyParts => this.Set<PullRequestViewCopyPartRecord>();
+
+    /// <summary>The named filter sets of the Pull Requests tab of the users.</summary>
+    public DbSet<PullRequestFilterSetRecord> PullRequestFilterSets => this.Set<PullRequestFilterSetRecord>();
+
+    /// <summary>The files that users marked as reviewed in the PR view.</summary>
+    public DbSet<PullRequestReviewMarkRecord> PullRequestReviewMarks => this.Set<PullRequestReviewMarkRecord>();
+
+    /// <summary>The comments that users collected for reviews of pull requests.</summary>
+    public DbSet<PullRequestReviewDraftRecord> PullRequestReviewDrafts => this.Set<PullRequestReviewDraftRecord>();
+
+    /// <summary>The pull requests whose automatic reviews a user suppressed by stopping their review.</summary>
+    public DbSet<PullRequestReviewSuppressionRecord> PullRequestReviewSuppressions => this.Set<PullRequestReviewSuppressionRecord>();
+
+    /// <summary>The configured models that clients allow for chat and for other uses.</summary>
+    public DbSet<ClientAiModelUseRecord> ClientAiModelUses => this.Set<ClientAiModelUseRecord>();
+
+    /// <summary>The chat scope modes of the clients.</summary>
+    public DbSet<ClientChatSettingsRecord> ClientChatSettings => this.Set<ClientChatSettingsRecord>();
+
+    /// <summary>The selected SCM scopes, repositories and ProCursor sources of the chat scopes of the clients.</summary>
+    public DbSet<ClientChatScopeEntryRecord> ClientChatScopeEntries => this.Set<ClientChatScopeEntryRecord>();
+
+    /// <summary>The instructions, skills and agents for the chat, owned by tenants and clients.</summary>
+    public DbSet<AiDefinitionRecord> AiDefinitions => this.Set<AiDefinitionRecord>();
+
+    /// <summary>The saved versions of the instructions, skills and agents.</summary>
+    public DbSet<AiDefinitionVersionRecord> AiDefinitionVersions => this.Set<AiDefinitionVersionRecord>();
+
+    /// <summary>The skills and agents of the tenants that clients switched off.</summary>
+    public DbSet<ClientAiDefinitionExclusionRecord> ClientAiDefinitionExclusions => this.Set<ClientAiDefinitionExclusionRecord>();
+
+    /// <summary>The chat conversations of the users in the clients.</summary>
+    public DbSet<ChatConversationRecord> ChatConversations => this.Set<ChatConversationRecord>();
+
+    /// <summary>The messages of the chat conversations.</summary>
+    public DbSet<ChatMessageRecord> ChatMessages => this.Set<ChatMessageRecord>();
+
+    /// <summary>The turns of the chat conversations.</summary>
+    public DbSet<ChatTurnRecord> ChatTurns => this.Set<ChatTurnRecord>();
+
+    /// <summary>The events of the chat turns.</summary>
+    public DbSet<ChatTurnEventRecord> ChatTurnEvents => this.Set<ChatTurnEventRecord>();
+
     /// <summary>Tenant-bound credentials for hosted service callers.</summary>
     public DbSet<TenantMachineCredentialRecord> TenantMachineCredentials => this.Set<TenantMachineCredentialRecord>();
 

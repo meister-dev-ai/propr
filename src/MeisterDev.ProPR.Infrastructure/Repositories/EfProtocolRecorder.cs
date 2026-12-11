@@ -421,9 +421,10 @@ public sealed class EfProtocolRecorder(
                 totals.CachedInputTokens,
                 totals.CacheWriteTokens,
                 totals.ReasoningTokens,
-                passCostDelta,
+                passCostDelta?.Usd,
                 logicalModelName ?? string.Empty,
-                await UsageSampleProviderIdentity.ReadAsync(db, job.AiConnectionId, ct));
+                await UsageSampleProviderIdentity.ReadAsync(db, job.AiConnectionId, ct),
+                passCostDelta?.IsApproximate ?? true);
         }
     }
 
@@ -452,17 +453,8 @@ public sealed class EfProtocolRecorder(
 
         var modelId = protocol.ModelId ?? pass.AiModel ?? UnknownModelId;
         var pricing = await this.TryResolvePricingAsync(pass.AiConnectionId ?? Guid.Empty, modelId, ct);
-        var cost = pricing is null
-            ? null
-            : AiCostCalculator.Calculate(
-                    new AiTokenUsage(
-                        totals.InputTokens,
-                        totals.OutputTokens,
-                        totals.CachedInputTokens,
-                        totals.CacheWriteTokens,
-                        totals.ReasoningTokens),
-                    pricing)
-                .Usd;
+        var estimate = pricing is null ? (AiCostEstimate?)null : AiCostCalculator.Calculate(totals.ToUsage(), pricing);
+        var cost = estimate?.Usd;
 
         pass.AccumulateSpend(totals.InputTokens, totals.OutputTokens, cost);
         await db.SaveChangesAsync(ct);
@@ -480,7 +472,8 @@ public sealed class EfProtocolRecorder(
             totals.ReasoningTokens,
             cost,
             protocol.LogicalModelName ?? string.Empty,
-            await UsageSampleProviderIdentity.ReadAsync(db, pass.AiConnectionId, ct));
+            await UsageSampleProviderIdentity.ReadAsync(db, pass.AiConnectionId, ct),
+            IsApproximate(estimate, protocol));
     }
 
     /// <summary>
@@ -537,17 +530,8 @@ public sealed class EfProtocolRecorder(
 
         var modelId = protocol.ModelId ?? mention.AiModel ?? UnknownModelId;
         var pricing = await this.TryResolvePricingAsync(mention.AiConnectionId ?? Guid.Empty, modelId, ct);
-        var cost = pricing is null
-            ? null
-            : AiCostCalculator.Calculate(
-                    new AiTokenUsage(
-                        totals.InputTokens,
-                        totals.OutputTokens,
-                        totals.CachedInputTokens,
-                        totals.CacheWriteTokens,
-                        totals.ReasoningTokens),
-                    pricing)
-                .Usd;
+        var estimate = pricing is null ? (AiCostEstimate?)null : AiCostCalculator.Calculate(totals.ToUsage(), pricing);
+        var cost = estimate?.Usd;
 
         mention.AccumulateSpend(totals.InputTokens, totals.OutputTokens, cost);
         await db.SaveChangesAsync(ct);
@@ -565,8 +549,14 @@ public sealed class EfProtocolRecorder(
             totals.ReasoningTokens,
             cost,
             protocol.LogicalModelName ?? string.Empty,
-            await UsageSampleProviderIdentity.ReadAsync(db, mention.AiConnectionId, ct));
+            await UsageSampleProviderIdentity.ReadAsync(db, mention.AiConnectionId, ct),
+            IsApproximate(estimate, protocol));
     }
+
+    // A record without a model is priced with the model of its pass or mention, which the provider did not report, so its
+    // cost is approximate, as is a cost without a price.
+    private static bool IsApproximate(AiCostEstimate? estimate, ReviewJobProtocol protocol) =>
+        protocol.ModelId is null || (estimate?.IsApproximate ?? true);
 
     /// <summary>
     ///     Resolves a model's pricing, returning <see langword="null" /> when no resolver is configured or the
@@ -641,6 +631,9 @@ public sealed class EfProtocolRecorder(
                                  || this.CachedInputTokens > 0
                                  || this.CacheWriteTokens > 0
                                  || this.ReasoningTokens > 0;
+
+        public AiTokenUsage ToUsage() =>
+            new(this.InputTokens, this.OutputTokens, this.CachedInputTokens, this.CacheWriteTokens, this.ReasoningTokens);
     }
 
     /// <inheritdoc />
@@ -742,11 +735,13 @@ public sealed class EfProtocolRecorder(
 
     /// <summary>
     ///     Resolves the model's pricing, recomputes the tier's cumulative cost onto the job's breakdown and
-    ///     total, and returns the per-pass cost delta for the daily usage sample. Best-effort: token recording
+    ///     total, and returns the per-pass cost estimate for the daily usage sample. Best-effort: token recording
     ///     has already been persisted before this runs, and any failure here is swallowed so cost never breaks
-    ///     token recording. Returns <see langword="null" /> when no resolver is configured or on failure.
+    ///     token recording. Returns <see langword="null" /> when no resolver is configured or on failure. The
+    ///     estimate is approximate under the same conditions as the tier cost, so the daily sample and the tier
+    ///     agree on whether the spend is exact.
     /// </summary>
-    private async Task<decimal?> ApplyTierCostAsync(
+    private async Task<AiCostEstimate?> ApplyTierCostAsync(
         MeisterProPRDbContext db,
         ReviewJob job,
         AiConnectionModelCategory category,
@@ -792,15 +787,15 @@ public sealed class EfProtocolRecorder(
                 await db.SaveChangesAsync(ct);
             }
 
-            return AiCostCalculator.Calculate(
-                    new AiTokenUsage(
-                        passInputTokens,
-                        passOutputTokens,
-                        passCachedInputTokens,
-                        passCacheWriteTokens,
-                        passReasoningTokens),
-                    pricing)
-                .Usd;
+            var pass = AiCostCalculator.Calculate(
+                new AiTokenUsage(
+                    passInputTokens,
+                    passOutputTokens,
+                    passCachedInputTokens,
+                    passCacheWriteTokens,
+                    passReasoningTokens),
+                pricing);
+            return pass with { IsApproximate = pass.IsApproximate || modelInferred };
         }
         catch (Exception ex)
         {

@@ -3,14 +3,32 @@
 
 import type { CodeInsightFinding } from '@/services/codeInsightsAnalyticsService'
 import { matchesFindingRisk, type FindingRiskFilters } from '@/features/reviews/findingRisk'
-import type { RetainedComment, RetainedFile, RetainedThread } from '@/features/reviews/composables/useRetainedPrData'
+import type { RetainedFile, RetainedThread } from '@/features/reviews/composables/useRetainedPrData'
 
-export interface BrowserFileFilters extends FindingRiskFilters {
-    query: string
-    presence: string
+/** The filters on the metadata of a finding: its kind, its classification, its outcome and its risk assessment. */
+export interface FindingFilters extends FindingRiskFilters {
     kind: string
     severity: string
     outcome: string
+}
+
+export interface BrowserFileFilters extends FindingFilters {
+    query: string
+    presence: string
+}
+
+/** The parts of a thread through which a comment of ProPR is matched with its finding; retained and live threads have them. */
+export interface FindingThread {
+    threadId?: string | null
+    filePath?: string | null
+    comments?: FindingComment[] | null
+}
+
+export interface FindingComment {
+    commentId?: string | null
+    isAiAuthored?: boolean
+    originatingJobId?: string | null
+    body?: string | null
 }
 
 export function normalizeFilePath(path: string | null | undefined): string {
@@ -28,8 +46,8 @@ export function findingLabel(value: string): string {
 }
 
 function matchingFindings(
-    thread: RetainedThread,
-    comment: RetainedComment,
+    thread: FindingThread,
+    comment: FindingComment,
     findings: CodeInsightFinding[],
 ): CodeInsightFinding[] {
     const root = thread.comments?.[0]
@@ -51,12 +69,35 @@ function matchingFindings(
 
 /** Match the original finding without assigning its metadata to human or AI replies. */
 export function findingForComment(
-    thread: RetainedThread,
-    comment: RetainedComment,
+    thread: FindingThread,
+    comment: FindingComment,
     findings: CodeInsightFinding[],
 ): CodeInsightFinding | null {
     const matches = matchingFindings(thread, comment, findings)
     return matches.length === 1 ? matches[0]! : null
+}
+
+/** Match each comment of the threads with its finding. */
+export function commentFindings(
+    threads: FindingThread[],
+    findings: CodeInsightFinding[],
+): Map<FindingComment, CodeInsightFinding | null> {
+    const matched = new Map<FindingComment, CodeInsightFinding | null>()
+    for (const thread of threads) {
+        for (const comment of thread.comments ?? []) matched.set(comment, findingForComment(thread, comment, findings))
+    }
+    return matched
+}
+
+/**
+ * The labels of the badge line of a ProPR comment that the matched finding record does not show. The record shows the
+ * severity, and with a risk assessment also the risk and the impact, so a record with a risk assessment replaces the
+ * badge line. A record without a risk assessment replaces only the severity, and the other labels stay visible.
+ */
+export function badgesBesideFinding(badges: string[], finding: CodeInsightFinding | null): string[] {
+    if (!finding) return badges
+    if (finding.riskAssessment) return []
+    return badges.filter((badge) => !badge.startsWith('Severity: '))
 }
 
 export function findingCountForFile(path: string, threads: RetainedThread[], findings: CodeInsightFinding[]): number {
@@ -75,12 +116,12 @@ export function findingCountForFile(path: string, threads: RetainedThread[], fin
     return new Set(own.map(finding => finding.id)).size + unmatched.size
 }
 
-export function filterBrowserFiles(
-    files: RetainedFile[],
+export function filterBrowserFiles<T extends RetainedFile>(
+    files: T[],
     threads: RetainedThread[],
     findings: CodeInsightFinding[],
     filters: BrowserFileFilters,
-): RetainedFile[] {
+): T[] {
     const query = filters.query.trim().toLowerCase()
     return files.filter(file => {
         const path = normalizeFilePath(file.filePath)
@@ -91,13 +132,21 @@ export function filterBrowserFiles(
         if (filters.presence === 'findings' && !hasFindings) return false
         if (filters.presence === 'withoutFindings' && hasFindings) return false
         if (filters.presence === 'comments' && !ownThreads.some(thread => thread.comments?.length)) return false
-        if (!filters.kind && !filters.severity && !filters.outcome && !filters.impact && !filters.likelihood && !filters.riskSeverity && !filters.confidence) return true
-        return ownFindings.some(finding =>
-            (!filters.kind || finding.coreTags.includes(filters.kind))
-            && (!filters.severity || finding.severity.toLowerCase() === filters.severity)
-            && matchesFindingRisk(finding.riskAssessment, filters)
-            && (!filters.outcome || findingOutcome(finding) === filters.outcome
-                || finding.disposition?.toLowerCase() === filters.outcome),
-        )
+        if (!hasFindingFilters(filters)) return true
+        return ownFindings.some(finding => matchesFindingFilters(finding, filters))
     })
+}
+
+/** Whether any filter on the metadata of a finding is set. */
+export function hasFindingFilters(filters: FindingFilters): boolean {
+    return !!(filters.kind || filters.severity || filters.outcome || filters.impact || filters.likelihood || filters.riskSeverity || filters.confidence)
+}
+
+/** Whether the finding matches every filter on its metadata that is set. */
+export function matchesFindingFilters(finding: CodeInsightFinding, filters: FindingFilters): boolean {
+    return (!filters.kind || finding.coreTags.includes(filters.kind))
+        && (!filters.severity || finding.severity.toLowerCase() === filters.severity)
+        && matchesFindingRisk(finding.riskAssessment, filters)
+        && (!filters.outcome || findingOutcome(finding) === filters.outcome
+            || finding.disposition?.toLowerCase() === filters.outcome)
 }

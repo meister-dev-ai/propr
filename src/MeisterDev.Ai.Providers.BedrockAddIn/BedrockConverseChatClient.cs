@@ -1,8 +1,10 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using System.Runtime.CompilerServices;
 using Amazon.BedrockRuntime;
 using Amazon.BedrockRuntime.Model;
+using Amazon.Runtime;
 using MeisterDev.Ai.Providers.Contracts;
 using MeisterDev.Ai.Providers.Declaration;
 using Microsoft.Extensions.AI;
@@ -46,14 +48,67 @@ public sealed class BedrockConverseChatClient(IChatClient inner, bool supportsPr
     }
 
     /// <inheritdoc />
-    public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+    /// <remarks>
+    ///     Some Bedrock models answer through Converse only, and a credential can permit <c>bedrock:InvokeModel</c> without
+    ///     <c>bedrock:InvokeModelWithResponseStream</c>. Bedrock refuses such a stream before its first event, and the
+    ///     client then answers through Converse and returns the whole answer as one update. When the request itself is
+    ///     invalid, Converse refuses it as well, and the caller receives that refusal.
+    /// </remarks>
+    public override async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
-        CancellationToken cancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(messages);
 
-        return base.GetStreamingResponseAsync(this.WithCachePoints(messages), this.Translate(options), cancellationToken);
+        var conversation = this.WithCachePoints(messages);
+        var translated = this.Translate(options);
+        var refused = false;
+        await using (var stream = base.GetStreamingResponseAsync(conversation, translated, cancellationToken)
+                         .GetAsyncEnumerator(cancellationToken))
+        {
+            var hasUpdate = false;
+            try
+            {
+                hasUpdate = await stream.MoveNextAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception) when (RefusesStreaming(exception))
+            {
+                refused = true;
+            }
+
+            while (hasUpdate)
+            {
+                yield return stream.Current;
+                hasUpdate = await stream.MoveNextAsync().ConfigureAwait(false);
+            }
+        }
+
+        if (!refused)
+        {
+            yield break;
+        }
+
+        var response = await base.GetResponseAsync(conversation, translated, cancellationToken).ConfigureAwait(false);
+        foreach (var update in response.ToChatResponseUpdates())
+        {
+            yield return update;
+        }
+    }
+
+    // Bedrock reports a model without streaming as an invalid request and a missing permission as denied access. Neither
+    // error code tells whether the stream or the request is the cause, so both lead to the call through Converse.
+    private static bool RefusesStreaming(Exception exception)
+    {
+        for (var candidate = exception; candidate is not null; candidate = candidate.InnerException)
+        {
+            if (candidate is AmazonServiceException service)
+            {
+                return service.ErrorCode is "ValidationException" or "AccessDeniedException";
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

@@ -58,13 +58,14 @@ deletion was not completed stays deactivated, and the next deletion request cont
 
 | Part | Content |
 | --- | --- |
-| `tenant` | Identifier, slug, display name, state, creation time and protocol retention. |
-| `clients` | Each client with its display name, review settings, SCM connections and scopes, thread memory and review jobs. |
+| `tenant` | Identifier, slug, display name, state, creation time, protocol retention and the instructions, skills and agents of the tenant. |
+| `clients` | Each client with its display name, review settings, SCM connections and scopes, thread memory, instructions, skills, agents and review jobs. |
 | `reviewJobs` | The pull request, its author, the status, the summary, the result and the file results with their comments. |
 | `protocols` | With `includeProtocols=true`: the protocols of each review job and their events. |
 
-The export leaves out credentials, secret material and embeddings. It is read in one database snapshot, so its
-parts agree with each other.
+The export leaves out credentials, secret material, embeddings and the chat conversations of the users. It is read in
+one database snapshot, so its parts agree with each other. Each instruction, skill and agent has the content of its
+newest version.
 
 ## Protocol retention
 
@@ -85,6 +86,8 @@ customer, who is the controller of the review records:
 ProPR clears the pull request author of the review jobs and the comment author of the mention replies that name
 the identifier or the login, and replaces the author of retained thread comments with `erased`. It deletes the
 protocol events of those executions, and of the thread passes that ran on a pull request of the developer or
-evaluated a thread with a comment of the developer, because their prompts can quote the developer. Records of other tenants are
-not changed. The tenant audit records the erasure with the instruction reference and a hash of the identifier,
+evaluated a thread with a comment of the developer, because their prompts can quote the developer. It also deletes
+every temporary copy that the PR view keeps for the clients of the tenant, because a copy can quote the developer.
+The next view of such a pull request reads it from the provider again and stores a new copy, which contains the
+identity again as long as the provider still shows it. Records of other tenants are not changed. The tenant audit records the erasure with the instruction reference and a hash of the identifier,
 not the identifier itself.

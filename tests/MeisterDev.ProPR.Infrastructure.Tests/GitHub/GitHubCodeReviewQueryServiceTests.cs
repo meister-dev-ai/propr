@@ -53,7 +53,7 @@ public sealed class GitHubCodeReviewQueryServiceTests
                                 state = "open",
                                 merged_at = (string?)null,
                                 head = new { @ref = "feature/providers", sha = "head-sha" },
-                                @base = new { @ref = "main", sha = "base-sha" },
+                                @base = new { @ref = "main", sha = "base-sha", repo = new { id = 101, full_name = "acme/propr" } },
                                 requested_reviewers = new object[]
                                 {
                                     new
@@ -80,6 +80,7 @@ public sealed class GitHubCodeReviewQueryServiceTests
         Assert.Equal("head-sha", result.ReviewRevision!.HeadSha);
         Assert.Equal("base-sha", result.ReviewRevision.BaseSha);
         Assert.Equal("meister-review-bot[bot]", result.RequestedReviewerIdentity!.Login);
+        Assert.Equal("101", result.ProviderRepositoryId);
     }
 
     [Fact]

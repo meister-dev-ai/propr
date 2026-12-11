@@ -604,6 +604,7 @@ public sealed class RunnerJobManifestResolverTests
     {
         var job = JobWithRevision();
         job.SetAiConfig(null, "gpt-5.6-luna", 0.25f);
+        job.SetFileReviewGrouping(new FileReviewGroupingSettings(true, 12_000));
         this._clients.GetMultiPassUnionEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(true);
         this._clients.GetIncludeLinkedItemsInContextEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(false);
 
@@ -614,6 +615,8 @@ public sealed class RunnerJobManifestResolverTests
         Assert.True(behaviour!.EnableMultiPassUnion);
         Assert.False(behaviour.IncludeLinkedItemsInContext);
         Assert.Equal(0.25f, behaviour.Temperature);
+        Assert.True(behaviour.GroupFileReviews);
+        Assert.Equal(12_000, behaviour.GroupFileReviewMaxInputTokens);
     }
 
     // Read from the client, not assumed: a client with everything off must produce a manifest that states it
@@ -626,6 +629,7 @@ public sealed class RunnerJobManifestResolverTests
         var behaviour = resolution.Manifest!.Behaviour;
         Assert.NotNull(behaviour);
         Assert.False(behaviour!.EnableMultiPassUnion);
+        Assert.False(behaviour.GroupFileReviews);
         Assert.Null(behaviour.Temperature);
     }
 

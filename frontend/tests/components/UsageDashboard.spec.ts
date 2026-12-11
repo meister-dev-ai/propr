@@ -176,6 +176,28 @@ describe('UsageDashboard', () => {
     expect(wrapper.text()).toContain('Platform Wiki')
   })
 
+  it('marks the total and the logical model as approximate when a sample is', async () => {
+    const usage = await getClientTokenUsageMock()
+    const priced = { ...usage.samples[0], estimatedCostUsd: 0.4, costIsApproximate: false, logicalModelName: 'High' }
+    getClientTokenUsageMock.mockResolvedValue({
+      ...usage,
+      samples: [priced, { ...priced, estimatedCostUsd: 0.2, costIsApproximate: true, logicalModelName: 'Low' }],
+      totalEstimatedCostUsd: 0.6,
+      totalCostIsApproximate: true,
+    })
+    const { default: UsageDashboard } = await import('@/components/UsageDashboard.vue')
+    const wrapper = mount(UsageDashboard, {
+      props: { clientId: 'client-1' },
+      global: { stubs: { ProgressOrb: { template: '<div class="orb-stub" />' } } },
+    })
+
+    await flushPromises()
+
+    expect(wrapper.find('.usage-cost .summary-value').text()).toMatch(/^≈\$0\.6/)
+    const costs = wrapper.findAll('.logical-model-usage-scroll tbody tr').map((row) => row.findAll('td').at(-1)!.text())
+    expect(costs).toEqual([expect.stringMatching(/^\$0\.4/), expect.stringMatching(/^≈\$0\.2/)])
+  })
+
   it('renders reviewer input, output, cached, and reasoning token totals', async () => {
     const { default: UsageDashboard } = await import('@/components/UsageDashboard.vue')
     const wrapper = mount(UsageDashboard, {

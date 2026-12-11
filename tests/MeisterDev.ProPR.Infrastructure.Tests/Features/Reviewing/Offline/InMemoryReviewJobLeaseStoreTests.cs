@@ -30,7 +30,7 @@ public sealed class InMemoryReviewJobLeaseStoreTests
         Assert.True(await this._store.TryReleaseAsync(old));
         var current = await this._store.TryClaimAsync(job.Id, "host-b", LeaseDuration);
         Assert.NotNull(current);
-        await this._jobs.SetResultAsync(job.Id, new ReviewResult("Complete", []));
+        Assert.True(await this._jobs.SetResultAsync(job.Id, new ReviewResult("Complete", [])));
 
         Assert.Equal(ReviewJobStopReason.LeaseNoLongerHeld, (await this._store.TryRenewAsync(old, LeaseDuration)).StopReason);
         var renewal = await this._store.TryRenewAsync(current, LeaseDuration);
@@ -270,6 +270,22 @@ public sealed class InMemoryReviewJobLeaseStoreTests
 
         var claim = await this._store.TryClaimWithinProcessingCapAsync(waiting.Id, "host-b", LeaseDuration, 1);
         Assert.Equal(ReviewJobCappedClaimOutcome.Granted, claim.Outcome);
+    }
+
+    // A user can stop a job while its review is published. The store refuses the completion that follows and reports
+    // the refusal, so the publication does not record the job as completed.
+    [Fact]
+    public async Task ACompletionAfterAStop_IsRefusedAndKeepsTheStop()
+    {
+        var job = await this.AddPendingJobAsync(1);
+        Assert.NotNull(await this._store.TryClaimAsync(job.Id, "host-a", LeaseDuration));
+        Assert.True(await this._jobs.SetStoppedAsync(job.Id));
+
+        Assert.False(await this._jobs.SetResultAsync(job.Id, new ReviewResult("late result", [])));
+
+        var stored = this._jobs.GetById(job.Id)!;
+        Assert.Equal(JobStatus.Stopped, stored.Status);
+        Assert.Null(stored.Result);
     }
 
     // Expiry has no mirror here: the offline path runs one review at a time in one process, so this store

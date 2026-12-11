@@ -71,6 +71,21 @@ public sealed class RunnerJobManifestTests
         Assert.Equal(json, JsonSerializer.Serialize(restored, RunnerContractJson.Options));
     }
 
+    [Fact]
+    public void ManifestRoundTripsEnabledGroupingAndTheCapturedInputLimit()
+    {
+        var sample = SampleManifest();
+        var manifest = sample with
+        {
+            Behaviour = sample.Behaviour! with { GroupFileReviews = true, GroupFileReviewMaxInputTokens = 12_345 },
+        };
+        var json = JsonSerializer.Serialize(manifest, RunnerContractJson.Options);
+        var restored = JsonSerializer.Deserialize<RunnerJobManifest>(json, RunnerContractJson.Options);
+
+        Assert.True(restored!.Behaviour!.GroupFileReviews);
+        Assert.Equal(12_345, restored.Behaviour.GroupFileReviewMaxInputTokens);
+    }
+
     // The tolerant-reader half of the versioning contract: an additive field from a newer control plane must
     // not refuse the whole manifest on an older runner, because that is the deploy the compatibility window
     // exists to support. Shape changes are handled by the version gate's manifest floor, not the parser.
@@ -132,12 +147,11 @@ public sealed class RunnerJobManifestTests
         var offenders = new List<string>();
         WalkProperties(typeof(RunnerJobManifest), [], offenders, forbidden, new HashSet<Type>());
 
-        // What a model binding says about counting tokens: which tokenizer, and how many fit. Named
-        // individually rather than by loosening "token" to something narrower, so a field actually called
-        // AccessToken still fails this.
+        // Tokenizer names and numeric input limits describe model capacity. Each field is listed by name.
         Assert.Equal(
-            ["DefaultModel.TokenizerName", "DefaultModel.MaxInputTokens", "DefaultModel.MaxContextTokens"],
+            ["DefaultModel.TokenizerName", "DefaultModel.MaxInputTokens", "DefaultModel.MaxContextTokens", "Behaviour.GroupFileReviewMaxInputTokens"],
             offenders.Select(offender => offender.Replace("Passes.Model.", "DefaultModel.", StringComparison.Ordinal)).Distinct());
+        Assert.Equal(typeof(int?), typeof(RunnerReviewBehaviour).GetProperty(nameof(RunnerReviewBehaviour.GroupFileReviewMaxInputTokens))!.PropertyType);
     }
 
     // The trace-context property is named TraceParent, which contains "paren" but not a secret word; this

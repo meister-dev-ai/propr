@@ -1,0 +1,22 @@
+{
+  "description": "Lists the open pull requests of acme/shop and then fails with HTTP status 500.",
+  "steps": [
+    {
+      "toolCalls": [
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "state": "open",
+            "repository": "acme/shop"
+          }
+        }
+      ]
+    },
+    {
+      "error": {
+        "status": 500,
+        "message": "Scripted provider failure."
+      }
+    }
+  ]
+}

@@ -71,6 +71,16 @@ internal sealed class GitLabConnectionVerifier(
         return await this.VerifyConnectionAsync(connection, host, ct, true).ConfigureAwait(false);
     }
 
+    /// <summary>
+    ///     Verifies a credential that ProPR holds in memory, such as a user's personal token, the same way it verifies
+    ///     the credential of a client connection.
+    /// </summary>
+    /// <param name="credential">The credential to verify.</param>
+    /// <param name="host">The host the credential is used for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal Task<GitLabConnectionContext> VerifyCredentialAsync(ClientScmConnectionCredentialDto credential, ProviderHostRef host, CancellationToken ct) =>
+        this.VerifyConnectionAsync(credential, host, ct);
+
     private async Task<GitLabConnectionContext> VerifyConnectionAsync(
         ClientScmConnectionCredentialDto connection, ProviderHostRef host, CancellationToken ct, bool readOutcomes = false)
     {
@@ -87,14 +97,21 @@ internal sealed class GitLabConnectionVerifier(
             GitLabReadFailures.ThrowIfDeniedOrThrottled(response, true);
         }
 
+        // A rate limit and an error answer raise the typed failure with the message of a failed verification, so the
+        // callers that handle a failed verification see no difference and the PR view tells them from rejected credentials.
+        var throttled = GitLabReadFailures.IsThrottled(response);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
-            throw new InvalidOperationException("GitLab connection authentication failed.");
+            const string authenticationFailed = "GitLab connection authentication failed.";
+            throw throttled
+                ? new ProviderVerificationFailedException(authenticationFailed, response.StatusCode, true)
+                : new InvalidOperationException(authenticationFailed);
         }
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new InvalidOperationException($"GitLab connection verification failed with status {(int)response.StatusCode}.");
+            throw new ProviderVerificationFailedException(
+                $"GitLab connection verification failed with status {(int)response.StatusCode}.", response.StatusCode, throttled);
         }
 
         var user = await response.Content.ReadFromJsonAsync<GitLabUserResponse>(ct);
@@ -106,10 +123,13 @@ internal sealed class GitLabConnectionVerifier(
         return new GitLabConnectionContext(connection, user.Username.Trim());
     }
 
+    /// <summary>The header in which GitLab expects a personal, project or group access token.</summary>
+    internal const string TokenHeader = "PRIVATE-TOKEN";
+
     internal static HttpRequestMessage CreateAuthenticatedRequest(Uri uri, string token, HttpMethod? method = null)
     {
         var request = new HttpRequestMessage(method ?? HttpMethod.Get, uri);
-        request.Headers.Add("PRIVATE-TOKEN", token);
+        request.Headers.Add(TokenHeader, token);
         return request;
     }
 
@@ -120,8 +140,8 @@ internal sealed class GitLabConnectionVerifier(
         var normalizedPath = relativePath.StartsWith('/') ? relativePath : "/" + relativePath;
         var baseUri = new Uri(host.HostBaseUrl);
 
-        // The connection's own path is kept, so a self-managed instance served under a sub-path reaches its
-        // API rather than the host's root.
+        // ProviderHostRef keeps only the scheme, host and port of the connection, so the API path starts at the
+        // root of the host. A GitLab instance installed under a path is not supported.
         var builder = new UriBuilder(baseUri)
         {
             Path = $"{baseUri.AbsolutePath.TrimEnd('/')}/api/v4{normalizedPath}",

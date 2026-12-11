@@ -61,45 +61,50 @@ internal sealed class GitLabCodeReviewPublicationService(
         var nonInlineCommentCount = result.Comments.Count - inlineComments.Count;
         var totalDiscussions = inlineComments.Count + (string.IsNullOrWhiteSpace(summaryBody) ? 0 : 1);
 
-        var state = new PublicationState();
+        var state = new PublicationState { BeforeWrite = publicationContext?.BeforeProviderWrite };
 
-        // Post the summary discussion first — it does not depend on the inline diff revision, so an inline
-        // problem cannot cost the summary and a summary rejection cannot abort the inline comments.
-        await this.PostSummaryIfNeededAsync(
-            client,
-            context.Connection.Secret,
-            discussionUri,
-            summaryBody,
-            totalDiscussions,
-            state,
-            ct);
-
-        // Inline discussions need the merge request's latest diff revision. If that lookup fails, record it
-        // as a per-thread failure for each inline comment rather than aborting the whole publish.
-        if (inlineComments.Count > 0)
+        try
         {
-            await this.PostInlineCommentsAsync(
+            // Post the summary discussion first — it does not depend on the inline diff revision, so an inline
+            // problem cannot cost the summary and a summary rejection cannot abort the inline comments.
+            await this.PostSummaryIfNeededAsync(
                 client,
                 context.Connection.Secret,
-                review,
                 discussionUri,
-                inlineComments,
+                summaryBody,
                 totalDiscussions,
                 state,
-                ct,
-                publicationContext?.CurrentHeadSha,
-                badgeStyle);
+                ct);
+
+            // Inline discussions need the merge request's latest diff revision. If that lookup fails, each inline comment
+            // is recorded as a failed discussion, and the publication ends normally with the summary posted.
+            if (inlineComments.Count > 0)
+            {
+                await this.PostInlineCommentsAsync(
+                    client,
+                    context.Connection.Secret,
+                    review,
+                    discussionUri,
+                    inlineComments,
+                    totalDiscussions,
+                    state,
+                    ct,
+                    publicationContext?.CurrentHeadSha,
+                    badgeStyle);
+            }
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested)
+        {
+            // The discussions posted before the cancellation exist on the merge request. The exception carries their
+            // diagnostics, so the orchestration records them and a later review does not post the same findings again.
+            // A request that was in flight when the token was cancelled can end with an error that is not a
+            // cancellation, such as an error response. The per-discussion failure handling does not catch errors while
+            // the token is cancelled, so the error arrives here, and the publication ended through the cancellation in
+            // that case as well.
+            throw new ReviewPublicationInterruptedException(BuildDiagnostics(result, nonInlineCommentCount, state), ex, ct);
         }
 
-        var diagnostics = ReviewCommentPostingDiagnosticsDto.Empty(
-                result.Comments.Count + result.CarriedForwardCandidatesSkipped,
-                result.CarriedForwardCandidatesSkipped) with
-            {
-                PostedCount = state.PostedInlineCount + (state.SummaryPosted ? nonInlineCommentCount : 0),
-                PostedComments = state.PostedComments,
-                FailedCount = state.Failures.Count,
-                PostingFailures = state.Failures,
-            };
+        var diagnostics = BuildDiagnostics(result, nonInlineCommentCount, state);
 
         // Every attempted discussion was rejected: surface a publication failure rather than a silent success.
         if (state.PostedDiscussionCount == 0 && state.Failures.Count > 0)
@@ -108,6 +113,19 @@ internal sealed class GitLabCodeReviewPublicationService(
         }
 
         return diagnostics;
+    }
+
+    private static ReviewCommentPostingDiagnosticsDto BuildDiagnostics(ReviewResult result, int nonInlineCommentCount, PublicationState state)
+    {
+        return ReviewCommentPostingDiagnosticsDto.Empty(
+                result.Comments.Count + result.CarriedForwardCandidatesSkipped,
+                result.CarriedForwardCandidatesSkipped) with
+            {
+                PostedCount = state.PostedInlineCount + (state.SummaryPosted ? nonInlineCommentCount : 0),
+                PostedComments = state.PostedComments,
+                FailedCount = state.Failures.Count,
+                PostingFailures = state.Failures,
+            };
     }
 
     private async Task PostSummaryIfNeededAsync(
@@ -126,6 +144,7 @@ internal sealed class GitLabCodeReviewPublicationService(
 
         try
         {
+            await state.BeforeWriteAsync(ct);
             var captured = await PostDiscussionAsync(
                 new GitLabDiscussionPostRequest(
                     client,
@@ -182,6 +201,7 @@ internal sealed class GitLabCodeReviewPublicationService(
                                                                           && comment.LineNumber - fix!.StartLine <= 100 &&
                                                                           fix.EndLine - comment.LineNumber <= 100;
                 var suggestionInfo = applicable ? $"suggestion:-{comment.LineNumber - fix!.StartLine}+{fix.EndLine - comment.LineNumber}" : "suggestion";
+                await state.BeforeWriteAsync(ct);
                 var captured = await PostDiscussionAsync(
                     new GitLabDiscussionPostRequest(
                         client,
@@ -254,6 +274,12 @@ internal sealed class GitLabCodeReviewPublicationService(
         public List<PostedReviewCommentRef> PostedComments { get; } = [];
         public List<ReviewCommentPostingFailure> Failures { get; } = [];
         public List<Exception> FailureExceptions { get; } = [];
+
+        // The publication runs this check before each discussion is posted. The check cancels the token it is given
+        // when it ends the publication, which lets its exception past the per-discussion failure handling.
+        public Func<CancellationToken, Task>? BeforeWrite { get; init; }
+
+        public Task BeforeWriteAsync(CancellationToken ct) => this.BeforeWrite?.Invoke(ct) ?? Task.CompletedTask;
     }
 
     // Posts a single discussion. On success, best-effort parses the created discussion's first note id —

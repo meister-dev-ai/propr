@@ -1,0 +1,196 @@
+{
+  "description": "Asks for 30 tool calls in two steps, which exceeds the default limit of 24 tool calls per turn, and then answers.",
+  "steps": [
+    {
+      "toolCalls": [
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        },
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "limit": 1
+          }
+        }
+      ]
+    },
+    {
+      "text": "The answer after the tool limit."
+    }
+  ]
+}

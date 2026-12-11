@@ -50,6 +50,63 @@ A purge worker sweeps on the interval set by `REVIEW_ARCHIVE_PURGE_INTERVAL_SECO
 evaluated per pull request against its last activity - open pull requests are not exempt. If both
 toggles are off, that connection's archived data is deleted wholesale on the next sweep.
 
+The PR view reads the description, the linked items, the conversation, the changed files and the diffs of a pull
+request from the source-control host with the connection of the client. ProPR keeps a temporary copy of each read,
+encrypted with the [encryption key ring](#the-encryption-key-ring), and reads the description, the linked items and the
+conversation again when the copy is older than one minute. The changed files and the diffs stay in the copy until the
+pull request has a new head or base commit, and ProPR then deletes them. The **Data retention** settings of the connection do not apply to this copy. ProPR records the time of the last view
+of a copy, at most once a minute and at most every half idle time. A purge runs every minute and deletes a copy whose
+recorded view lies further back than the idle time and that recording interval together, so ProPR deletes a copy some
+time after the idle time has passed, not at a fixed moment. The idle time is 15 minutes by default;
+`PULL_REQUEST_VIEW_COPY_IDLE_MINUTES` sets it, and with `0` ProPR keeps no copy; see
+[the environment variable reference](../operate/configuration.md#pull-requests). The purge also deletes the copies of
+a deactivated connection, a deleted connection takes its copies with it, and ProPR deletes every copy of a tenant when
+an identity of the tenant is erased. A copy holds at most 32 MiB and a diff at most 2 MiB, and ProPR reads a larger
+conversation, file list or diff from the host on every request.
+
+The pull request list stores, for each pull request of the covered repositories, its title, author, branches, state,
+build status and reviewers with their votes. A merged or closed pull request becomes due for removal 30 days after its
+last change, and so does every pull request of a repository that no refresh read without a failure for 30 days, for
+example because nobody opened the list. Each instance removes the pull requests that are due when it starts and then
+every hour, independent of the use of the list; a repository whose refresh runs, or a failed run, defers the removal to
+a later run. `PULL_REQUEST_INDEX_HISTORY_DAYS` sets the 30 days; see
+[the environment variable reference](../operate/configuration.md#pull-requests). A deleted connection or client takes its
+pull requests with it. The list shows the pull requests as the host shows them, so the erasure of an identity does not
+remove an author or reviewer while the host still names them.
+
+When a user marks a file of a pull request as reviewed in the PR view, ProPR stores the path of the file, the head
+commit, a hash of the diff of the file and the time of the mark, per user and client, and no content of the file.
+ProPR deletes the marks of a pull request 30 days after it was merged or closed, and a mark older than 30 days on a pull
+request that the pull request list of the client no longer lists. A deleted user, client or tenant takes its marks with
+it.
+
+When a user saves a filter set in the Pull Requests tab, ProPR stores its name and its filters, such as the client, the
+repository, the author or the search text, for that user. A deleted user takes its filter sets with it, and a deleted
+client or tenant takes the sets that name the client. For an Azure DevOps pull request, the pull request list stores the
+area paths of the linked work items and the names of the teams that own them, and deletes them with the pull request.
+
+The drafts of a review of a pull request store their text, their thread, their lines and the reason of the last refusal,
+encrypted with the [encryption key ring](#the-encryption-key-ring) under a purpose of the user who wrote them. The pull
+request, the state and the times are stored without encryption. Only the user who wrote a draft reads it, and no
+administrator does. ProPR deletes a draft when the provider confirmed its comment, when the user deletes it, and 30 days
+after the pull request was merged or closed. ProPR also deletes a draft that nobody changed for 30 days on a pull request
+that the pull request list of the client no longer lists. A deleted user, client or tenant takes its drafts with it.
+
+The [chat conversations](../concepts/chat.md#conversations) of a user store the title and every message, encrypted with
+the [encryption key ring](#the-encryption-key-ring) under a purpose of that user. The kind, the pull request of a PR
+chat, the times, the number of messages, the tokens and the costs are stored without encryption. Only the user who
+created a conversation lists, reads, renames or deletes it, and an elevation of a platform administrator opens no
+conversation of another user. ProPR deletes a conversation when its last message is older than the chat retention
+period of the tenant, or older than `CHAT_RETENTION_DAYS` for a tenant that sets none, also while the license lacks the
+chat; see [retention of the conversations](../concepts/chat.md#retention-of-the-conversations). A deleted user, client
+or tenant takes its conversations with it, and the tenant export leaves them out. The messages include the arguments
+and the results of the tools with which the chat reads pull requests, repository files and ProCursor sources. The API
+host keeps the mirrors and the checkouts of these repositories in the [review
+workspace](../operate/deploy.md#review-workspace) without encryption, and deletes a checkout after
+`CHAT_CHECKOUT_RETENTION_MINUTES` without a use. The events of a chat turn store the text of the answer, the
+descriptions of the tool calls and the failure messages encrypted under the same purpose. The events become eligible
+for deletion 15 minutes after the turn ends, and the purge of the chat, which runs every 5 minutes, deletes them.
+
 The sweep touches archived raw content only. Review jobs, file results, findings and thread-memory records are
 kept for the life of the tenant. A tenant can limit how long its protocol events are kept, and a platform
 administrator can delete or export a tenant and erase a developer's identity; see
@@ -153,7 +210,8 @@ configuration under `example/azure/.azure/` shows the rule.
 
 ## Secrets at rest
 
-Provider connection secrets, AI credentials, webhook secrets, and the activated license document are
+Provider connection secrets, AI credentials, webhook secrets, the
+[personal source control tokens](../concepts/personal-tokens.md) of users, and the activated license document are
 encrypted at rest with a key ring you control. They are never returned by the API, never shown again in the
 UI after saving, and never written to logs, audit records or error messages. A connection rendered into a log
 line shows its field names and an elided credential, never the value.
@@ -174,7 +232,8 @@ everything it protected becomes unreadable.
 
 **A database backup alone is not a restorable install.** Without the matching key ring, every stored
 provider connection secret, AI credential, and webhook secret is undecryptable and has to be entered
-again from scratch, and the license file has to be activated again; see
+again from scratch, the titles and messages of the chat conversations can no longer be read, and the license file
+has to be activated again; see
 [activating a license](editions.md#activating-a-license). Back up the key ring with the database and restore
 the two together. The full list is under
 [what to back up](../operate/upgrades-and-backups.md#what-to-back-up).
@@ -461,7 +520,7 @@ listed before it.
 |---|---|
 | `ClientViewer` | The user reads the reviews, results, execution traces and pull-request views of the client, also through ProPR Lens and personal access tokens. A viewer starts, restarts and stops no review and changes nothing. |
 | `ClientUser` | The user also starts and restarts reviews of the client. |
-| `ClientAdministrator` | The user also manages the configuration of the client, stops running reviews, dismisses findings and blocks pull requests. |
+| `ClientAdministrator` | The user also manages the configuration of the client, stops running reviews, dismisses findings and blocks pull requests. A user who holds this role through a membership of the client can also complete an Azure DevOps pull request despite blocking branch policies with the merge endpoint of the PR view; a tenant administrator needs such a membership for it. |
 
 ## Platform administrator access to tenant content
 
@@ -474,9 +533,12 @@ tenant.
 
 The System tenant belongs to the installation, and its clients need no elevation. Every other client needs an
 elevation, also when the platform administrator holds a role on it through a tenant membership or a client
-assignment. Tenant administrators and tenant members read the content of their clients through their roles,
-without an elevation. A tenant machine credential belongs to its tenant and holds no platform administrator role.
-It reads the reviews of its tenant without an elevation, and ProPR writes no elevation records for these reads.
+assignment. The own [chat conversations](../concepts/chat.md#conversations) of a platform administrator need no
+elevation: a platform administrator with a membership in the client uses them like every other member, and an
+elevation opens no conversation of another user. Tenant administrators and tenant members read the content of their
+clients through their roles, without an elevation. A tenant machine credential belongs to its tenant and holds no
+platform administrator role. It reads the reviews of its tenant without an elevation, and ProPR writes no elevation
+records for these reads.
 
 Elevations are part of [multi-tenancy](editions.md#what-requires-a-commercial-license). An installation without
 multi-tenancy uses the System tenant only.
@@ -492,8 +554,10 @@ the longest duration, four hours by default; see
 An elevation ends at its expiry, and any platform administrator can end it earlier. While an elevation is active,
 the management UI shows a banner with the remaining time on every page.
 
-An elevation grants read access to the content of its scope, not write access. A platform administrator changes the
-data of a tenant under the same rules with and without an elevation.
+An elevation grants read access to the content of its scope. It also admits the comments that a platform
+administrator writes on a pull request of its scope with an own personal source control token; see
+[endpoints that write content](#endpoints-that-write-content). A platform administrator changes the other data of a
+tenant under the same rules with and without an elevation.
 
 ProPR records the start, the end or the expiry, and every content read of an elevation in the audit history of the
 tenant, with the platform administrator, the scope and the reason. The record of a read also contains the request,
@@ -526,12 +590,72 @@ The routes below are the routes of the API; the bundled frontend proxy serves th
 | `GET /reviewing/jobs/{jobId}/status`, `GET /reviews/{jobId}` and `GET /clients/{clientId}/reviewing/jobs/{jobId}/status` | ProPR returns the status of a review job with its result. |
 | `GET /clients/{clientId}/reviewing/pr-view` | ProPR returns the reviews, summaries and thread memory of one pull request. |
 | `GET /clients/{clientId}/review-archive/pull-requests/threads`, `.../files` and `.../file-diff` | ProPR returns the retained comment threads, files and diffs of a pull request. |
+| `GET /clients/{clientId}/pull-requests/view` and `.../view/threads` | ProPR returns the overview with the description and the linked items and the conversation of a pull request, read from the source-control host or from the temporary copy. |
+| `GET /clients/{clientId}/pull-requests/view/files` and `.../view/file-diff` | ProPR returns the changed files and the diff of a file of a pull request, read from the source-control host or from the temporary copy. |
+| `GET /clients/{clientId}/pull-requests/view/revisions` | ProPR returns the commits or iterations of a pull request with their titles and authors, read from the source-control host or from the temporary copy. |
 | `GET /admin/reviewing/thread-memory` and `GET /admin/thread-memory` | ProPR returns the thread memory of the client named in `clientId`. |
 | `POST /clients/{clientId}/review-targets/overview` and `GET /clients/{clientId}/review-targets/{targetId}/open-reviews` | ProPR returns the open pull requests with their titles and authors, read from the source-control host. |
 | `GET /admin/clients/{clientId}/procursor/sources/{sourceId}/token-usage/events` and `GET /admin/clients/{clientId}/procursor/token-usage/export` | ProPR returns the ProCursor usage events with the paths of the indexed sources. |
 
-For the endpoints that span several clients, ProPR answers a platform administrator with the metadata of every
-client and limits the content to the clients whose content the administrator may read:
+`GET /clients/{clientId}/pull-requests/view/state` returns the revision of a pull request and the number of its
+threads and comments, without content. For a platform administrator without an elevation, ProPR takes the state from
+the temporary copy and does not read the source-control host. `POST /clients/{clientId}/pull-requests/view/refresh`
+reads the host again, so ProPR refuses it to a platform administrator without an elevation with `403` and the code
+`elevation_required`. Both endpoints return no content, and ProPR records no read for them. `GET` and
+`PUT /clients/{clientId}/pull-requests/view/review-marks` read and change the reviewed marks of the caller and return no
+content of the pull request. The status of a mark tells whether a file changed since the head commit of the mark, so
+ProPR reads no source-control host for the marks of a platform administrator, also during an elevation, and records no
+read for them. The marks of a platform administrator at earlier head commits are outdated, and a change of the marks
+accepts only the head commit of the temporary copy.
+
+### Endpoints that write content
+
+The comment endpoints and the vote, merge, close, reopen, ready and draft endpoints of the PR view write to the source-control host of
+a client with the [personal source control token](../concepts/personal-tokens.md) of the caller. ProPR refuses them to a platform
+administrator without an elevation that covers the client with `403` and the code `elevation_required`. Under an
+elevation, ProPR records the request in the audit history of the tenant with the event type `elevation.content_write`
+before it sends the write to the host. The record contains the request, the client and the pull request with its
+provider, host, repository and number, not the text of a comment, of a change request or of a merge message. If ProPR cannot write the
+record, it answers `503` and sends nothing to the host. The record stands for the request, so it also exists when the
+host refuses the write; the outcome is in the application log.
+
+| Endpoint | Write |
+|---|---|
+| `POST /clients/{clientId}/pull-requests/view/comments` | ProPR posts a general comment on a pull request. |
+| `POST /clients/{clientId}/pull-requests/view/comments/replies` | ProPR posts a reply to a thread of a pull request. |
+| `PUT /clients/{clientId}/pull-requests/view/comments/status` | ProPR changes the status of a thread of a pull request. |
+| `PUT /clients/{clientId}/pull-requests/view/comments/own` | ProPR changes the text of a comment of the caller on a pull request. |
+| `DELETE /clients/{clientId}/pull-requests/view/comments/own` | ProPR deletes a comment of the caller on a pull request. |
+| `POST /clients/{clientId}/pull-requests/view/review-drafts` and `PUT /clients/{clientId}/pull-requests/view/review-drafts/{draftId}` | ProPR stores a draft of the review of the caller and sends nothing to the host. |
+| `POST /clients/{clientId}/pull-requests/view/review-drafts/{draftId}/post` | ProPR posts one draft of the caller. |
+| `POST /clients/{clientId}/pull-requests/view/review-drafts/submit` | ProPR posts the drafts of the caller on a pull request. One record covers all of them. |
+| `PUT /clients/{clientId}/pull-requests/view/vote` | ProPR casts a vote of the caller on a pull request. The answer holds the readiness after the vote, which ProPR records as a content read like the answer of `action-access`. The answer holds no readiness when the read after the vote fails or when the elevation ended during the vote. When ProPR cannot write the record of the read, it answers `503`, although the provider recorded the vote. |
+| `POST /clients/{clientId}/pull-requests/view/merge` | ProPR merges a pull request with the token of the caller. ProPR records the readiness of the answer and the reasons that block a refused merge as a content read, as for a vote. When the elevation ended during the merge, or ProPR cannot write the record of the read, the refusal holds no such reasons. A platform administrator cannot bypass Azure DevOps branch policies, also not with a membership of the client or under an elevation, and receives the code `bypass_role`. |
+| `POST /clients/{clientId}/pull-requests/view/close` | ProPR closes a pull request, or abandons it on Azure DevOps, with the token of the caller. ProPR records the readiness of the answer as a content read, as for a vote. |
+| `POST /clients/{clientId}/pull-requests/view/reopen` | ProPR reopens a pull request, or reactivates it on Azure DevOps, with the token of the caller. ProPR records the readiness of the answer as a content read, as for a vote. |
+| `POST /clients/{clientId}/pull-requests/view/ready` | ProPR publishes a draft with the token of the caller. ProPR records the readiness of the answer as a content read, as for a vote. |
+| `POST /clients/{clientId}/pull-requests/view/draft` | ProPR converts a pull request to a draft with the token of the caller. ProPR records the readiness of the answer as a content read, as for a vote. |
+
+`GET /clients/{clientId}/pull-requests/view/review-drafts` returns the drafts of the caller, which can quote code, so ProPR treats them as content. Both `DELETE`
+endpoints of the drafts return no content, and ProPR records nothing for them.
+
+`GET /clients/{clientId}/pull-requests/view/comment-access` returns whether the caller can comment and the label and
+account of the token, without content. A platform administrator without an elevation for the client receives the code
+`elevation_required` in the answer.
+
+`GET /clients/{clientId}/pull-requests/view/action-access` returns the votes and the actions that are available to the
+caller, and the readiness of the pull request: the reviewers and their votes, the reasons that block the merge, and the merge options. ProPR
+reads the readiness with the source control connection of the client, never with the personal token of the caller.
+The readiness holds no title, description, comment or code, but it can hold text of the provider, such as the message
+of a failed Azure DevOps merge, so ProPR treats it as content. A platform administrator without an elevation for the
+client receives the code `elevation_required` and no readiness, and ProPR reads no source-control host for the answer.
+Under an elevation, ProPR records the read in the audit history of the tenant like the other content reads of the PR
+view, and answers `503` without the readiness when it cannot write the record.
+
+### Endpoints that span several clients
+
+ProPR answers a platform administrator at these endpoints with the metadata of every client and limits the content to
+the clients whose content the administrator may read:
 
 | Endpoint | Answer to a platform administrator |
 |---|---|
@@ -542,7 +666,7 @@ client and limits the content to the clients whose content the administrator may
 | `GET /code-quality/concentration` | ProPR limits the ranking by file to the clients whose content the administrator may read. The rankings by client, repository, pull request and job cover every client. |
 
 ProPR records a read through these endpoints under an elevation like every other content read. The endpoints
-outside the two tables return metadata or no data of a tenant.
+outside the tables of this section return metadata or no data of a tenant.
 
 ### Data requests of a customer
 
@@ -582,8 +706,63 @@ or enables a provisioned account for its memberships, it writes `user.disabled` 
 `user.reenabled` with the reason `membership`. The changes of memberships and client access are in the audit history
 of the tenant.
 
-The audit history of a tenant also records the elevations of platform administrators and every content read
-under them; see [platform administrator access to tenant content](#platform-administrator-access-to-tenant-content).
+When a user stores or replaces a [personal source control token](../concepts/personal-tokens.md), ProPR writes
+`user.scm_token_stored` with the user ID, the token ID, the provider, the host, the organization and whether the
+token replaced a stored one. A deleted token is written as `user.scm_token_deleted`. Neither event contains the
+token.
+
+A [comment of a user](../concepts/pull-requests.md#comments-of-users) on a pull request is written as
+`user.scm_comment_posted`, a reply as `user.scm_comment_replied`, a status change of a thread as
+`user.scm_thread_status_changed`, an edit of an own comment as `user.scm_comment_edited` and the deletion of an own
+comment as `user.scm_comment_deleted`, each with the user ID, the client ID, the token ID, the provider, the host, the
+repository, the number of the pull request, the thread and the comment ID. A refused write is written as
+`user.scm_comment_refused` with the action, the code of the refusal and, for an edit or a deletion, the comment ID.
+None of these events contains the text of the comment or the token.
+
+A [vote of a user](../concepts/pull-requests.md#votes-on-pull-requests) is written as `user.scm_pull_request_voted` with
+the user ID, the client ID, the token ID, the provider, the host, the repository, the number of the pull request, the
+vote and the head commit. A refused vote is written as `user.scm_pull_request_action_refused` with the action and the
+code of the refusal. Neither event contains the text of a change request or the token.
+
+A [merge of a user](../concepts/pull-requests.md#merge-of-pull-requests) is written as `user.scm_pull_request_merged`
+with the same identifiers as a vote, the head commit, the merge strategy, the requested squash, deletion of the source
+branch and completion of work items, whether the request bypassed branch policies, and the outcome `merged` or
+`queued`. A refused
+merge is written as `user.scm_pull_request_action_refused` with the action `merge`. Neither event contains the message
+of the merge commit, the reason of a bypass or the token.
+
+A [close or reopening of a user](../concepts/pull-requests.md#close-and-reopening-of-pull-requests) is written as
+`user.scm_pull_request_closed` or `user.scm_pull_request_reopened` with the same identifiers as a vote and the outcome
+`closed` or `reopened`. A refused close or reopening is written as `user.scm_pull_request_action_refused` with the action
+`close` or `reopen`. None of these events contains the token.
+
+A [publishing of a draft or a conversion to a draft](../concepts/pull-requests.md#draft-state-of-pull-requests) is
+written as `user.scm_pull_request_ready` or `user.scm_pull_request_drafted` with the same identifiers as a vote and the
+outcome `ready` or `drafted`. A refused publishing or conversion is written as `user.scm_pull_request_action_refused`
+with the action `ready` or `draft`. None of these events contains the token or the title of the pull request.
+
+A user's deletion of an own [chat conversation](../concepts/chat.md#conversations) is written as
+`user.chat_conversation_deleted` with the user ID, the client ID and the conversation ID. The event contains neither
+the title nor a message.
+
+The end of a [chat turn](../concepts/chat.md#execution-of-turns) is written as `user.chat_turn_completed` with the user
+ID, the client ID, the conversation ID, the turn ID, the ID of the AI connection, the ID of the configured model, the
+outcome (`completed`, `stopped` or `failed`), the numbers of model calls, tool calls and refused tool calls, the tokens,
+the estimated cost, and the host and the provider ID of each repository whose data the tool results of the conversation
+hold. A ProCursor source is listed as `procursor:` with the ID of the source. An administrator can trace with it which
+repository data went to which AI connection. When a user stops a turn that still waits in the queue, ProPR writes the
+event with the outcome `stopped`. When a run called the model and lost the turn, for example because the user deleted
+the conversation, ProPR writes the event with the outcome `lost`. If another instance continues the turn, it writes the
+event again at the end. The event contains no message, no path, no tool result and no pull request number.
+
+A bypass of Azure DevOps branch policies is also written to the audit history of the tenant as
+`pull_request.policy_bypass`, with the user, the client, the pull request, the head commit and the reason. ProPR writes
+the entry before it sends the completion to Azure DevOps. If ProPR cannot write the entry, it answers `503` with the code
+`audit_unavailable` and sends nothing. The entry stands for the request, so it also exists when Azure DevOps refuses the
+completion; the outcome is in the application log.
+
+The audit history of a tenant also records the elevations of platform administrators, every content read and every
+comment, vote, merge, close, reopen, ready and draft request under them; see [platform administrator access to tenant content](#platform-administrator-access-to-tenant-content).
 
 ## Browser extension sign-in
 

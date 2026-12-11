@@ -45,8 +45,19 @@ describe('route parity (FR-003, frontend-ui-parity contract)', () => {
     })
   })
 
+  it('redirects an old /pr-review link to the PR view, ahead of the client detail route', () => {
+    const resolved = router.resolve('/pr-review?clientId=c1&providerScopePath=https://dev.azure.com/acme&repositoryId=r1&pullRequestId=7')
+    expect(resolved.name).toBe('pr-review')
+    const redirect = router.getRoutes().find((candidate) => candidate.name === 'pr-review')?.redirect as (to: unknown) => unknown
+    expect(redirect(resolved)).toEqual({
+      name: 'pull-request-view',
+      query: { clientId: 'c1', scope: 'https://dev.azure.com/acme', repository: 'r1', number: '7' },
+    })
+    expect(router.resolve('/pull-requests/view?provider=github').name).toBe('pull-request-view')
+  })
+
   it('protects every authenticated route with requiresAuth meta', () => {
-    const authProtected = ['clients', 'reviews', 'job-protocol', 'settings', 'users', 'thread-memory', 'provider-settings', 'licensing', 'pr-review', 'client-detail', 'client-procursor-source-events', 'tenant-directory', 'tenant-settings', 'tenant-members']
+    const authProtected = ['clients', 'reviews', 'job-protocol', 'settings', 'users', 'thread-memory', 'provider-settings', 'licensing', 'pr-review', 'pull-request-view', 'client-detail', 'client-procursor-source-events', 'tenant-directory', 'tenant-settings', 'tenant-members']
     for (const name of authProtected) {
       const route = router.getRoutes().find((candidate) => candidate.name === name)
       expect(route, `route ${name} should exist`).toBeDefined()
@@ -63,7 +74,7 @@ describe('route parity (FR-003, frontend-ui-parity contract)', () => {
   })
 
   it('marks client-access routes with requiresClientAccess meta', () => {
-    const clientAccess = ['clients', 'job-protocol', 'pr-review', 'client-detail']
+    const clientAccess = ['clients', 'job-protocol', 'pr-review', 'pull-request-view', 'client-detail']
     for (const name of clientAccess) {
       const route = router.getRoutes().find((candidate) => candidate.name === name)
       expect(route?.meta.requiresClientAccess, `route ${name} should require client access`).toBe(true)

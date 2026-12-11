@@ -15,7 +15,10 @@ namespace MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.Submit
 /// <param name="ProviderProjectKey">Project, workspace, or namespace key exactly as the covering configuration stores it.</param>
 /// <param name="RepositoryId">Provider repository identity.</param>
 /// <param name="PullRequestId">Pull request number as the provider numbers it.</param>
-/// <param name="IsCustomerRequest">Whether repository lifecycle exclusions apply to this customer admission.</param>
+/// <param name="IsCustomerRequest">
+///     Whether the request came through a tenant machine credential of the hosted platform. Repository lifecycle
+///     exclusions apply to such a request, and only a crawl or webhook configuration covers its coordinates.
+/// </param>
 public sealed record SubmitReviewByCoordinatesCommand(
     Guid ClientId,
     string ProviderScopePath,

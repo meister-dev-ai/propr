@@ -12,34 +12,46 @@
                 v-for="(thread, threadIdx) in threads"
                 :key="thread.threadId ?? threadIdx"
                 class="retained-thread"
+                :class="{ 'retained-thread--highlighted': !!highlightedThreadId && thread.threadId === highlightedThreadId }"
+                :data-thread-id="thread.threadId ?? undefined"
                 data-testid="retained-thread"
             >
                 <div class="retained-thread-header">
-                    <span
-                        v-if="showFilePath && thread.filePath"
-                        class="retained-thread-file monospace-value"
-                        :title="thread.filePath"
-                        data-testid="retained-thread-file"
+                    <button
+                        v-if="locatable && thread.filePath"
+                        type="button"
+                        class="retained-thread-location monospace-value"
+                        data-testid="thread-location"
+                        :title="threadLines(thread) ? 'Show the change at this line' : 'Show the changes of this file'"
+                        @click="emit('locate', thread)"
                     >
-                        {{ thread.filePath }}
+                        <v-icon size="x-small" icon="mdi-file-document-outline" />
+                        {{ threadLocation(thread) }}
+                    </button>
+                    <template v-else>
+                        <span
+                            v-if="showFilePath && thread.filePath"
+                            class="retained-thread-file monospace-value"
+                            :title="thread.filePath"
+                            data-testid="retained-thread-file"
+                        >
+                            {{ thread.filePath }}
+                        </span>
+                        <span v-if="threadLines(thread)" class="retained-thread-anchor monospace-value" data-testid="thread-lines">
+                            {{ threadLines(thread) }}
+                        </span>
+                        <span v-else-if="!thread.filePath" class="retained-thread-anchor retained-thread-anchor--pr">
+                            Pull request
+                        </span>
+                        <span v-else-if="!showFilePath" class="retained-thread-anchor">File-level</span>
+                    </template>
+                    <span v-if="thread.kind === 'reviewSummary'" class="retained-thread-review" data-testid="thread-review-state">
+                        Review{{ reviewStateLabel(thread.reviewState) ? ': ' + reviewStateLabel(thread.reviewState) : '' }}
                     </span>
-                    <span v-if="thread.line != null" class="retained-thread-anchor monospace-value">
-                        L{{ thread.line }}
-                    </span>
-                    <span v-else-if="!thread.filePath" class="retained-thread-anchor retained-thread-anchor--pr">
-                        PR-level
-                    </span>
-                    <span v-else-if="!showFilePath" class="retained-thread-anchor">File-level</span>
-                    <v-chip
-                        v-if="thread.status"
-                        size="x-small"
-                        variant="tonal"
-                        class="retained-thread-status"
-                        :class="statusClass(thread.status)"
-                        data-testid="retained-thread-status"
-                    >
-                        {{ thread.status }}
-                    </v-chip>
+                    <!-- The status slot lets the PR view turn the chip into a status control. -->
+                    <slot name="status" :thread="thread">
+                        <ThreadStatusChip v-if="thread.status" :status="thread.status" />
+                    </slot>
                 </div>
 
                 <ol class="retained-comment-list">
@@ -56,8 +68,8 @@
                                 class="retained-comment-author-icon"
                                 :icon="comment.isAiAuthored ? 'mdi-robot-outline' : 'mdi-account-outline'"
                             />
-                            <span class="retained-comment-author">
-                                {{ comment.authorIdentity || (comment.isAiAuthored ? 'AI reviewer' : 'Unknown author') }}
+                            <span class="retained-comment-author" :title="comment.authorIdentity ?? undefined">
+                                {{ commentAuthor(comment) }}
                             </span>
                             <v-chip
                                 v-if="comment.isAiAuthored"
@@ -67,8 +79,15 @@
                             >
                                 AI
                             </v-chip>
+                            <span
+                                v-else-if="isOwn(comment)"
+                                class="retained-comment-own"
+                                title="Written with the account of your personal token"
+                                data-testid="retained-comment-own"
+                            >You</span>
+                            <span v-if="comment.editedAt" class="retained-comment-edited" :title="'Edited ' + formatCommentTime(comment.editedAt)">edited</span>
                             <span v-if="comment.publishedAt" class="retained-comment-time">
-                                {{ formatDate(comment.publishedAt) }}
+                                {{ formatCommentTime(comment.publishedAt) }}
                             </span>
                             <RouterLink
                                 v-if="comment.originatingJobId"
@@ -80,66 +99,95 @@
                                 <v-icon size="x-small" icon="mdi-radar" />
                                 View trace
                             </RouterLink>
+                            <!-- The comment-actions slot holds the controls of the PR view for a comment of the user. -->
+                            <slot name="comment-actions" :thread="thread" :comment="comment" />
                         </div>
-                        <RetainedFindingBadges :finding="findingForComment(thread, comment, findings)" />
-                        <div
+                        <ProprBadgeChips :badges="badgesBesideFinding(rendered.get(comment)?.badges ?? [], matchedFindings.get(comment) ?? null)" />
+                        <RetainedFindingBadges :finding="matchedFindings.get(comment) ?? null" />
+                        <!-- While the user edits the comment, the comment-editor slot takes the place of its text. -->
+                        <slot v-if="isEdited(thread, comment)" name="comment-editor" :thread="thread" :comment="comment" />
+                        <PostedCommentBody
+                            v-else
                             class="retained-comment-body markdown-content posted-comment-content"
-                            v-html="renderPostedComment(comment.body)"
-                        ></div>
+                            :comment="rendered.get(comment)"
+                            :file-path="thread.filePath"
+                            :line="thread.line"
+                            :start-line="thread.startLine"
+                        />
                     </li>
                 </ol>
+                <!-- The actions slot holds the reply box and the action row of the PR view below the comments. -->
+                <slot name="actions" :thread="thread" />
             </li>
         </ul>
     </div>
 </template>
 
 <script setup lang="ts">
-import { renderPostedComment } from '@/features/reviews/postedCommentMarkdown'
-import { buildProtocolHref, type RetainedThread } from '@/features/reviews/composables/useRetainedPrData'
+import { computed } from 'vue'
+import { buildProtocolHref } from '@/features/reviews/composables/useRetainedPrData'
+import type { CommentImageBase } from '@/features/reviews/postedCommentMarkdown'
+import {
+    commentAuthor,
+    formatCommentTime,
+    renderThreadComments,
+    reviewStateLabel,
+    threadLines,
+    threadLocation,
+    type DisplayComment,
+    type DisplayThread,
+} from '@/features/reviews/threadDisplay'
 import type { CodeInsightFinding } from '@/services/codeInsightsAnalyticsService'
+import PostedCommentBody from './PostedCommentBody.vue'
+import ProprBadgeChips from './ProprBadgeChips.vue'
 import RetainedFindingBadges from './RetainedFindingBadges.vue'
-import { findingForComment } from './reviewBrowserFindings'
+import ThreadStatusChip from './ThreadStatusChip.vue'
+import { badgesBesideFinding, commentFindings } from './reviewBrowserFindings'
 
 interface Props {
-    threads: RetainedThread[]
+    threads: DisplayThread[]
     /** Tenant context used to build the per-comment "View trace" link to the originating review run. */
     clientId: string
     emptyMessage?: string
     /** When true, each thread header surfaces its anchored file path (used in the combined conversation view). */
     showFilePath?: boolean
     findings?: CodeInsightFinding[]
+    /** When true, the location of a file thread is a button that opens the changes of the file at the line. */
+    locatable?: boolean
+    /** The provider addresses against which images without a host resolve. */
+    imageBase?: CommentImageBase | null
+    /** The account of the user at the provider; the comments of this account carry the mark You. */
+    ownLogin?: string | null
+    /** The thread that the PR view highlights after a write. */
+    highlightedThreadId?: string | null
+    /** The comment whose text the user edits; the comment-editor slot stands in place of its text. */
+    editingComment?: { threadId: string; commentId: string } | null
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
     emptyMessage: 'No comment threads retained for this selection.',
     showFilePath: false,
     findings: () => [],
+    locatable: false,
+    imageBase: null,
+    ownLogin: null,
+    highlightedThreadId: null,
+    editingComment: null,
 })
 
-function statusClass(status: string | null | undefined): string {
-    switch ((status ?? '').toLowerCase()) {
-        case 'active':
-            return 'retained-thread-status--active'
-        case 'fixed':
-            return 'retained-thread-status--fixed'
-        case 'closed':
-            return 'retained-thread-status--closed'
-        case 'wontfix':
-        case 'won\'t fix':
-            return 'retained-thread-status--wontfix'
-        case 'bydesign':
-        case 'by design':
-            return 'retained-thread-status--bydesign'
-        default:
-            return 'retained-thread-status--default'
-    }
+const emit = defineEmits<{ locate: [thread: DisplayThread] }>()
+
+const rendered = computed(() => renderThreadComments(props.threads, props.imageBase))
+const matchedFindings = computed(() => commentFindings(props.threads, props.findings))
+
+function isOwn(comment: DisplayComment): boolean {
+    const own = props.ownLogin?.trim().toLowerCase()
+    return !!own && comment.authorIdentity?.trim().toLowerCase() === own
 }
 
-function formatDate(iso: string): string {
-    if (!iso) return ''
-    const date = new Date(iso)
-    if (Number.isNaN(date.getTime())) return iso
-    return date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+function isEdited(thread: DisplayThread, comment: DisplayComment): boolean {
+    const editing = props.editingComment
+    return !!editing && !!thread.threadId && thread.threadId === editing.threadId && comment.commentId === editing.commentId
 }
 </script>
 
@@ -169,6 +217,12 @@ function formatDate(iso: string): string {
     border-radius: var(--radius-md);
     background: var(--color-bg);
     padding: 1rem;
+    transition: border-color 0.4s ease, box-shadow 0.4s ease;
+}
+
+.retained-thread--highlighted {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 2px var(--color-accent-soft);
 }
 
 .retained-thread-header {
@@ -199,23 +253,39 @@ function formatDate(iso: string): string {
     font-weight: 600;
 }
 
-.retained-thread-status {
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    font-weight: 700;
+.retained-thread-location {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.1rem 0.4rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-xs);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-size: 0.78rem;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
 }
 
-.retained-thread-status--active {
-    color: var(--color-info);
+.retained-thread-location:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
 }
 
-.retained-thread-status--fixed {
-    color: var(--color-success);
+.retained-thread-review {
+    font-size: 0.78rem;
+    color: var(--color-text-muted);
 }
 
-.retained-thread-status--wontfix,
-.retained-thread-status--closed {
-    color: var(--color-warning);
+.retained-comment-edited {
+    font-size: 0.72rem;
+    color: var(--color-text-muted);
+    font-style: italic;
 }
 
 .retained-comment-list {
@@ -251,6 +321,15 @@ function formatDate(iso: string): string {
 .retained-comment-author {
     font-weight: 600;
     color: var(--color-text);
+}
+
+.retained-comment-own {
+    padding: 0 0.4rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--color-text-muted);
 }
 
 .retained-comment-ai-chip {
@@ -333,9 +412,9 @@ function formatDate(iso: string): string {
     margin-bottom: 1rem;
 }
 
-.markdown-content :deep(h1),
-.markdown-content :deep(h2),
-.markdown-content :deep(h3) {
-    margin: 1rem 0 0.5rem 0;
+/* A code block, such as the quote of a comment on lines, has the background of its box, not one per line. */
+.markdown-content :deep(pre code) {
+    background: none;
+    padding: 0;
 }
 </style>

@@ -4,6 +4,11 @@
 .d2h-dark-color-scheme {
   background: #0f1116;
   color: var(--color-text);
+  /* The word marks of a changed line show coloured code tokens, so their backgrounds are lighter than the defaults of
+   * diff2html (alpha 0.4), and each token colour of tokens.css keeps a contrast of at least 4.5:1 on them. diff2html
+   * reads these custom properties, so the values apply whatever the order of the stylesheets. */
+  --d2h-dark-ins-highlight-bg-color: rgba(46, 160, 67, 0.28);
+  --d2h-dark-del-highlight-bg-color: rgba(248, 81, 73, 0.28);
 }
 
 .d2h-dark-color-scheme .d2h-file-header {

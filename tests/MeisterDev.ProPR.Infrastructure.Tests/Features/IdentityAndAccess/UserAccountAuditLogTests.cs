@@ -1,6 +1,7 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
 using Microsoft.Extensions.Logging;
 
@@ -33,6 +34,92 @@ public sealed class UserAccountAuditLogTests
             entry.Properties.Keys.Order(StringComparer.Ordinal));
         Assert.Equal($"user.provisioned actor={actorUserId} target={userId} issuer={issuer}", entry.Message);
     }
+
+    [Fact]
+    public void PullRequestCommentEditedAndDeleted_LogTheCommentWithoutItsText()
+    {
+        var audit = CommentAudit();
+        var logger = new CapturingLogger();
+        var auditLog = new UserAccountAuditLog(logger);
+
+        auditLog.PullRequestCommentEdited(audit);
+        auditLog.PullRequestCommentDeleted(audit);
+
+        Assert.Equal(["user.scm_comment_edited", "user.scm_comment_deleted"], logger.Entries.Select(entry => entry.Properties["AuditEvent"]));
+        foreach (var entry in logger.Entries)
+        {
+            Assert.Equal(audit.UserId, entry.Properties["TargetUserId"]);
+            Assert.Equal(audit.CredentialId, entry.Properties["CredentialId"]);
+            Assert.Equal("file:src/cart.ts:5:77", entry.Properties["ProviderThreadId"]);
+            Assert.Equal("77", entry.Properties["CommentId"]);
+            Assert.Equal("written", entry.Properties["Outcome"]);
+            Assert.Null(entry.Properties["ThreadStatus"]);
+        }
+    }
+
+    [Fact]
+    public void PullRequestCommentRefused_LogsTheCommentOfTheRequest()
+    {
+        var logger = new CapturingLogger();
+        var auditLog = new UserAccountAuditLog(logger);
+
+        auditLog.PullRequestCommentRefused(CommentAudit(), "delete", "not_own_comment");
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal("user.scm_comment_refused", entry.Properties["AuditEvent"]);
+        Assert.Equal("77", entry.Properties["CommentId"]);
+        Assert.Equal("delete", entry.Properties["Action"]);
+        Assert.Equal("not_own_comment", entry.Properties["Refusal"]);
+    }
+
+    [Fact]
+    public void PullRequestVotedAndActionRefused_LogTheVoteAndTheHeadWithoutAText()
+    {
+        var audit = new PullRequestActionAudit(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Forgejo", "https://git.example.com", "acme/shop", 42);
+        var logger = new CapturingLogger();
+        var auditLog = new UserAccountAuditLog(logger);
+
+        auditLog.PullRequestVoted(audit, "requestChanges", "2222222222222222222222222222222222222222");
+        auditLog.PullRequestActionRefused(audit, "vote", "revision_changed");
+
+        Assert.Equal(["user.scm_pull_request_voted", "user.scm_pull_request_action_refused"], logger.Entries.Select(entry => entry.Properties["AuditEvent"]));
+        var voted = logger.Entries[0];
+        Assert.Equal(audit.CredentialId, voted.Properties["CredentialId"]);
+        Assert.Equal(42, voted.Properties["PullRequestNumber"]);
+        Assert.Equal("requestChanges", voted.Properties["Vote"]);
+        Assert.Equal("2222222222222222222222222222222222222222", voted.Properties["HeadSha"]);
+        Assert.Equal("voted", voted.Properties["Outcome"]);
+        Assert.Equal(
+            [
+                "AuditEvent", "ClientId", "CredentialId", "HeadSha", "HostBaseUrl", "Outcome", "Provider", "PullRequestNumber", "RepositoryId", "TargetUserId",
+                "Vote", "{OriginalFormat}"
+            ],
+            voted.Properties.Keys.Order(StringComparer.Ordinal));
+        var refused = logger.Entries[1];
+        Assert.Equal("vote", refused.Properties["Action"]);
+        Assert.Equal("revision_changed", refused.Properties["Refusal"]);
+    }
+
+    [Theory]
+    [InlineData("close", "user.scm_pull_request_closed", "closed")]
+    [InlineData("reopen", "user.scm_pull_request_reopened", "reopened")]
+    [InlineData("ready", "user.scm_pull_request_ready", "ready")]
+    [InlineData("draft", "user.scm_pull_request_drafted", "drafted")]
+    public void PullRequestStateChanged_LogsTheEventAndTheOutcomeOfTheAction(string action, string auditEvent, string outcome)
+    {
+        var audit = new PullRequestActionAudit(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Forgejo", "https://git.example.com", "acme/shop", 42);
+        var logger = new CapturingLogger();
+
+        new UserAccountAuditLog(logger).PullRequestStateChanged(audit, action);
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(auditEvent, entry.Properties["AuditEvent"]);
+        Assert.Equal(outcome, entry.Properties["Outcome"]);
+        Assert.Equal(audit.CredentialId, entry.Properties["CredentialId"]);
+    }
+
+    private static PullRequestCommentAudit CommentAudit() =>
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Forgejo", "https://git.example.com", "acme/shop", 42, "file:src/cart.ts:5:77", "77");
 
     private sealed class CapturingLogger : ILogger<UserAccountAuditLog>
     {

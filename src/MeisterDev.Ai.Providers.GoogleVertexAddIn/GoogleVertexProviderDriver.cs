@@ -367,7 +367,7 @@ public sealed class GoogleVertexProviderDriver : IAiProviderDriver
 
         // Gemini caches a repeated prefix on its own and reports what it served from cache, so caching is
         // claimed even though — unlike Anthropic — there is no breakpoint for a caller to place.
-        return ProviderRuntimeCapabilities.None with { SupportsPromptCaching = true };
+        return ProviderRuntimeCapabilities.None with { SupportsPromptCaching = true, SupportsStreaming = true };
     }
 
     /// <inheritdoc />

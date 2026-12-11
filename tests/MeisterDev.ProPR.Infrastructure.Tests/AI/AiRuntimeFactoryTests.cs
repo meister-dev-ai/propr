@@ -82,6 +82,22 @@ public sealed class AiRuntimeFactoryTests
         Assert.True(runtime.Capabilities.SupportsProviderManagedSessions);
     }
 
+    // The chat worker streams only on a runtime whose driver claims streaming, so the flag of the driver reaches the
+    // capabilities of the runtime.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheStreamingFlagOfTheDriverReachesTheRuntime(bool streams)
+    {
+        var (registry, driver, _, connection, model, binding) = SetupChat();
+        driver.GetChatRuntimeCapabilities(Arg.Any<ProviderEndpoint>(), Arg.Any<ProviderModelDescriptor>(), Arg.Any<string>())
+            .Returns(ProviderRuntimeCapabilities.None with { SupportsStreaming = streams });
+
+        var runtime = new AiRuntimeFactory(registry).CreateChatRuntime(connection, model, binding);
+
+        Assert.Equal(streams, runtime.Capabilities.SupportsStreaming);
+    }
+
     // Retry is not optional: a review that dies on one throttled call is not shippable, so the client is wrapped
     // even when nothing else contributes a stage. The resolved runtime still describes what it was built from.
     [Fact]

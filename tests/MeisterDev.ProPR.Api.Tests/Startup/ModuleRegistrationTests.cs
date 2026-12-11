@@ -4,17 +4,28 @@
 using System.Reflection;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Support;
 using Azure.Core;
+using MeisterDev.Ai.Providers.Declaration;
+using MeisterDev.Ai.Providers.Enums;
 using MeisterDev.ProPR.Api.Features.ProCursor;
+using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Budgeting;
+using MeisterDev.ProPR.Application.Features.Chat;
+using MeisterDev.ProPR.Application.Features.Chat.Definitions;
 using MeisterDev.ProPR.Application.Features.Crawling.Webhooks.Ports;
+using MeisterDev.ProPR.Application.Features.Licensing.Models;
 using MeisterDev.ProPR.Application.Features.Licensing.Ports;
+using MeisterDev.ProPR.Application.Features.PullRequestIndex;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.UsageStatistics.Services;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.Interfaces;
+using MeisterDev.ProPR.Infrastructure.Data;
+using MeisterDev.ProPR.Infrastructure.Data.Models;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
+using MeisterDev.ProPR.Infrastructure.Features.Chat;
+using MeisterDev.ProPR.Infrastructure.Features.Chat.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Clients;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling;
 using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
@@ -23,16 +34,21 @@ using MeisterDev.ProPR.Infrastructure.Features.Licensing.Services;
 using MeisterDev.ProPR.Infrastructure.Features.Mentions;
 using MeisterDev.ProPR.Infrastructure.Features.ProCursor.Remote;
 using MeisterDev.ProPR.Infrastructure.Features.PromptCustomization;
+using MeisterDev.ProPR.Infrastructure.Features.PullRequestIndex;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.CommentRelevance;
 using MeisterDev.ProPR.Infrastructure.Features.UsageReporting;
 using MeisterDev.ProPR.Infrastructure.Features.UsageStatistics;
 using MeisterDev.ProPR.ProCursor.Infrastructure.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 
 namespace MeisterDev.ProPR.Api.Tests.Startup;
@@ -194,6 +210,33 @@ public sealed class ModuleRegistrationTests
         var registry = scope.ServiceProvider.GetRequiredService<IScmProviderRegistry>();
 
         Assert.True(registry.IsRegistered(ScmProvider.AzureDevOps));
+    }
+
+    [Fact]
+    public void PullRequestIndex_InTheStubMode_ResolvesTheRefresherWithoutTheAzureDevOpsIndexProvider()
+    {
+        var services = new ServiceCollection();
+        var configuration = CreateConfiguration(true);
+
+        services.AddDataProtection();
+        services.AddLogging();
+        services.AddInfrastructureSupport(configuration);
+        services.AddReviewingModule(configuration);
+        services.AddCrawlingModule(configuration);
+        services.AddClientsModule(configuration);
+        services.AddIdentityAndAccessModule(configuration);
+        services.AddPullRequestIndexModule(configuration);
+
+        // The registry itself reads Azure DevOps through the connection factory, which the stub mode does not register.
+        services.AddScoped(_ => Substitute.For<IScmProviderRegistry>());
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<PullRequestIndexRefresher>());
+        var providers = scope.ServiceProvider.GetServices<IPullRequestIndexProvider>().Select(candidate => candidate.Provider).ToList();
+        Assert.DoesNotContain(ScmProvider.AzureDevOps, providers);
+        Assert.Contains(ScmProvider.GitHub, providers);
     }
 
     [Fact]
@@ -667,10 +710,227 @@ public sealed class ModuleRegistrationTests
         }
     }
 
-    private static IServiceCollection ComposeHostModules()
+    // The runtime resolver takes the chat settings store, the scope guard, the client registry and the licensing service as
+    // optional constructor parameters. A composition that misses one of them builds a resolver that answers every chat
+    // runtime request with NotSupportedException, and nothing fails at startup. The composition of the host is therefore
+    // resolved here with the installation variables set, and a runtime is requested for a chat model. The installation
+    // has no license, so the refusal comes from the check of the license, which runs after the check of the dependencies
+    // and therefore proves that the resolver received them.
+    [Fact]
+    public async Task ChatModule_ResolvesTheChatServicesAndTheRuntimeResolutionFromTheHostComposition()
+    {
+        using var provider = ComposeChatModule().BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var options = scope.ServiceProvider.GetRequiredService<IOptions<ChatInstallationOptions>>().Value;
+        var availability = scope.ServiceProvider.GetRequiredService<ChatAvailabilityService>();
+        var settings = scope.ServiceProvider.GetRequiredService<ChatSettingsService>();
+        var conversations = scope.ServiceProvider.GetRequiredService<ChatConversationService>();
+        var definitions = scope.ServiceProvider.GetRequiredService<AiDefinitionService>();
+        var resolver = scope.ServiceProvider.GetRequiredService<IAiRuntimeResolver>();
+
+        Assert.True(options.AllowedByDefault);
+        Assert.Equal(14, options.RetentionDays);
+        Assert.Null(await availability.GetAsync(Guid.NewGuid(), Guid.NewGuid()));
+        Assert.Null(await settings.GetAsync(Guid.NewGuid()));
+        Assert.Equal(ChatRefusalKind.NotFound, (await conversations.AuthorizeAsync(Guid.NewGuid(), Guid.NewGuid())).Refusal?.Kind);
+        Assert.IsType<ChatConversationStore>(scope.ServiceProvider.GetRequiredService<IChatConversationStore>());
+        Assert.Null(await definitions.FindClientAsync(Guid.NewGuid()));
+        var refusal = await Assert.ThrowsAsync<ChatUnlicensedException>(() =>
+            resolver.ResolveChatRuntimeForUseAsync(Guid.NewGuid(), Guid.NewGuid(), ClientAiModelUse.Chat));
+        Assert.Equal(ChatCodes.ChatUnlicensed, refusal.Code);
+    }
+
+    // The worker of the chat turns is a singleton, so the lease store and the event writer open their own contexts, and the
+    // runner that it resolves per turn needs the scoped services of the chat. The variables set the slots of an instance and
+    // the limits of a turn.
+    [Fact]
+    public void ChatModule_ResolvesTheTurnServicesWithTheirLifetimesAndReadsItsLimits()
+    {
+        var services = ComposeChatModule(
+            new Dictionary<string, string?> { ["CHAT_MAX_RUNNING_TURNS_PER_INSTANCE"] = "7", ["CHAT_MAX_TOOL_CALLS_PER_TURN"] = "5" });
+
+        // The provider validates the scopes, as the host does in development, so a service of the instance that depends
+        // on a service of a request scope fails the resolution.
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        Assert.Equal(7, provider.GetRequiredService<IOptions<ChatTurnOptions>>().Value.MaxRunningTurnsPerInstance);
+        Assert.Equal(5, provider.GetRequiredService<IOptions<ChatTurnOptions>>().Value.MaxToolCallsPerTurn);
+        Assert.IsType<ChatTurnStore>(first.ServiceProvider.GetRequiredService<IChatTurnStore>());
+        Assert.IsType<ChatTurnRunner>(first.ServiceProvider.GetRequiredService<IChatTurnRunner>());
+        AssertPerScope<IChatTurnStore>(first, second);
+        AssertPerScope<IChatTurnRunner>(first, second);
+        AssertPerScope<ChatTurnService>(first, second);
+        AssertPerScope<ChatBudgetCheck>(first, second);
+        Assert.IsType<ChatTurnLeaseStore>(provider.GetRequiredService<IChatTurnLeaseStore>());
+        Assert.Same(provider.GetRequiredService<ChatTelemetry>(), second.ServiceProvider.GetRequiredService<ChatTelemetry>());
+        Assert.IsType<ChatExecutionScopes>(first.ServiceProvider.GetRequiredService<ChatExecutionScopes>());
+        Assert.IsType<ChatTurnEventWriter>(provider.GetRequiredService<IChatTurnEventWriter>());
+        AssertPerInstance<IChatTurnLeaseStore>(provider, first, second);
+        AssertPerInstance<IChatTurnEventWriter>(provider, first, second);
+        AssertPerInstance<ChatTurnQueue>(provider, first, second);
+        AssertPerInstance<ChatTurnCancellationRegistry>(provider, first, second);
+    }
+
+    // A service of a request is the same within its scope and another one in each scope.
+    private static void AssertPerScope<T>(IServiceScope first, IServiceScope second)
+        where T : class
+    {
+        Assert.Same(first.ServiceProvider.GetRequiredService<T>(), first.ServiceProvider.GetRequiredService<T>());
+        Assert.NotSame(first.ServiceProvider.GetRequiredService<T>(), second.ServiceProvider.GetRequiredService<T>());
+    }
+
+    // A service of the instance is the same in the root and in every scope.
+    private static void AssertPerInstance<T>(IServiceProvider root, IServiceScope first, IServiceScope second)
+        where T : class
+    {
+        Assert.Same(root.GetRequiredService<T>(), first.ServiceProvider.GetRequiredService<T>());
+        Assert.Same(root.GetRequiredService<T>(), second.ServiceProvider.GetRequiredService<T>());
+    }
+
+    // The resolver of the host composition receives the licensing service, so it resolves a chat model that a client
+    // selected only while the capability ai-chat is available. The selection of the client lies in the database and is
+    // read by the chat settings store of the composition. The connection, the client registry, the scope guard and the
+    // runtime factory are substitutes, because this composition loads no provider family that could build a runtime, and
+    // the client registry reads through a context factory that points at PostgreSQL.
+    [Fact]
+    public async Task ChatModule_TheResolverOfTheHostComposition_ResolvesAChatModelOnlyWithTheCapability()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var tenantId = Guid.NewGuid();
+        var clientId = Guid.NewGuid();
+        var model = new AiConfiguredModelDto(
+            Guid.NewGuid(),
+            "gpt-chat",
+            "gpt-chat",
+            [AiOperationKind.Chat],
+            [ProviderDeclaredProtocolModes.Auto],
+            SupportsToolUse: true);
+        var connection = new AiConnectionDto(
+            Guid.NewGuid(),
+            clientId,
+            "Client connection",
+            "meisterdev/openAiCompatible",
+            "https://ai.example.test/",
+            "meisterdev/openAiCompatible:ApiKey",
+            AiDiscoveryMode.ManualOnly,
+            true,
+            [model],
+            [],
+            new AiVerificationResultDto(AiVerificationStatus.Verified),
+            now,
+            now);
+        var connections = Substitute.For<IAiConnectionRepository>();
+        connections.GetByIdAsync(connection.Id, Arg.Any<CancellationToken>()).Returns(connection);
+        var clients = Substitute.For<IClientRegistry>();
+        clients.GetTenantIdAsync(clientId, Arg.Any<CancellationToken>()).Returns(tenantId);
+        var guard = Substitute.For<IAiConnectionScopeGuard>();
+        guard.ValidateAsync(connection, tenantId, Arg.Any<CancellationToken>()).Returns((string?)null);
+        var expected = Substitute.For<IResolvedAiChatRuntime>();
+        var runtimes = Substitute.For<IAiRuntimeFactory>();
+        runtimes.CreateChatRuntime(connection, model, Arg.Any<AiPurposeBindingDto>(), Arg.Any<string?>()).Returns(expected);
+        var aiChat = false;
+        var licensing = Substitute.For<ILicensingCapabilityService>();
+        licensing.GetCapabilityAsync(PremiumCapabilityKey.AiChat, Arg.Any<CancellationToken>()).Returns(_ => new CapabilitySnapshot(
+            PremiumCapabilityKey.AiChat,
+            "AI chat",
+            true,
+            PremiumCapabilityOverrideState.Default,
+            aiChat,
+            aiChat ? null : "The license does not include the AI chat.",
+            aiChat ? null : PremiumCapabilityUnavailableReason.NotInLicense));
+        var services = ComposeChatModule();
+        services.RemoveAll<ILicensingCapabilityService>();
+        services.AddSingleton(licensing);
+        services.RemoveAll<IAiConnectionRepository>();
+        services.AddSingleton(connections);
+        services.RemoveAll<IClientRegistry>();
+        services.AddSingleton(clients);
+        services.RemoveAll<IAiConnectionScopeGuard>();
+        services.AddSingleton(guard);
+        services.RemoveAll<IAiRuntimeFactory>();
+        services.AddSingleton(runtimes);
+        using var provider = services.BuildServiceProvider();
+        using (var seed = provider.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
+            db.ClientAiModelUses.Add(
+                new ClientAiModelUseRecord
+                {
+                    Id = Guid.NewGuid(),
+                    ClientId = clientId,
+                    ConnectionId = connection.Id,
+                    ConfiguredModelId = model.Id,
+                    Use = ClientAiModelUse.Chat,
+                    IsDefault = true,
+                    UpdatedAt = now,
+                });
+            await db.SaveChangesAsync();
+        }
+
+        using var scope = provider.CreateScope();
+        var resolver = scope.ServiceProvider.GetRequiredService<IAiRuntimeResolver>();
+
+        var refusal = await Assert.ThrowsAsync<ChatUnlicensedException>(() =>
+            resolver.ResolveChatRuntimeForUseAsync(clientId, model.Id, ClientAiModelUse.Chat));
+        aiChat = true;
+        var runtime = await resolver.ResolveChatRuntimeForUseAsync(clientId, model.Id, ClientAiModelUse.Chat);
+
+        Assert.Equal(ChatCodes.ChatUnlicensed, refusal.Code);
+        Assert.Same(expected, runtime);
+    }
+
+    // The modules of the host with the licensing module, the chat module and the installation variables of the chat. The
+    // in-memory store replaces PostgreSQL, so the services resolve without a database server.
+    private static IServiceCollection ComposeChatModule(IReadOnlyDictionary<string, string?>? extra = null)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["CHAT_ALLOWED_BY_DEFAULT"] = "true",
+            ["CHAT_RETENTION_DAYS"] = "14",
+            ["PROCURSOR_REMOTE_MODE"] = "disabled",
+        };
+        foreach (var (key, value) in extra ?? new Dictionary<string, string?>())
+        {
+            settings[key] = value;
+        }
+
+        var configuration = CreateConfiguration(true, settings);
+        var services = ComposeHostModules(configuration);
+        services.AddLicensingModule(configuration);
+        services.AddPullRequestIndexModule(configuration);
+        services.AddReviewWorkspaceServices(configuration);
+        services.AddChatModule(configuration);
+
+        // The generic host registers the lifetime of the application.
+        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+
+        // The host registers the ProCursor gateway after the modules and chooses it by the remote mode; without
+        // ProCursor, it is the disabled gateway.
+        services.AddLogging();
+        services.AddHealthChecks();
+        services.AddProCursorRemoteMode(configuration);
+        services.AddScoped<IProCursorGateway>(sp => sp.GetRequiredService<DisabledProCursorGateway>());
+
+        // The composition points the context at PostgreSQL. The in-memory store replaces it, so the resolution runs
+        // without a database server. The name is fixed outside the options, because the options are built for every scope
+        // and every scope reads the same store.
+        services.RemoveAll<IDbContextOptionsConfiguration<MeisterProPRDbContext>>();
+        services.RemoveAll<DbContextOptions<MeisterProPRDbContext>>();
+        var database = $"chat-module-{Guid.NewGuid():N}";
+        services.AddDbContext<MeisterProPRDbContext>(
+            options => options.UseInMemoryDatabase(database),
+            ServiceLifetime.Scoped,
+            ServiceLifetime.Singleton);
+        return services;
+    }
+
+    private static IServiceCollection ComposeHostModules(IConfiguration? configuration = null)
     {
         var services = new ServiceCollection();
-        var configuration = CreateConfiguration(true);
+        configuration ??= CreateConfiguration(true);
 
         services.AddDataProtection();
         services.AddSingleton(new VssConnectionFactory(Substitute.For<TokenCredential>()));

@@ -236,6 +236,39 @@ public sealed class ThreadMemoryRepository(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> FilterIdsByPullRequestAsync(
+        Guid clientId,
+        string organizationUrl,
+        string projectId,
+        string repositoryId,
+        int pullRequestId,
+        MemorySource source,
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var candidates = ids.Distinct().ToArray();
+        return await this.WithDbAsync(
+            async innerDb => (IReadOnlyList<Guid>)await innerDb.ThreadMemoryRecords
+                .AsNoTracking()
+                .Where(r => r.ClientId == clientId
+                            && r.OrganizationUrl == organizationUrl
+                            && r.ProjectId == projectId
+                            && r.RepositoryId == repositoryId
+                            && r.PullRequestId == pullRequestId
+                            && r.MemorySource == source
+                            && candidates.Contains(r.Id))
+                .Select(r => r.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false),
+            ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<ThreadMemoryMatchDto>> FindSimilarAsync(
         Guid clientId,
         float[] queryVector,

@@ -11,6 +11,7 @@ import { provideRuntime, setActiveRuntime } from './app/runtime/runtimeContext'
 import { useSession, LOGOUT_BROADCAST_KEY } from '@/composables/useSession'
 import { refreshAccessToken, setOnSessionExpired } from '@/services/api'
 import { extensionSignInLoginRoute, forgetExtensionSignIn } from '@/features/auth/extensionSignInContinuation'
+import { loginRouteAfterSessionEnd } from '@/features/auth/signInDestination'
 
 const app = createApp(App)
 app.use(vuetify)
@@ -33,11 +34,12 @@ if (runtime.isMock) {
 
 const { setAccessToken, loadClientRoles, clearTokens } = useSession()
 
-// When a refresh fails terminally, clear website state and preserve or stop a pending extension handoff.
+// When a refresh fails terminally, clear website state and preserve or stop a pending extension handoff. Any other
+// page that requires sign-in opens again after the next sign-in.
 setOnSessionExpired(() => {
   const destination = router.currentRoute.value.name === 'extension-consent'
     ? extensionSignInLoginRoute(router.currentRoute.value.query.request)
-    : { name: 'login' }
+    : loginRouteAfterSessionEnd(router.currentRoute.value)
   clearTokens()
   if (router.currentRoute.value.name !== 'login') {
     void router.replace(destination)

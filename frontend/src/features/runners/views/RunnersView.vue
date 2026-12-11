@@ -436,6 +436,8 @@ const stallCauseLabel = computed(() => {
       return 'no runner is taking work'
     case 'NoRunnerMatchesRequiredTags':
       return 'no runner declares the tags this work requires'
+    case 'NoRunnerSupportsGroupedReviews':
+      return 'eligible runners need an upgrade to support grouped reviews'
     default:
       return registry.value?.stall?.cause ?? 'unknown'
   }

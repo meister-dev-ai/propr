@@ -168,7 +168,7 @@ public sealed record ModelReviewEvidence
         ? this
         : new()
         {
-            JobId = this.JobId, Attempt = this.Attempt, ClientId = this.ClientId, PullRequestId = this.PullRequestId,
+            JobId = this.JobId, Attempt = this.Attempt, LeaseGeneration = this.LeaseGeneration, ClientId = this.ClientId, PullRequestId = this.PullRequestId,
             CapturedAt = this.CapturedAt, AcceptedAt = this.AcceptedAt, UnavailableReason = "model-proof-limit-exceeded",
         };
 

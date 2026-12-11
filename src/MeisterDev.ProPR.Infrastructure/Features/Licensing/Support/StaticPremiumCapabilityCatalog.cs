@@ -66,6 +66,24 @@ public sealed class StaticPremiumCapabilityCatalog : IPremiumCapabilityCatalog
             "A commercial license is required to use more than the built-in System tenant, including in self-hosted deployments.",
             "This installation's license does not cover multi-tenancy. A license that includes it is required.",
             "Multi-tenancy is currently disabled for this installation. Only the built-in System tenant is in use."),
+        new(
+            PremiumCapabilityKey.PullRequestActions,
+            "Pull request actions",
+            "A commercial license is required to comment on pull requests and to take pull request actions in ProPR, including in self-hosted deployments.",
+            "This installation's license does not cover pull request actions. A license that includes them is required.",
+            "Pull request actions are currently disabled for this installation."),
+        new(
+            PremiumCapabilityKey.AiChat,
+            "AI chat",
+            "A commercial license is required to use the AI chat in ProPR, including in self-hosted deployments.",
+            "This installation's license does not cover the AI chat. A license that includes it is required.",
+            "The AI chat is currently disabled for this installation."),
+        new(
+            PremiumCapabilityKey.AiTasks,
+            "AI agents",
+            "A commercial license is required to define and use agents in the AI chat of ProPR, including in self-hosted deployments.",
+            "This installation's license does not cover AI agents. A license that includes them is required.",
+            "AI agents are currently disabled for this installation."),
     ];
 
     private static readonly IReadOnlyDictionary<string, PremiumCapabilityDefinition> CapabilityMap =

@@ -114,7 +114,7 @@ internal sealed class ForgejoReviewDiscoveryProvider(
             mappedReviewer,
             payload.Title ?? $"Pull Request #{payload.Number}",
             payload.HtmlUrl,
-            payload.Head?.Ref,
+            payload.Head?.Name,
             payload.Base?.Ref,
             ReviewOverviewPresentation.AuthorName(payload.User?.FullName, payload.User?.Login));
     }

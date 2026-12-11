@@ -220,6 +220,67 @@ public sealed class MentionReplyWorkerTests
         Assert.True(composed.ProcessingTimeout < MentionReplyWorker.StalledAfter);
     }
 
+    // An HTTP timeout of a provider call raises a TaskCanceledException while the host keeps running. The worker logs
+    // the failed answer and goes on with the next job, and the host keeps running.
+    [Fact]
+    public async Task ExecuteAsync_WhenAnHttpTimeoutCancelsAnAnswer_GoesOnWithTheNextJob()
+    {
+        var channel = Channel.CreateUnbounded<MentionReplyJob>();
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        var scope = Substitute.For<IAsyncDisposable, IServiceScope>();
+        var serviceProvider = Substitute.For<IServiceProvider>();
+        ((IServiceScope)scope).ServiceProvider.Returns(serviceProvider);
+        scopeFactory.CreateScope().Returns((IServiceScope)scope);
+        var timedOut = CreateJob();
+        var next = CreateJob();
+        var repo = Substitute.For<IMentionReplyJobRepository>();
+        repo.GetPendingAsync(Arg.Any<CancellationToken>()).Returns([]);
+        var timedOutAttempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var nextProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var replyService = Substitute.For<IMentionReplyService>();
+        replyService.ProcessAsync(timedOut, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                timedOutAttempted.TrySetResult();
+                return Task.FromException(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout."));
+            });
+        replyService.ProcessAsync(next, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                nextProcessed.TrySetResult();
+                return Task.CompletedTask;
+            });
+        serviceProvider.GetService(typeof(IMentionReplyJobRepository)).Returns(repo);
+        serviceProvider.GetService(typeof(IMentionReplyService)).Returns(replyService);
+
+        var worker = new MentionReplyWorker(
+            channel.Reader,
+            channel.Writer,
+            scopeFactory,
+            NullLogger<MentionReplyWorker>.Instance);
+
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            // The next job arrives after the failure, so the loop that read the failed job has to read it.
+            await channel.Writer.WriteAsync(timedOut);
+            await timedOutAttempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
+            await channel.Writer.WriteAsync(next);
+            await nextProcessed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(worker.ExecuteTask!.IsCompleted);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        // The timeout of the provider is not the deadline of the worker, so the job is not failed here. It stays in
+        // processing, and the recovery offers it again.
+        await repo.DidNotReceive().TryTransitionAsync(timedOut.Id, Arg.Any<MentionJobStatus>(), Arg.Any<MentionJobStatus>(), Arg.Any<CancellationToken>());
+        await repo.DidNotReceive().SetFailedAsync(timedOut.Id, Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     // The answer records its completion before its provenance and author activity. A deadline that ends the answer
     // after the completion leaves the job completed.
     [Fact]

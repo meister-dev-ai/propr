@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Security;
+using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Support;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Reviewing;
 
@@ -69,7 +70,7 @@ internal sealed class ForgejoCodeReviewQueryService(
             requestedReviewer,
             payload.Title ?? $"Pull Request #{review.Number}",
             payload.HtmlUrl,
-            payload.Head?.Ref,
+            payload.Head?.Name,
             payload.Base?.Ref,
             Creator: payload.User is { Id: > 0 } author
                 ? new PullRequestAuthor(
@@ -77,6 +78,9 @@ internal sealed class ForgejoCodeReviewQueryService(
                     author.Id.ToString(CultureInfo.InvariantCulture),
                     author.Login,
                     author.FullName)
+                : null,
+            ProviderRepositoryId: payload.Base?.RepoId is { } baseRepositoryId && baseRepositoryId > 0
+                ? baseRepositoryId.ToString(CultureInfo.InvariantCulture)
                 : null);
     }
 
@@ -218,7 +222,15 @@ internal sealed class ForgejoCodeReviewQueryService(
 
     internal sealed record ForgejoBranchResponse(
         [property: JsonPropertyName("ref")] string? Ref,
-        [property: JsonPropertyName("sha")] string? Sha);
+        [property: JsonPropertyName("sha")] string? Sha,
+        [property: JsonPropertyName("repo_id")]
+        long? RepoId = null,
+        [property: JsonPropertyName("label")] string? Label = null)
+    {
+        /// <summary>The name of the branch, also when the source branch no longer exists.</summary>
+        [JsonIgnore]
+        public string? Name => ForgejoSourceBranch.NameOf(this.Ref, this.Label);
+    }
 
     internal sealed record ForgejoUserResponse(
         [property: JsonPropertyName("id")] long Id,

@@ -68,6 +68,7 @@ internal sealed partial class GitHubLifecyclePublicationService(
             LogFindingsOutsideDiff(this._logger, review.Number, payload.OutsideDiffCount);
         }
 
+        await ReviewPublicationContext.BeforeProviderWriteAsync(publicationContext, ct);
         var response = await this.SendReviewAsync(context, review, payload, ct);
         try
         {
@@ -81,6 +82,7 @@ internal sealed partial class GitHubLifecyclePublicationService(
                 LogInlineCommentsRefused(this._logger, review.Number, payload.Comments.Count, Sanitize(refusal));
                 response.Dispose();
                 payload = BuildPayload(review, revision, result, composer, publicationContext?.CurrentHeadSha, badgeStyle, GitHubDiffLines.None);
+                await ReviewPublicationContext.BeforeProviderWriteAsync(publicationContext, ct);
                 response = await this.SendReviewAsync(context, review, payload, ct);
             }
 

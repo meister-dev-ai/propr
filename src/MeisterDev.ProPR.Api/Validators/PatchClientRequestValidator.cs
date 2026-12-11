@@ -43,6 +43,9 @@ public sealed class PatchClientRequestValidator : AbstractValidator<PatchClientR
             .Must(_ => true)
             .When(r => r.EnableMultiPassUnion.HasValue);
 
+        this.RuleFor(r => r.GroupFileReviewMaxInputTokens)
+            .InclusiveBetween(FileReviewGroupingSettings.MinimumMaxInputTokens, FileReviewGroupingSettings.MaximumMaxInputTokens);
+
         this.RuleFor(r => r.IncludeLinkedItemsInContext)
             .Must(_ => true)
             .When(r => r.IncludeLinkedItemsInContext.HasValue);

@@ -76,7 +76,7 @@ public sealed partial class ClientConfigurationCopyService(
         }
 
         if (!(request.ClientSettings || request.ScmConnections || request.AiConnections || request.BudgetSettings ||
-              request.ProCursorSettings || request.CodeInsightsSettings))
+              request.ProCursorSettings || request.CodeInsightsSettings || request.AiDefinitions))
         {
             return new(ClientConfigurationCopyError.InvalidSelection, "Select at least one configuration category.");
         }
@@ -107,13 +107,16 @@ public sealed partial class ClientConfigurationCopyService(
                 ? await this.CopyScmConnectionsAsync(source.Id, target.Id, scmIds, now, ct)
                 : new Dictionary<Guid, Guid>();
 
+            IReadOnlyDictionary<Guid, AiConfiguredModelRecord> models = new Dictionary<Guid, AiConfiguredModelRecord>();
             if (request.AiConnections || request.ClientSettings)
             {
                 // Serialize with the existing routing writers before inspecting or changing model references.
                 await using var routing = await ClientAiRoutingMutation.BeginAsync(db, target.Id, ct);
-                var models = request.AiConnections
-                    ? await this.CopyAiConnectionsAsync(source, target, aiIds, now, ct)
-                    : new Dictionary<Guid, AiConfiguredModelRecord>();
+                if (request.AiConnections)
+                {
+                    models = await this.CopyAiConnectionsAsync(source, target, aiIds, now, ct);
+                }
+
                 if (request.ClientSettings)
                 {
                     await this.CopyReviewPassesAsync(source.Id, target, models, ct);
@@ -140,6 +143,11 @@ public sealed partial class ClientConfigurationCopyService(
             {
                 target.CodeInsightsCollectionEnabled = source.CodeInsightsCollectionEnabled;
                 await this.CopyCodeInsightTagsAsync(source.Id, target.Id, now, ct);
+            }
+
+            if (request.AiDefinitions)
+            {
+                await this.CopyAiDefinitionsAsync(source, target, models, access.ActorUserId, now, ct);
             }
 
             await this.RecordCopyAsync(source, target, access.ActorUserId, now, ct);
@@ -228,6 +236,8 @@ public sealed partial class ClientConfigurationCopyService(
 
         target.ScmCommentPostingEnabled = source.ScmCommentPostingEnabled;
         target.EnableMultiPassUnion = source.EnableMultiPassUnion;
+        target.GroupFileReviews = source.GroupFileReviews;
+        target.GroupFileReviewMaxInputTokens = source.GroupFileReviewMaxInputTokens;
         target.BaselineReasoningLevel = source.BaselineReasoningLevel;
         target.IncludeLinkedItemsInContext = source.IncludeLinkedItemsInContext;
         target.ReviewEveryIncrementEnabled = source.ReviewEveryIncrementEnabled;
@@ -418,7 +428,10 @@ public sealed partial class ClientConfigurationCopyService(
     private static bool IsConcurrentChange(Exception exception) =>
         exception is DbUpdateConcurrencyException ||
         (exception as PostgresException ?? exception.InnerException as PostgresException) is
-        { SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected };
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.SerializationFailure
+            or PostgresErrorCodes.DeadlockDetected
+        };
 
     private static CopyRejectedException InvalidSelection(string message) => new(ClientConfigurationCopyError.InvalidSelection, message);
 

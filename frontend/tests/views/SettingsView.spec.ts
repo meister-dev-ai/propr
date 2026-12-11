@@ -3,10 +3,11 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 
 const mockChangeMyPassword = vi.fn()
 const mockRouterPush = vi.fn()
+const mockRoute = reactive<{ query: Record<string, string> }>({ query: {} })
 const hasLocalPassword = ref(true)
 const ssoAvailable = ref(false)
 let authOptions: unknown = null
@@ -51,6 +52,7 @@ vi.mock('@/services/tenantAuthService', async () => ({
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: mockRouterPush }),
+  useRoute: () => mockRoute,
 }))
 
 describe('SettingsView', () => {
@@ -59,6 +61,17 @@ describe('SettingsView', () => {
     hasLocalPassword.value = true
     ssoAvailable.value = false
     authOptions = null
+    mockRoute.query = {}
+  })
+
+  it('opens the section that the address names, such as the source control accounts', async () => {
+    mockRoute.query = { tab: 'scm-accounts' }
+    const { default: SettingsView } = await import('@/features/settings/views/SettingsView.vue')
+    const wrapper = mount(SettingsView, { global: { stubs: { ScmAccountsPanel: { template: '<div data-testid="scm-accounts-panel" />' } } } })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="settings-scm-accounts-tab"]').classes()).toContain('active')
+    expect(wrapper.find('[data-testid="scm-accounts-panel"]').exists()).toBe(true)
   })
 
   it('offers no password form when the installation does not offer the password sign-in', async () => {

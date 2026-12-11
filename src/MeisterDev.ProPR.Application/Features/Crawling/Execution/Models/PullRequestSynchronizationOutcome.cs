@@ -43,6 +43,12 @@ public enum PullRequestSynchronizationReviewDecision
     ///     changes a bound.
     /// </summary>
     AdmissionRefusedAtThisRevision = 8,
+
+    /// <summary>
+    ///     A user stopped the review of this pull request at the same head commit, so this automatic trigger created
+    ///     nothing. A new head commit or a review that a user starts ends the suppression.
+    /// </summary>
+    AutomaticReviewsSuppressed = 9,
 }
 
 /// <summary>High-level lifecycle decision produced by shared pull-request synchronization.</summary>

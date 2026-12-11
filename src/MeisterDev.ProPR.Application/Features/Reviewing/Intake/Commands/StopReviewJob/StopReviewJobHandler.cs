@@ -38,9 +38,17 @@ public sealed partial class StopReviewJobHandler(
 
         // Persist Stopped first so the pipeline's status checkpoints abort the review even when it runs on
         // another instance; then signal the local cancellation source for prompt interruption on this one.
-        // Use CancellationToken.None: once an administrator has requested the stop it must not be dropped if
-        // their request connection aborts mid-write (which would also skip the cancellation signal below).
-        await jobs.SetStoppedAsync(command.JobId, CancellationToken.None);
+        // Use CancellationToken.None: once a user has requested the stop it must not be dropped if their
+        // request connection aborts mid-write (which would also skip the cancellation signal below).
+        // The store stops the job only while its stored status is active. The status read above can be older
+        // than a completion or a failure that another worker stored since, and that outcome stays.
+        if (!await jobs.SetStoppedAsync(command.JobId, CancellationToken.None))
+        {
+            var stored = await jobs.GetStatusAsync(command.JobId, CancellationToken.None);
+            LogStopRejectedFinished(logger, job.Id, stored);
+            return new StopReviewJobResult(StopReviewJobOutcome.AlreadyFinished, job.ClientId);
+        }
+
         cancellationRegistry.Cancel(command.JobId);
         LogStopped(logger, job.Id, job.PullRequestId);
 
@@ -49,11 +57,16 @@ public sealed partial class StopReviewJobHandler(
 
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "Stopped review job {JobId} for PR #{PrId} on client-administrator request.")]
+        Message = "Stopped review job {JobId} for PR #{PrId} on user request.")]
     private static partial void LogStopped(ILogger logger, Guid jobId, int prId);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
         Message = "Refused to stop review job {JobId} because its status is {Status}, which is already terminal.")]
     private static partial void LogStopRejectedTerminal(ILogger logger, Guid jobId, JobStatus status);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Did not stop review job {JobId} because it finished before the stop was stored; its stored status is {Status}.")]
+    private static partial void LogStopRejectedFinished(ILogger logger, Guid jobId, JobStatus? status);
 }

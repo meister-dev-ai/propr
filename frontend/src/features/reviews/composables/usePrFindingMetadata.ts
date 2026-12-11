@@ -6,11 +6,16 @@ import { onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { fetchFindings, type CodeInsightFinding } from '@/services/codeInsightsAnalyticsService'
 import type { RetainedPrIdentity } from './useRetainedPrData'
 
-/** Load complete PR metadata on demand, retaining it across tab changes. */
+/**
+ * Load complete PR metadata on demand, retaining it across tab changes. The metadata is read again when the identity,
+ * the review dates or the review state changes. The review state names the latest review and its status, so metadata
+ * read while a review was running is read again once the review has finished and stored its findings.
+ */
 export function usePrFindingMetadata(
     identity: MaybeRefOrGetter<RetainedPrIdentity | null>,
     enabled: MaybeRefOrGetter<boolean>,
     reviewDates: MaybeRefOrGetter<string[]>,
+    reviewState: MaybeRefOrGetter<string> = '',
 ) {
     const findings = ref<CodeInsightFinding[]>([])
     const loading = ref(false)
@@ -18,6 +23,7 @@ export function usePrFindingMetadata(
     let generation = 0
     let currentKey = ''
     let currentReviewDates = ''
+    let currentReviewState = ''
     let loaded = false
 
     async function load(): Promise<void> {
@@ -57,13 +63,15 @@ export function usePrFindingMetadata(
         () => toValue(enabled),
         () => toValue(reviewDates).filter(date => !Number.isNaN(Date.parse(date)))
             .map(date => new Date(date).toISOString()).sort().join('|'),
-    ], ([pr, active, dates]) => {
+        () => toValue(reviewState),
+    ], ([pr, active, dates, state]) => {
         const key = pr ? `${pr.clientId}|${pr.providerScopePath ?? ''}|${pr.repositoryId}|${pr.pullRequestId}` : ''
-        if (key !== currentKey || dates !== currentReviewDates) {
+        if (key !== currentKey || dates !== currentReviewDates || state !== currentReviewState) {
             generation++
             if (key !== currentKey) findings.value = []
             currentKey = key
             currentReviewDates = dates
+            currentReviewState = state
             loaded = false
             loading.value = false
             error.value = null

@@ -894,6 +894,120 @@ public sealed class GitHubCodeReviewPublicationServiceTests
         };
     }
 
+    // GitHub refuses the review once, and a user stops the job on another instance before the review is sent again with
+    // every finding in the summary. The check before the second send ends the publication.
+    [Fact]
+    public async Task PublishReviewAsync_StopStoredAfterARefusedReview_DoesNotSendTheReviewAgain()
+    {
+        var clientId = Guid.NewGuid();
+        var host = new ProviderHostRef(ScmProvider.GitHub, "https://github.com");
+        var repository = new RepositoryRef(host, "101", "acme", "acme/propr");
+        var review = new CodeReviewRef(repository, CodeReviewPlatformKind.PullRequest, "42", 42);
+        var revision = new ReviewRevision("head-sha", "base-sha", null, "head-sha", "base-sha...head-sha");
+        var reviewer = new ReviewerIdentity(host, "99", "meister-review-bot[bot]", "Meister Review Bot", true);
+        var result = new ReviewResult(
+            "Looks solid overall.",
+            [new ReviewComment("src/file.ts", 18, CommentSeverity.Warning, "Guard this null case.")]);
+
+        var sentReviews = 0;
+        var httpClientFactory = Substitute.For<IHttpClientFactory>();
+        using var httpClient = new HttpClient(
+            new StubHttpMessageHandler(request =>
+            {
+                if (request.RequestUri!.AbsoluteUri == UserUri)
+                {
+                    return Task.FromResult(CreateJsonResponse(new { login = "meister-dev" }));
+                }
+
+                if (request.RequestUri.AbsoluteUri == ReviewsUri && request.Method == HttpMethod.Post)
+                {
+                    sentReviews++;
+                    return Task.FromResult(CreateJsonResponse(new { message = "Review comments is invalid" }, (HttpStatusCode)422));
+                }
+
+                return Task.FromResult(CreateJsonResponse(new { message = "Not Found" }, HttpStatusCode.NotFound));
+            }));
+        httpClientFactory.CreateClient("GitHubProvider").Returns(httpClient);
+        var sut = new GitHubCodeReviewPublicationService(
+            new GitHubConnectionVerifier(CreateConnectionRepository(clientId, host), httpClientFactory),
+            httpClientFactory,
+            TestPostedCommentComposer.Distinctive);
+        using var publication = new CancellationTokenSource();
+        var context = new ReviewPublicationContext(review, revision, reviewer, [])
+        {
+            BeforeProviderWrite = StopCheck(() => sentReviews > 0, publication),
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            sut.PublishReviewAsync(clientId, review, revision, result, reviewer, publication.Token, context));
+
+        Assert.Equal(1, sentReviews);
+    }
+
+    [Fact]
+    public async Task PublishReviewAsync_StopStoredBeforeThePublication_SendsNoReview()
+    {
+        var clientId = Guid.NewGuid();
+        var host = new ProviderHostRef(ScmProvider.GitHub, "https://github.com");
+        var repository = new RepositoryRef(host, "101", "acme", "acme/propr");
+        var review = new CodeReviewRef(repository, CodeReviewPlatformKind.PullRequest, "42", 42);
+        var revision = new ReviewRevision("head-sha", "base-sha", null, "head-sha", "base-sha...head-sha");
+        var reviewer = new ReviewerIdentity(host, "99", "meister-review-bot[bot]", "Meister Review Bot", true);
+        var result = new ReviewResult("Looks solid overall.", []);
+
+        var sentReviews = 0;
+        var httpClientFactory = Substitute.For<IHttpClientFactory>();
+        using var httpClient = new HttpClient(
+            new StubHttpMessageHandler(request =>
+            {
+                if (request.RequestUri!.AbsoluteUri == UserUri)
+                {
+                    return Task.FromResult(CreateJsonResponse(new { login = "meister-dev" }));
+                }
+
+                if (request.RequestUri.AbsoluteUri == ReviewsUri && request.Method == HttpMethod.Post)
+                {
+                    sentReviews++;
+                    return Task.FromResult(CreateJsonResponse(new { id = 1 }));
+                }
+
+                return Task.FromResult(CreateJsonResponse(new { message = "Not Found" }, HttpStatusCode.NotFound));
+            }));
+        httpClientFactory.CreateClient("GitHubProvider").Returns(httpClient);
+        var sut = new GitHubCodeReviewPublicationService(
+            new GitHubConnectionVerifier(CreateConnectionRepository(clientId, host), httpClientFactory),
+            httpClientFactory,
+            TestPostedCommentComposer.Distinctive);
+        using var publication = new CancellationTokenSource();
+        var context = new ReviewPublicationContext(review, revision, reviewer, [])
+        {
+            BeforeProviderWrite = StopCheck(() => true, publication),
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            sut.PublishReviewAsync(clientId, review, revision, result, reviewer, publication.Token, context));
+
+        Assert.Equal(0, sentReviews);
+    }
+
+    /// <summary>
+    ///     The check that the orchestration runs before each provider write: it ends the publication once the stop flag
+    ///     is set, and it cancels the publication token first, as the orchestration does.
+    /// </summary>
+    private static Func<CancellationToken, Task> StopCheck(Func<bool> stopStored, CancellationTokenSource publication)
+    {
+        return async _ =>
+        {
+            if (!stopStored())
+            {
+                return;
+            }
+
+            await publication.CancelAsync();
+            publication.Token.ThrowIfCancellationRequested();
+        };
+    }
+
     private static IClientScmConnectionRepository CreateConnectionRepository(Guid clientId, ProviderHostRef host)
     {
         var repository = Substitute.For<IClientScmConnectionRepository>();

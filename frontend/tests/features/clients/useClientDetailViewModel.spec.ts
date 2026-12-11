@@ -114,6 +114,8 @@ describe('useClientDetailViewModel (FR-007, FR-008, FR-012)', () => {
     vm.editedMonthlyBudgetSoftCapUsd.value = '250'
     vm.editedDisplayName.value = 'Unsaved name'
     vm.editedOutputLanguage.value = 'de'
+    vm.editedGroupFileReviews.value = true
+    vm.editedGroupFileReviewMaxInputTokens.value = 25_000
 
     await vm.loadClient({ codeInsightsSettings: true })
 
@@ -121,6 +123,27 @@ describe('useClientDetailViewModel (FR-007, FR-008, FR-012)', () => {
     expect(vm.editedMonthlyBudgetSoftCapUsd.value).toBe('250')
     expect(vm.editedDisplayName.value).toBe('Unsaved name')
     expect(vm.editedOutputLanguage.value).toBe('de')
+    expect(vm.editedGroupFileReviews.value).toBe(true)
+    expect(vm.editedGroupFileReviewMaxInputTokens.value).toBe(25_000)
+  })
+
+  it('refreshes the grouping settings when client settings are copied', async () => {
+    const vm = useClientDetailViewModel({
+      autoLoad: false,
+      clientDetailService: {
+        getClient: vi.fn()
+          .mockResolvedValueOnce({ data: sampleClient })
+          .mockResolvedValueOnce({
+            data: { ...sampleClient, groupFileReviews: true, groupFileReviewMaxInputTokens: 25_000 },
+          }),
+      },
+    })
+    await vm.loadClient()
+
+    await vm.loadClient({ clientSettings: true })
+
+    expect(vm.editedGroupFileReviews.value).toBe(true)
+    expect(vm.editedGroupFileReviewMaxInputTokens.value).toBe(25_000)
   })
 
   it('keeps data loading under the explicit loadClient seam when autoLoad is disabled', () => {
@@ -216,6 +239,107 @@ describe('useClientDetailViewModel (FR-007, FR-008, FR-012)', () => {
     })
   })
 
+  it('saves the group limit independently of a review-pass draft', async () => {
+    const vm = await loadClientWith({ ...sampleClient, groupFileReviewMaxInputTokens: 25_000 })
+    const reviewPasses = [{ ordinal: 0, logicalModelName: 'Quality' }]
+    vm.editedReviewPasses.value = reviewPasses
+    expect(vm.isAdvancedSettingsButtonEnabled()).toBe(false)
+
+    vm.editedGroupFileReviewMaxInputTokens.value = 30_000
+    expect(vm.isAdvancedSettingsButtonEnabled()).toBe(true)
+    mockPatch.mockResolvedValue({
+      data: { ...sampleClient, groupFileReviewMaxInputTokens: 30_000 },
+      response: { ok: true },
+    })
+
+    await vm.saveAdvancedSettings()
+
+    const body = mockPatch.mock.calls[0][1].body as Record<string, unknown>
+    expect(body.groupFileReviewMaxInputTokens).toBe(30_000)
+    expect(body).not.toHaveProperty('reviewPasses')
+    expect(vm.editedReviewPasses.value).toEqual(reviewPasses)
+    expect(vm.isAdvancedSettingsButtonEnabled()).toBe(false)
+  })
+
+  it('adopts concurrent settings on a pass save and retains a local draft', async () => {
+    const vm = await loadClientWith(sampleClient)
+    const reviewPasses = [{ ordinal: 0, logicalModelName: 'Quality' }]
+    vm.editedReviewPasses.value = reviewPasses
+    vm.editedOutputLanguage.value = 'de'
+    const updatedClient = {
+      ...sampleClient,
+      groupFileReviews: true,
+      groupFileReviewMaxInputTokens: 25_000,
+      outputLanguage: 'fr',
+      reviewPasses,
+    }
+    mockPatch
+      .mockResolvedValueOnce({ data: updatedClient, response: { ok: true } })
+      .mockResolvedValueOnce({ data: { ...updatedClient, outputLanguage: 'de' }, response: { ok: true } })
+
+    await vm.saveReviewPasses()
+
+    expect(vm.editedGroupFileReviews.value).toBe(true)
+    expect(vm.editedGroupFileReviewMaxInputTokens.value).toBe(25_000)
+    expect(vm.editedOutputLanguage.value).toBe('de')
+    expect(vm.isReviewPassesButtonEnabled()).toBe(false)
+
+    await vm.saveAdvancedSettings()
+
+    const body = mockPatch.mock.calls[1][1].body as Record<string, unknown>
+    expect(body.outputLanguage).toBe('de')
+    expect(body).not.toHaveProperty('groupFileReviews')
+    expect(body).not.toHaveProperty('groupFileReviewMaxInputTokens')
+  })
+
+  it('adopts concurrent review passes when the System save leaves the pass list untouched', async () => {
+    const vm = await loadClientWith(sampleClient)
+    vm.editedGroupFileReviews.value = true
+    mockPatch.mockResolvedValue({
+      data: { ...sampleClient, groupFileReviews: true, reviewPasses: [{ ordinal: 0, logicalModelName: 'Quality' }] },
+      response: { ok: true },
+    })
+
+    await vm.saveAdvancedSettings()
+
+    expect(vm.editedReviewPasses.value[0]?.logicalModelName).toBe('Quality')
+    expect(vm.isReviewPassesButtonEnabled()).toBe(false)
+    expect(vm.isAdvancedSettingsButtonEnabled()).toBe(false)
+  })
+
+  it('preserves a System draft edited while saving an earlier value', async () => {
+    const vm = await loadClientWith(sampleClient)
+    vm.editedGroupFileReviewMaxInputTokens.value = 25_000
+    const response = { data: { ...sampleClient, groupFileReviewMaxInputTokens: 25_000 }, response: { ok: true } }
+    let finishSave!: (saved: typeof response) => void
+    mockPatch.mockReturnValueOnce(new Promise<typeof response>(resolve => { finishSave = resolve }))
+
+    const save = vm.saveAdvancedSettings()
+    vm.editedGroupFileReviewMaxInputTokens.value = 30_000
+    finishSave(response)
+    await save
+
+    expect(vm.client.value?.groupFileReviewMaxInputTokens).toBe(25_000)
+    expect(vm.editedGroupFileReviewMaxInputTokens.value).toBe(30_000)
+    expect(vm.isAdvancedSettingsButtonEnabled()).toBe(true)
+  })
+
+  it('uses the default output language when a legacy value is blank or a save clears it', async () => {
+    const vm = await loadClientWith({ ...sampleClient, outputLanguage: '' })
+    expect(vm.editedOutputLanguage.value).toBe('en')
+
+    vm.editedOutputLanguage.value = ''
+    mockPatch.mockResolvedValue({
+      data: { ...sampleClient, outputLanguage: 'en' },
+      response: { ok: true },
+    })
+
+    await vm.saveAdvancedSettings()
+
+    expect(vm.editedOutputLanguage.value).toBe('en')
+    expect(vm.isAdvancedSettingsButtonEnabled()).toBe(false)
+  })
+
   async function loadClientWith(client: Record<string, unknown>) {
     mockGet.mockReset()
     mockGet
@@ -280,7 +404,7 @@ describe('useClientDetailViewModel (FR-007, FR-008, FR-012)', () => {
       { ordinal: 1, configuredModelId: '' },
     ]
 
-    await vm.saveAdvancedSettings()
+    await vm.saveReviewPasses()
 
     const body = mockPatch.mock.calls[0][1].body as Record<string, unknown>
     expect(body.reviewPasses).toEqual([

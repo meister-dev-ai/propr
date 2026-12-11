@@ -19,7 +19,10 @@ public sealed record BudgetDailySpendDto(DateOnly Date, decimal SpentUsd);
 /// <param name="NextResetOn">The day the period resets to zero (first day of the next month, UTC).</param>
 /// <param name="AsOf">The UTC date the spend was computed as of.</param>
 /// <param name="SpentToDateUsd">Estimated USD spent in the period up to and including <paramref name="AsOf" />.</param>
-/// <param name="SpendIsApproximate">True when some usage in the period lacked pricing, so the total is a lower bound.</param>
+/// <param name="SpendIsApproximate">
+///     True when some usage in the period had no price, estimated tokens or a rate that stands in for a missing one, so
+///     the total is approximate. Usage without a price adds nothing to the total.
+/// </param>
 /// <param name="MonthlySoftCapUsd">
 ///     The monthly soft cap in force for the period — the configured cap plus any allowance manual resets granted in
 ///     it — or null when unset (no limit).

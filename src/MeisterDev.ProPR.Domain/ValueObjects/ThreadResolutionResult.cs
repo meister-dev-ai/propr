@@ -32,6 +32,14 @@ namespace MeisterDev.ProPR.Domain.ValueObjects;
 ///     The token fields above hold the total across every call, because that total is what the client is
 ///     billed.
 /// </param>
+/// <param name="AnswerMissing">
+///     <see langword="true" /> when a developer waits for an answer and the evaluation ended without one, because the
+///     model requested more code and the call that was to produce the answer failed or returned no answer. The tokens
+///     are spent, and the thread needs another evaluation.
+/// </param>
+/// <param name="StoppedByBudget">
+///     <see langword="true" /> when a hard budget cap refused a further model call of this evaluation.
+/// </param>
 public sealed record ThreadResolutionResult(
     bool IsResolved,
     string? ReplyText,
@@ -40,7 +48,9 @@ public sealed record ThreadResolutionResult(
     long? CachedInputTokens = null,
     long? CacheWriteTokens = null,
     long? ReasoningTokens = null,
-    IReadOnlyList<ThreadResolutionCall>? Calls = null)
+    IReadOnlyList<ThreadResolutionCall>? Calls = null,
+    bool AnswerMissing = false,
+    bool StoppedByBudget = false)
 {
     /// <summary>How many model calls this evaluation spent.</summary>
     public int ModelCallCount => this.Calls?.Count ?? 1;

@@ -476,6 +476,7 @@ public sealed class ReviewJobsControllerTests
                 {
                     Status = JobStatus.Processing,
                 });
+        jobRepository.SetStoppedAsync(jobId, Arg.Any<CancellationToken>()).Returns(true);
         var controller = CreateController(store, clientId, ClientRole.ClientAdministrator, jobRepository: jobRepository);
 
         var result = await controller.StopReview(jobId, CancellationToken.None);
@@ -610,7 +611,8 @@ public sealed class ReviewJobsControllerTests
             new SubmitReviewByCoordinatesRequest(providerScopePath, providerProjectKey, repositoryId, pullRequestId),
             CancellationToken.None);
 
-        Assert.IsType<BadRequestObjectResult>(result);
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+        Assert.IsType<ReviewCoordinatesErrorResponse>(badRequest.Value);
         await synchronization.DidNotReceive()
             .SynchronizeAsync(Arg.Any<PullRequestSynchronizationRequest>(), Arg.Any<CancellationToken>());
     }

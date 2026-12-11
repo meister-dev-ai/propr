@@ -2,6 +2,8 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Net;
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -98,47 +100,51 @@ public sealed partial class AnthropicMessagesChatClient : INativeProtocolChatCli
         // one saves nothing, and a field assigned with ??= is written by every call that finds it empty.
         using var client = AnthropicTransport.Client(this._http, ProviderHttpPurpose.Runtime);
         using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        // Bounded by the same limit discovery reads under. A Messages response is one document and this family
-        // does not stream, so nothing legitimate approaches it. A body that does is a transport fault, and
-        // parsing the part that arrived would report a truncated answer as the model's own.
-        var (body, truncated) = await ProviderResponseBody
-            .ReadBoundedAsync(response.Content, ProviderResponseBody.MaximumDocumentBytes, cancellationToken)
-            .ConfigureAwait(false);
+        var body = await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
 
-        if (truncated)
-        {
-            throw new HttpRequestException(
-                $"Anthropic's response is longer than the {ProviderResponseBody.MaximumDocumentBytes} bytes this "
-                + "host reads from a response body.",
-                null,
-                HttpStatusCode.BadGateway);
-        }
-
-        if (!response.IsSuccessStatusCode)
-        {
-            // Thrown with the status attached so the shared classifier can decide whether it is worth retrying,
-            // as it does for every other provider, and with what Anthropic wrote, which the driver puts on the
-            // verdict.
-            throw new AnthropicRequestRefusedException(
-                $"Anthropic rejected the request: {DescribeError(body) ?? response.ReasonPhrase}",
-                response.StatusCode,
-                DriverFailureMapper.ReadProviderMessage(body));
-        }
-
-        return ParseResponse(body, this._model.RemoteModelId);
+        return response.IsSuccessStatusCode
+            ? ParseResponse(body, this._model.RemoteModelId)
+            : throw Refused(response, body);
     }
 
     /// <inheritdoc />
     /// <remarks>
-    ///     Streaming is not implemented: the review loop does not stream, and a half-built server-sent-event
-    ///     reader that silently dropped tool calls would be worse than an honest refusal.
+    ///     A stream that ends before its <c>message_stop</c> event raises an error, because the part that arrived
+    ///     would otherwise pass for the complete answer.
     /// </remarks>
-    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
-        CancellationToken cancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        throw new NotSupportedException("The Anthropic driver does not implement streaming responses. Use GetResponseAsync.");
+        ArgumentNullException.ThrowIfNull(messages);
+
+        var payload = this.BuildRequest([.. messages], options);
+        payload["stream"] = true;
+        using var request = this.CreateRequest(payload);
+        using var client = AnthropicTransport.Client(this._http, ProviderHttpPurpose.Runtime);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw Refused(response, await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false));
+        }
+
+        var answer = new AnthropicMessageStream(this._model.RemoteModelId);
+        var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await foreach (var item in SseParser.Create(body).EnumerateAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (answer.Read(ParseEvent(item.Data)) is { } update)
+            {
+                yield return update;
+            }
+
+            if (answer.Ended)
+            {
+                yield break;
+            }
+        }
+
+        throw new HttpRequestException("Anthropic's answer ended before it was complete.");
     }
 
     /// <inheritdoc />
@@ -194,6 +200,45 @@ public sealed partial class AnthropicMessagesChatClient : INativeProtocolChatCli
         if (!request.Headers.Contains(VersionHeaderName))
         {
             request.Headers.TryAddWithoutValidation(VersionHeaderName, AnthropicVersion);
+        }
+    }
+
+    // Bounded by the same limit discovery reads under. A response that is not streamed is one document, so nothing
+    // legitimate approaches the limit. A body that does is a transport fault, and parsing the part that arrived would
+    // report a truncated answer as the model's own.
+    private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var (body, truncated) = await ProviderResponseBody
+            .ReadBoundedAsync(response.Content, ProviderResponseBody.MaximumDocumentBytes, cancellationToken)
+            .ConfigureAwait(false);
+
+        return truncated
+            ? throw new HttpRequestException(
+                $"Anthropic's response is longer than the {ProviderResponseBody.MaximumDocumentBytes} bytes this "
+                + "host reads from a response body.",
+                null,
+                HttpStatusCode.BadGateway)
+            : body;
+    }
+
+    // Carries the status, so the shared classifier can decide whether a retry is worth it, as it does for every other
+    // provider, and what Anthropic wrote, which the driver puts on the verdict.
+    private static AnthropicRequestRefusedException Refused(HttpResponseMessage response, string body) =>
+        new(
+            $"Anthropic rejected the request: {DescribeError(body) ?? response.ReasonPhrase}",
+            response.StatusCode,
+            DriverFailureMapper.ReadProviderMessage(body));
+
+    private static JsonObject ParseEvent(string data)
+    {
+        try
+        {
+            return JsonNode.Parse(data) as JsonObject
+                   ?? throw new HttpRequestException("Anthropic sent an event that is not a JSON object.", null, HttpStatusCode.BadGateway);
+        }
+        catch (JsonException ex)
+        {
+            throw new HttpRequestException("Anthropic sent an event that is not a JSON document.", ex, HttpStatusCode.BadGateway);
         }
     }
 
@@ -692,14 +737,14 @@ public sealed partial class AnthropicMessagesChatClient : INativeProtocolChatCli
         };
     }
 
-    private static Dictionary<string, object?>? ToArguments(JsonNode? input)
+    internal static Dictionary<string, object?>? ToArguments(JsonNode? input)
     {
         return input is JsonObject arguments
             ? arguments.ToDictionary(pair => pair.Key, pair => (object?)pair.Value?.DeepClone())
             : null;
     }
 
-    private static ChatFinishReason? ToFinishReason(string? stopReason)
+    internal static ChatFinishReason? ToFinishReason(string? stopReason)
     {
         return stopReason switch
         {
@@ -715,7 +760,7 @@ public sealed partial class AnthropicMessagesChatClient : INativeProtocolChatCli
     ///     portions; adding them back is the driver's mapping. What leaves here is the vendor's own shape, so a
     ///     mapping that failed to normalize it is visible instead of already undone.
     /// </summary>
-    private static UsageDetails? ToUsage(JsonObject? usage)
+    internal static UsageDetails? ToUsage(JsonObject? usage)
     {
         if (usage is null)
         {
@@ -750,7 +795,7 @@ public sealed partial class AnthropicMessagesChatClient : INativeProtocolChatCli
     ///     the one the vendor states under <c>error.message</c>.
     /// </remarks>
     /// <param name="body">The body the endpoint answered with.</param>
-    private static string? DescribeError(string body)
+    internal static string? DescribeError(string body)
     {
         try
         {
@@ -769,7 +814,7 @@ public sealed partial class AnthropicMessagesChatClient : INativeProtocolChatCli
 
     /// <summary>The text a node holds, or <see langword="null" /> where it holds anything else.</summary>
     /// <param name="node">The node to read.</param>
-    private static string? AsText(JsonNode? node)
+    internal static string? AsText(JsonNode? node)
     {
         return node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
     }

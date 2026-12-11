@@ -1,0 +1,4 @@
+{
+  "description": "Answers after 40 seconds, so a test can stop the turn or restart the API while the model call runs.",
+  "steps": [ { "delayMs": 40000, "text": "Mock slow answer after 40 seconds." } ]
+}

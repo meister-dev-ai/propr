@@ -82,6 +82,17 @@ public interface ITenantAdminService
     ///     Optional replacement per-file byte limits. Null leaves both unchanged; a value set to null inside the
     ///     supplied record puts the installation value back in force.
     /// </param>
+    /// <param name="personalScmTokensEnabled">
+    ///     Optional new state of the permission for personal source-control tokens; <c>null</c> leaves it unchanged.
+    /// </param>
+    /// <param name="chatPolicy">
+    ///     Optional new chat policy; <c>null</c> leaves it unchanged and <see cref="ChatPolicy.InstallationDefault" />
+    ///     returns the decision to the installation variable.
+    /// </param>
+    /// <param name="chatRetentionDays">
+    ///     Optional new retention period of chat conversations in days, from 1 to 365; <c>null</c> leaves it unchanged
+    ///     and 0 returns the tenant to the installation value.
+    /// </param>
     /// <param name="ct">Cancellation token for the operation.</param>
     /// <returns>The updated tenant when found; otherwise <c>null</c>.</returns>
     Task<TenantDto?> PatchAsync(
@@ -95,6 +106,9 @@ public interface ITenantAdminService
         ReasoningCapturePolicy? reasoningCapturePolicy = null,
         TenantBudgetConfigDto? budget = null,
         TenantReviewLimitsDto? reviewLimits = null,
+        bool? personalScmTokensEnabled = null,
+        ChatPolicy? chatPolicy = null,
+        int? chatRetentionDays = null,
         CancellationToken ct = default);
 
     /// <summary>

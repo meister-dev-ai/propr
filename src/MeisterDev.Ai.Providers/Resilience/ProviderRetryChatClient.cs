@@ -90,15 +90,20 @@ public sealed partial class ProviderRetryChatClient : DelegatingChatClient
         // (a Select over a mutating list, say) is not guaranteed to produce it twice.
         var conversation = messages as IList<ChatMessage> ?? messages.ToList();
 
+        var unanswered = false;
         for (var attempt = 1; attempt <= this._policy.MaxAttempts; attempt++)
         {
             try
             {
                 return await base.GetResponseAsync(conversation, options, cancellationToken).ConfigureAwait(false);
             }
+            catch (ProviderCallNotSentException exception) when (unanswered)
+            {
+                throw exception.WithoutStatement();
+            }
             catch (Exception exception) when (ProviderRetryMechanics.IsClassifiable(exception, cancellationToken))
             {
-                await this.ThrowOrWaitAsync(exception, attempt, answerAlreadyStarted: false, cancellationToken)
+                unanswered = await this.ThrowOrWaitAsync(exception, attempt, answerAlreadyStarted: false, unanswered, cancellationToken)
                     .ConfigureAwait(false);
             }
         }
@@ -113,6 +118,7 @@ public sealed partial class ProviderRetryChatClient : DelegatingChatClient
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var conversation = RequireConversation(messages);
+        var unanswered = false;
 
         for (var attempt = 1; attempt <= this._policy.MaxAttempts; attempt++)
         {
@@ -123,15 +129,16 @@ public sealed partial class ProviderRetryChatClient : DelegatingChatClient
 
             try
             {
-                var step = await this.ReadNextAsync(stream, delivered, attempt, cancellationToken).ConfigureAwait(false);
+                var step = await this.ReadNextAsync(stream, delivered, attempt, unanswered, cancellationToken).ConfigureAwait(false);
                 while (step.Update is not null)
                 {
                     delivered = true;
                     yield return step.Update;
-                    step = await this.ReadNextAsync(stream, delivered, attempt, cancellationToken).ConfigureAwait(false);
+                    step = await this.ReadNextAsync(stream, delivered, attempt, unanswered, cancellationToken).ConfigureAwait(false);
                 }
 
                 retry = step.Retry;
+                unanswered = step.Unanswered;
             }
             finally
             {
@@ -165,24 +172,30 @@ public sealed partial class ProviderRetryChatClient : DelegatingChatClient
     /// <param name="stream">The attempt being read.</param>
     /// <param name="delivered">Whether an update from this attempt has already reached the caller.</param>
     /// <param name="attempt">The attempt number, counted from one.</param>
+    /// <param name="unanswered">Whether an earlier attempt ended without an answer of the provider.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The update read, or an empty step saying whether another attempt should be made.</returns>
     private async Task<StreamStep> ReadNextAsync(
         IAsyncEnumerator<ChatResponseUpdate> stream,
         bool delivered,
         int attempt,
+        bool unanswered,
         CancellationToken cancellationToken)
     {
         try
         {
             return await stream.MoveNextAsync().ConfigureAwait(false)
-                ? new StreamStep(stream.Current, false)
-                : new StreamStep(null, false);
+                ? new StreamStep(stream.Current, false, unanswered)
+                : new StreamStep(null, false, unanswered);
+        }
+        catch (ProviderCallNotSentException exception) when (unanswered)
+        {
+            throw exception.WithoutStatement();
         }
         catch (Exception exception) when (ProviderRetryMechanics.IsClassifiable(exception, cancellationToken))
         {
-            await this.ThrowOrWaitAsync(exception, attempt, delivered, cancellationToken).ConfigureAwait(false);
-            return new StreamStep(null, true);
+            unanswered = await this.ThrowOrWaitAsync(exception, attempt, delivered, unanswered, cancellationToken).ConfigureAwait(false);
+            return new StreamStep(null, true, unanswered);
         }
     }
 
@@ -193,11 +206,14 @@ public sealed partial class ProviderRetryChatClient : DelegatingChatClient
     /// <param name="exception">The failure the attempt threw.</param>
     /// <param name="attempt">The attempt that failed, counted from one.</param>
     /// <param name="answerAlreadyStarted">Whether part of a streamed answer has already reached the caller.</param>
+    /// <param name="unanswered">Whether an earlier attempt ended without an answer of the provider.</param>
     /// <param name="cancellationToken">The caller's token.</param>
-    private async Task ThrowOrWaitAsync(
+    /// <returns>Whether this or an earlier attempt ended without an answer of the provider.</returns>
+    private async Task<bool> ThrowOrWaitAsync(
         Exception exception,
         int attempt,
         bool answerAlreadyStarted,
+        bool unanswered,
         CancellationToken cancellationToken)
     {
         var verdict = this._classify(exception);
@@ -206,13 +222,18 @@ public sealed partial class ProviderRetryChatClient : DelegatingChatClient
             throw this.Fail(exception, verdict, attempt);
         }
 
-        await this.WaitBeforeRetryAsync(verdict, attempt, cancellationToken).ConfigureAwait(false);
+        // A provider that answers with an error did not run the call. After a timeout or a broken connection, the provider
+        // can have received the call and charged it.
+        unanswered |= verdict is { HttpStatus: null, IsThrottled: false };
+        await this.WaitBeforeRetryAsync(verdict, attempt, unanswered, cancellationToken).ConfigureAwait(false);
+        return unanswered;
     }
 
     /// <summary>One step of a streaming attempt: an update to hand on, or the reason there is none.</summary>
     /// <param name="Update">The update read, or <see langword="null" /> when this attempt produced no more.</param>
     /// <param name="Retry">Whether the attempt ended in a failure that another attempt may get past.</param>
-    private readonly record struct StreamStep(ChatResponseUpdate? Update, bool Retry);
+    /// <param name="Unanswered">Whether an attempt ended without an answer of the provider.</param>
+    private readonly record struct StreamStep(ChatResponseUpdate? Update, bool Retry, bool Unanswered);
 
     private ProviderCallFailedException Fail(Exception exception, ProviderFailureVerdict verdict, int attempts)
     {
@@ -224,7 +245,7 @@ public sealed partial class ProviderRetryChatClient : DelegatingChatClient
             exception);
     }
 
-    private async Task WaitBeforeRetryAsync(ProviderFailureVerdict verdict, int attempt, CancellationToken cancellationToken)
+    private async Task WaitBeforeRetryAsync(ProviderFailureVerdict verdict, int attempt, bool unanswered, CancellationToken cancellationToken)
     {
         var delay = ProviderRetryMechanics.Delay(this._policy, verdict, attempt);
         if (this._logger is not null)
@@ -234,7 +255,8 @@ public sealed partial class ProviderRetryChatClient : DelegatingChatClient
 
         if (delay > TimeSpan.Zero)
         {
-            await Task.Delay(delay, this._timeProvider, cancellationToken).ConfigureAwait(false);
+            var wait = Task.Delay(delay, this._timeProvider, cancellationToken);
+            await (unanswered ? wait : ProviderCallNotSentException.DuringAsync(new ValueTask(wait))).ConfigureAwait(false);
         }
     }
 

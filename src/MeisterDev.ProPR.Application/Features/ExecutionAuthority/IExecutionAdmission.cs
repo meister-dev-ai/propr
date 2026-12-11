@@ -1,6 +1,7 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.Features.Chat;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Domain.Entities;
 
@@ -30,4 +31,11 @@ public interface IExecutionAdmission
     /// <param name="job">The claimed mention reply.</param>
     /// <param name="ct">The cancellation token.</param>
     Task<ExecutionAdmissionResult> AdmitMentionReplyAsync(MentionReplyJob job, CancellationToken ct = default);
+
+    /// <summary>Asks whether ProPR may store a message of the chat and queue the turn that answers it.</summary>
+    /// <param name="turnId">The identifier that the turn gets.</param>
+    /// <param name="clientId">The client of the conversation.</param>
+    /// <param name="pullRequest">The pull request of a PR chat as the pull request list of the client holds it, or null.</param>
+    /// <param name="ct">The cancellation token.</param>
+    Task<ExecutionAdmissionResult> AdmitChatTurnAsync(Guid turnId, Guid clientId, ChatIndexedPullRequest? pullRequest, CancellationToken ct = default);
 }

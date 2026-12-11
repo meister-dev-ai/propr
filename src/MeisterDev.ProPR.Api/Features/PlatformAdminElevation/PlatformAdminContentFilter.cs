@@ -23,7 +23,9 @@ namespace MeisterDev.ProPR.Api.Features.PlatformAdminElevation;
 ///     <para>
 ///         After the action succeeded, the filter records every read the request registered under an elevation in the
 ///         audit history of the tenant, before the answer is written. When the record cannot be written, the answer is
-///         replaced by 503, so no content reaches a platform administrator without a record.
+///         replaced by 503, so no content reaches a platform administrator without a record. An action classified as a
+///         write is recorded before it runs, and when that record fails, the filter answers 503 and the action does not
+///         run.
 ///     </para>
 ///     <para>
 ///         For a platform administrator, the filter answers a content request itself and does not run the action when
@@ -68,7 +70,36 @@ public sealed partial class PlatformAdminContentFilter(ILogger<PlatformAdminCont
                 return;
             }
 
-            PlatformAdminContent.Use(http, grant, classification.Resource, scope.ReviewJobId);
+            if (classification.Writes)
+            {
+                // A write that reached the provider cannot be withheld afterwards, so ProPR records the request first and
+                // sends nothing when the record fails.
+                var target = context.ActionArguments.Values.OfType<IAuditedWriteTarget>()
+                    .Select(argument => argument.DescribeWriteTarget())
+                    .FirstOrDefault(description => description is not null);
+                PlatformAdminContent.UseForWrite(http, grant, classification.Resource, target);
+                try
+                {
+                    await PlatformAdminContent.RecordPendingReadsAsync(http, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    LogWriteRecordFailed(logger, http.Request.Path, ex);
+                    context.Result = new ObjectResult(
+                        new
+                        {
+                            error = "ProPR could not record this write in the audit history of the tenant, so it sent nothing to the provider. Try again.",
+                        })
+                    {
+                        StatusCode = StatusCodes.Status503ServiceUnavailable,
+                    };
+                    return;
+                }
+            }
+            else
+            {
+                PlatformAdminContent.Use(http, grant, classification.Resource, scope.ReviewJobId);
+            }
         }
 
         var executed = await next();
@@ -162,6 +193,11 @@ public sealed partial class PlatformAdminContentFilter(ILogger<PlatformAdminCont
         Level = LogLevel.Error,
         Message = "ProPR could not record a content read of a platform administrator at {Path}; the answer was withheld")]
     private static partial void LogReadRecordFailed(ILogger logger, PathString path, Exception ex);
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "ProPR could not record a write request of a platform administrator at {Path}; the write was not sent")]
+    private static partial void LogWriteRecordFailed(ILogger logger, PathString path, Exception ex);
 
     /// <summary>The client of a content request, or the answer the filter sends when it cannot establish one.</summary>
     private sealed record ContentScope(Guid? ClientId, Guid? ReviewJobId, IActionResult? Answer);

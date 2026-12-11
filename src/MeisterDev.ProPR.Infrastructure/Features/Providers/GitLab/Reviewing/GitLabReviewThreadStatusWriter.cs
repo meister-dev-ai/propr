@@ -60,15 +60,15 @@ internal sealed partial class GitLabReviewThreadStatusWriter(
 
         // GitLab takes the target state as a query parameter on the discussion, and applies it to the whole
         // thread rather than to a single note.
-        using var request = GitLabConnectionVerifier.CreateAuthenticatedRequest(
-            GitLabConnectionVerifier.BuildApiUri(
-                host,
-                $"/projects/{Uri.EscapeDataString(thread.Review.Repository.ExternalRepositoryId)}/merge_requests/{thread.Review.Number}/discussions/{Uri.EscapeDataString(discussionId)}",
-                resolved ? "resolved=true" : "resolved=false"),
+        using var response = await GitLabCommentTransport.SetResolvedAsync(
+            httpClientFactory,
+            host,
             context.Connection.Secret,
-            HttpMethod.Put);
-
-        using var response = await httpClientFactory.CreateClient("GitLabProvider").SendAsync(request, ct);
+            thread.Review.Repository.ExternalRepositoryId,
+            thread.Review.Number,
+            discussionId,
+            resolved,
+            ct);
         await EnsureResolutionAppliedAsync(response, discussionId, thread.Review.Number, resolved, ct);
 
         LogThreadStatusUpdated(this._logger, discussionId, thread.Review.Number, status);

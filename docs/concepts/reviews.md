@@ -7,34 +7,43 @@ live in the repository, not in ProPR, are on
 
 ## PR review screen
 
-Open a pull request from **Reviews**. The toolbar contains **Back to reviews**, the pull request number,
-and the **Stats**, **Conversation**, **Browser**, and licensed **Code Quality** tabs. Stats shows review
-jobs, thread passes, tokens, costs, and memory records.
+Open a pull request from **Reviews** or from **Pull Requests**. The toolbar contains a link back to the list
+that opened the pull request, the title and number of the pull request, and the **Conversation**, **Changes**,
+**Reviews**, and licensed **Code Quality** tabs. Below the toolbar, ProPR shows the branches and the author, and
+for a pull request of the pull request list also the build status, the votes and a link to the pull request on
+the provider. When several of your clients reach the pull request, a selector in the toolbar chooses the client
+whose data the view shows. Reviews shows the review jobs of every client that you can read, thread passes,
+tokens, costs, and the memory records of the selected client.
 
-Stats reads paged review summaries and up to 50 thread passes. Token totals use stored job usage, with
+Reviews reads paged review summaries and up to 50 thread passes. Token totals use stored job usage, with
 protocol totals supplying missing values. Memory details are limited to 50 originating and 50 contributing
 records. The originating count includes all matching records. Full result and protocol bodies are available
 through their detail views.
 
-The Browser tab uses the available content height. A row above the file tree and the diff pane holds the
+The Changes tab uses the available content height. A row above the file tree and the diff pane holds the
 file search and the filters. Search matches file names and paths without regard to case. Finding filters
 select files with findings, without findings, or with comments. Code Insights adds filters for finding
 kind, classification, risk severity, impact, likelihood, confidence and outcome. Combined filters require
 recorded details and must match the same finding. **Clear filters** restores the file list.
 
 The file tree and the diff pane scroll independently. Dragging the border between them changes the width
-of the file tree, and the button at the start of the filter row hides or shows the file tree. The browser
-keeps the width, the hidden file tree and the chosen diff layout for later visits.
+of the file tree, and the button at the start of the filter row hides or shows the file tree. The tab keeps
+the width, the hidden file tree, the chosen diff layout and the line wrapping for later visits.
 
 The diff pane shows the diffs of all files that match the filters, in the order of the file tree, and adds
 the diffs of further files when it is scrolled near its end. Selecting a folder limits the diff pane to the
 files in that folder and its subfolders. Selecting a file shows only the diff of that file. **All files**
 above the diffs returns to every file that matches the filters, and the diff pane also returns to all files
-when the filters exclude the selected folder or file. **Split** and **Unified** apply to every diff in the
-pane. On narrow screens, **Files** opens the file tree, **Filters** opens the filters, and selecting a file
-or folder returns to the diffs.
+when the filters exclude the selected folder or file. **Split**, **Unified** and **Wrap lines** apply to
+every diff in the pane. On narrow screens, **Files** opens the file tree, **Filters** opens the filters, and
+selecting a file or folder returns to the diffs.
 
-Retained user and ProPR comments appear next to their new-side lines in both Unified and Split layouts.
+With live changes, each file header and each file and folder of the file tree has a checkbox that marks files as
+reviewed. The checkbox of a folder marks the files below it that the filters show. A reviewed file shows its
+header alone until you open it, and the counter next to **Wrap lines** gives the number of reviewed files among
+the shown files.
+
+User and ProPR comments appear next to their new-side lines in both Unified and Split layouts.
 Comments whose lines are absent from the diff appear under **Unanchored comments** below the diff of their
 file. Comments keep the formatting they have on the pull request, and the assessment details that ProPR
 posts with a finding appear as a collapsible table.
@@ -46,13 +55,13 @@ Recorded thread IDs take precedence when matching comments to findings. Text mat
 provider identities but cannot override conflicting IDs. The Outcome filter matches recorded dispositions
 and duplicate rejection reasons; a Dismissed finding rejected as Redundant appears under both selections.
 
-Finding counts include recorded findings and AI-rooted retained threads without a matching record.
-Repeated copies of the same retained thread count once. Threads with distinct recorded identities remain
+Finding counts include recorded findings and AI-rooted threads without a matching record.
+Repeated copies of the same thread count once. Threads with distinct recorded identities remain
 separate observations even when their comment text matches.
 When thread and comment IDs are unavailable, identical job, location, and text snapshots count once;
 different locations or messages remain separate observations.
 
-Finding details load when Browser opens and refresh when review history changes. The last successful details
+Finding details load when Conversation or Changes opens and refresh when review history changes. The last successful details
 for the same pull request remain visible with the loading or failure notice during a refresh. A failed metadata
 read leaves the diff and discussion available and offers **Retry**. Retention settings determine which files
 and comments are available; see
@@ -187,7 +196,7 @@ assessed risk out of the pull request.
 
 ```mermaid
 flowchart TD
-    A["Fetch the pull request diff"] --> B["Review each changed file"]
+    A["Fetch the pull request diff"] --> B["Review changed files or groups"]
     B --> C["Validate comment structure"]
     C --> D["Relevance filter"]
     D --> E["Check against past thread decisions"]
@@ -197,10 +206,28 @@ flowchart TD
     H --> I["Post comments and the summary"]
 ```
 
-**Per file.** ProPR reviews each changed file separately, in parallel, each in its own conversation with
-the model. It skips files matched by the repository's [exclusion patterns](repository-configuration.md),
+**Per file.** By default, ProPR reviews each changed file in its own conversation with the model.
+It skips files matched by the repository's [exclusion patterns](repository-configuration.md),
 files that the pull request only moves or renames, and files whose estimated input would not fit the model's
 context budget. All three skips are recorded in the job protocol.
+
+**Grouped files.** Turn on **Group file reviews (experimental)** in the client's System settings to let
+changed files with call dependencies share a baseline review. ProPR uses Roslyn for C# and Tree-sitter
+for supported languages. The planner uses available receiver and import information to find connections
+between changed files. It prioritizes pairs with more calls across them. Files without a resolved connection
+use the individual review path.
+
+**Group review input token limit** defaults to 80,000 estimated tokens and accepts values from 1,000 to
+100,000. ProPR uses the highest effort tier among the members and reserves room for output and tools.
+The shared review uses the baseline review policy, member diffs, and the prefetched code and caller context
+that fit. Large groups split to fit the selected model. When the member guidance or the review transcript
+exceeds the budget, ProPR tries reducing supplementary context before falling back to individual file
+reviews. A finding that cannot be assigned to a member also triggers individual reviews.
+
+New jobs capture these settings at intake. The execution trace lists each group's member files. Runner
+group summaries appear when the group finishes, and the runner trace batches contain its detailed events.
+Findings retain their original file and line.
+Configured additional passes keep their existing scope.
 
 **Moved files.** A file counts as moved without changes when the provider reports it as renamed with its previous
 path and ProPR confirms that its content did not change. With a repository workspace and on a runner, ProPR compares
@@ -404,6 +431,12 @@ and records that it was written past the threshold. A hard cap makes ProPR post 
 budget for the period is used up, without calling the model. A stopped answer is not held for a restart.
 The job ends there; ask again once an administrator raises the cap. An answer whose increment cannot be
 determined counts toward the client and pull-request totals, and toward no per-increment cap.
+
+**Approximate spend.** The Spend view of a client marks the spend of a month as approximate when part of the
+usage has no price, has estimated tokens, or is priced with a rate that stands in for a missing one, such as
+the input rate for cached input. Usage without a price adds nothing to the spend and to the caps. Estimated
+tokens, such as those of a chat answer that the user stopped before the provider reported its usage, add
+their estimated cost. ProPR checks the monthly caps of the client and the tenant against the same spend.
 
 **Review limits in detail.** ProPR measures a review after the repository is fetched and the files carried forward
 from an earlier review are removed, and before any model call. A renamed file counts the lines and the diff that

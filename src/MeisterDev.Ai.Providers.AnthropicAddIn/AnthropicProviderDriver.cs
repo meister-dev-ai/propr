@@ -234,7 +234,7 @@ public sealed class AnthropicProviderDriver : IAiProviderDriver
         // Provider-managed sessions and background responses are OpenAI-specific affordances with no Messages-API
         // equivalent, so nothing is claimed on Anthropic's behalf. Prompt caching is claimed because the native
         // client actually marks a breakpoint — going through a proxy is where that gets lost.
-        return ProviderRuntimeCapabilities.None with { SupportsPromptCaching = true };
+        return ProviderRuntimeCapabilities.None with { SupportsPromptCaching = true, SupportsStreaming = true };
     }
 
     /// <inheritdoc />

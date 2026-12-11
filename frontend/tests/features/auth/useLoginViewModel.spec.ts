@@ -6,13 +6,25 @@ import type { AuthOptions } from '@/services/authOptionsService'
 
 const routerPushMock = vi.fn()
 const establishSessionMock = vi.fn(async () => {})
+const routeQuery: Record<string, unknown> = {}
 
-vi.mock('vue-router', () => ({
-  useRouter: () => ({
-    push: routerPushMock,
-    resolve: (to: { name: string }) => ({ href: to.name === 'login-callback' ? '/login/callback' : '/' }),
-  }),
-}))
+vi.mock('vue-router', async () => {
+  const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
+  const page = { template: '<div />' }
+  // The addresses come from a router with the routes the view model names, so the tests read the encoding of the router.
+  const resolver = actual.createRouter({
+    history: actual.createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'home', component: page },
+      { path: '/login/callback', name: 'login-callback', component: page },
+      { path: '/tenants/:tenantSlug/login', name: 'tenant-login', component: page },
+    ],
+  })
+  return {
+    useRouter: () => ({ push: routerPushMock, resolve: resolver.resolve }),
+    useRoute: () => ({ query: routeQuery }),
+  }
+})
 
 vi.mock('@/composables/useSession', () => ({
   useSession: () => ({ establishSession: establishSessionMock }),
@@ -25,12 +37,15 @@ vi.mock('@/services/authOptionsService', () => ({
 }))
 
 import { useLoginViewModel } from '@/features/auth/view-models/useLoginViewModel'
+import { takeSignInDestination } from '@/features/auth/signInDestination'
 
 describe('useLoginViewModel (FR-007, FR-008, FR-012)', () => {
   beforeEach(() => {
     routerPushMock.mockReset()
     establishSessionMock.mockReset()
     establishSessionMock.mockResolvedValue(undefined)
+    delete routeQuery.redirect
+    takeSignInDestination()
   })
 
   it('rejects empty username with validationError', async () => {
@@ -66,6 +81,54 @@ describe('useLoginViewModel (FR-007, FR-008, FR-012)', () => {
     expect(establishSessionMock).toHaveBeenCalledWith({ accessToken: 'a', refreshToken: 'r' })
     expect(routerPushMock).toHaveBeenCalledWith({ name: 'home' })
     expect(vm.loading.value).toBe(false)
+  })
+
+  it('stores the destination in the redirect query before it opens the start page', async () => {
+    routeQuery.redirect = '/reviews?state=open#latest'
+    // The start page takes the destination while the navigation runs, so the mock takes it at the same moment.
+    let destinationAtNavigation: string | undefined
+    routerPushMock.mockImplementation(async () => { destinationAtNavigation = takeSignInDestination() })
+    const vm = useLoginViewModel({
+      loginService: vi.fn(async () => ({ accessToken: 'a' })),
+      authOptionsService: vi.fn(async () => null),
+      autoLoadAuthOptions: false,
+    })
+    vm.username.value = 'user'
+    vm.password.value = 'pass'
+
+    await vm.submitLogin()
+    expect(routerPushMock).toHaveBeenCalledWith({ name: 'home' })
+    expect(destinationAtNavigation).toBe('/reviews?state=open#latest')
+  })
+
+  it('stores no destination when the password sign-in fails', async () => {
+    routeQuery.redirect = '/reviews'
+    const vm = useLoginViewModel({
+      loginService: vi.fn(async () => { throw new Error('network down') }),
+      authOptionsService: vi.fn(async () => null),
+      autoLoadAuthOptions: false,
+    })
+    vm.username.value = 'user'
+    vm.password.value = 'pass'
+
+    await vm.submitLogin()
+    expect(takeSignInDestination()).toBeUndefined()
+  })
+
+  it('stores the destination when the user starts a sign-in through an identity provider', () => {
+    routeQuery.redirect = '/jobs/job-1/protocol'
+    const vm = useLoginViewModel({ loginService: vi.fn(), authOptionsService: vi.fn(async () => null), autoLoadAuthOptions: false })
+
+    vm.keepSignInDestination()
+    expect(takeSignInDestination()).toBe('/jobs/job-1/protocol')
+  })
+
+  it('does not store an external address from the redirect query', () => {
+    routeQuery.redirect = 'https://evil.example/'
+    const vm = useLoginViewModel({ loginService: vi.fn(), authOptionsService: vi.fn(async () => null), autoLoadAuthOptions: false })
+
+    vm.keepSignInDestination()
+    expect(takeSignInDestination()).toBeUndefined()
   })
 
   it('surfaces invalid-credentials authError without redirect', async () => {
@@ -188,6 +251,81 @@ describe('useLoginViewModel (FR-007, FR-008, FR-012)', () => {
       name: 'tenant-login',
       params: { tenantSlug: 'acme' },
     })
+  })
+
+  it('stores the destination and passes it on before it opens the sign-in page of a tenant', async () => {
+    routeQuery.redirect = '/reviews'
+    // A fresh module instance holds no copy in memory and reads the session storage at the start of the navigation, as
+    // the callback page does after the identity provider.
+    let storedAtNavigation: string | undefined
+    routerPushMock.mockImplementation(async () => {
+      vi.resetModules()
+      storedAtNavigation = (await import('@/features/auth/signInDestination')).takeSignInDestination()
+    })
+    const vm = useLoginViewModel({ loginService: vi.fn(), authOptionsService: vi.fn(async () => null), autoLoadAuthOptions: false })
+    vm.tenantSlug.value = 'acme'
+
+    await vm.submitTenantLogin()
+    expect(routerPushMock).toHaveBeenCalledWith({
+      name: 'tenant-login',
+      params: { tenantSlug: 'acme' },
+      query: { redirect: '/reviews' },
+    })
+    expect(storedAtNavigation).toBe('/reviews')
+  })
+
+  it('returns from the identity providers to a callback address that carries the destination', async () => {
+    const pullRequestLink = '/pull-requests/view?provider=forgejo&host=https%3A%2F%2Fgit.example.com&repository=7&number=42'
+    routeQuery.redirect = pullRequestLink
+    const platformAdminSignInUrl = vi.fn((returnUrl: string) => `/platform-admin?returnUrl=${encodeURIComponent(returnUrl)}`)
+    const provisionedUserSignInUrl = vi.fn((returnUrl: string) => `/provisioned-user?returnUrl=${encodeURIComponent(returnUrl)}`)
+    const vm = useLoginViewModel({
+      loginService: vi.fn(),
+      authOptionsService: vi.fn(async () => ({
+        edition: 'commercial' as const,
+        availableSignInMethods: ['sso'],
+        capabilities: [],
+        publicBaseUrl: null,
+        platformAdminSignIn: { displayName: 'Meister DEV staff' },
+        provisionedUserSignIn: { displayName: 'Meister DEV' },
+      }) as AuthOptions),
+      autoLoadAuthOptions: false,
+      platformAdminSignInUrl,
+      provisionedUserSignInUrl,
+    })
+
+    await vm.loadAuthOptions()
+    expect(vm.platformAdminSignInHref.value).not.toBe('')
+    expect(vm.provisionedUserSignInHref.value).not.toBe('')
+
+    for (const builder of [platformAdminSignInUrl, provisionedUserSignInUrl]) {
+      const returnUrl = new URL(builder.mock.calls[0]![0])
+      expect(returnUrl.origin).toBe(window.location.origin)
+      expect(returnUrl.pathname).toBe('/login/callback')
+      expect(returnUrl.searchParams.get('redirect')).toBe(pullRequestLink)
+    }
+  })
+
+  it('returns from the identity providers to a callback address without a query when there is no destination', async () => {
+    routeQuery.redirect = 'https://evil.example/'
+    const platformAdminSignInUrl = vi.fn((returnUrl: string) => `/platform-admin?returnUrl=${encodeURIComponent(returnUrl)}`)
+    const vm = useLoginViewModel({
+      loginService: vi.fn(),
+      authOptionsService: vi.fn(async () => ({
+        edition: 'commercial' as const,
+        availableSignInMethods: ['sso'],
+        capabilities: [],
+        publicBaseUrl: null,
+        platformAdminSignIn: { displayName: 'Meister DEV staff' },
+        provisionedUserSignIn: null,
+      }) as AuthOptions),
+      autoLoadAuthOptions: false,
+      platformAdminSignInUrl,
+    })
+
+    await vm.loadAuthOptions()
+    expect(vm.platformAdminSignInHref.value).not.toBe('')
+    expect(platformAdminSignInUrl).toHaveBeenCalledWith(`${window.location.origin}/login/callback`)
   })
 
   it('offers the identity provider for platform administrators with an address that returns to the callback page', async () => {

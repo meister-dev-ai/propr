@@ -12,6 +12,17 @@ export type RetainedFile = components['schemas']['RetainedFileDto']
 export type RetainedFileDiff = components['schemas']['RetainedFileDiffDto']
 
 /**
+ * A changed file as the Browser shows it. A file of the live file list adds the old path of a renamed file, the line
+ * counts where the provider lists them, and the head commit of the earlier review that its diff is compared with.
+ */
+export type BrowserFile = RetainedFile & {
+  originalPath?: string | null
+  additions?: number | null
+  deletions?: number | null
+  compareTo?: string | null
+}
+
+/**
  * The diff renderer (JobProtocolDiffViewer) consumes the richer FileDiffDto shape that
  * carries an `availability` discriminator. The retained-archive endpoint returns the
  * leaner RetainedFileDiffDto, so the composable adapts one to the other rather than
@@ -39,8 +50,8 @@ export interface UseRetainedPrData {
   error: Ref<string | null>
   /** Retained discussion threads (human + AI comments), in provider order. */
   threads: Ref<RetainedThread[]>
-  /** Retained changed files (newest revision per path, no diff text). */
-  files: Ref<RetainedFile[]>
+  /** Changed files without diff text: the retained files (newest revision per path) or the files of a live read. */
+  files: Ref<BrowserFile[]>
   /**
    * True when retention yielded nothing to show: retention is disabled or the archive is empty.
    * The view renders a calm empty state.

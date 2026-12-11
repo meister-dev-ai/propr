@@ -5,6 +5,7 @@ using MeisterDev.ProPR.Api.Extensions;
 using MeisterDev.ProPR.Api.Features.Reviewing.Contracts;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.RestartReviewJob;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.StopReviewJob;
+using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.StopReviewsByCoordinates;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.SubmitReviewByCoordinates;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.SubmitReviewJob;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Dtos;
@@ -122,7 +123,7 @@ public sealed partial class ReviewJobsController(
         SubmitReviewJobResult result;
         try
         {
-            result = await submitReviewJobHandler.HandleAsync(new SubmitReviewJobCommand(clientId, intakeRequest), ct);
+            result = await submitReviewJobHandler.HandleAsync(new SubmitReviewJobCommand(clientId, intakeRequest, IsExplicitRequest: true), ct);
         }
         catch (InvalidOperationException ex)
         {
@@ -161,21 +162,31 @@ public sealed partial class ReviewJobsController(
     ///         at least <see cref="ClientRole.ClientUser" /> for the client may trigger a review, matching
     ///         restart, which also spends money and is deliberately not administrator-gated.
     ///     </para>
+    ///     <para>
+    ///         When no configuration covers the coordinates, a repository that the pull request list found in
+    ///         an enabled scope of an active connection of this client covers them. Such a review runs with
+    ///         the client's defaults: the client's review strategy, every code-knowledge source of the client,
+    ///         the model's own temperature, and the exclusions and instructions of the repository. A review
+    ///         requested here also ends a pause of automatic reviews that a stop recorded for the pull request.
+    ///         A request with a tenant machine credential gets no such coverage, because the repository limit of
+    ///         the hosted platform counts enabled review targets only.
+    ///     </para>
     /// </remarks>
     /// <param name="clientId">ID of the client on whose behalf the review is triggered.</param>
     /// <param name="request">The pull request's coordinates.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <response code="202">A review job was queued. The response carries its <c>jobId</c>.</response>
-    /// <response code="400">One of the coordinates is missing or empty.</response>
+    /// <response code="400">The body cannot be read, or one of the coordinates is missing, empty or too long.</response>
     /// <response code="401">Missing or invalid credentials.</response>
-    /// <response code="403">Caller lacks <c>ClientUser</c> for the client, or no configuration covers the coordinates.</response>
+    /// <response code="403">Caller lacks <c>ClientUser</c> for the client, or neither a configuration nor an enabled scope covers the coordinates.</response>
     /// <response code="404">The provider reports no such pull request.</response>
     /// <response code="409">A review is already running at this revision, or the pull request cannot be reviewed.</response>
     /// <response code="500">The review could not be admitted or submitted.</response>
     /// <response code="502">The provider could not be asked for the pull request's current revision.</response>
     [HttpPost("/clients/{clientId:guid}/reviewing/jobs/by-coordinates")]
+    [ReviewCoordinatesBindingError]
     [ProducesResponseType(typeof(ReviewByCoordinatesResponse), StatusCodes.Status202Accepted)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ReviewCoordinatesErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ReviewByCoordinatesResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ReviewByCoordinatesResponse), StatusCodes.Status404NotFound)]
@@ -203,26 +214,18 @@ public sealed partial class ReviewJobsController(
                 : roleCheck;
         }
 
-        if (request is null ||
-            string.IsNullOrWhiteSpace(request.ProviderScopePath) ||
-            string.IsNullOrWhiteSpace(request.ProviderProjectKey) ||
-            string.IsNullOrWhiteSpace(request.RepositoryId) ||
-            request.PullRequestId is null or < 1)
+        if (ReviewCoordinatesRequestValidation.Validate(request, out var coordinates) is { } coordinatesError)
         {
-            return this.BadRequest(
-                new
-                {
-                    error = "providerScopePath, providerProjectKey, repositoryId and pullRequestId are required.",
-                });
+            return this.BadRequest(new ReviewCoordinatesErrorResponse(coordinatesError));
         }
 
         var result = await submitReviewByCoordinatesHandler.HandleAsync(
             new SubmitReviewByCoordinatesCommand(
                 clientId,
-                request.ProviderScopePath,
-                request.ProviderProjectKey,
-                request.RepositoryId,
-                request.PullRequestId.Value,
+                coordinates.ProviderScopePath,
+                coordinates.ProviderProjectKey,
+                coordinates.RepositoryId,
+                coordinates.PullRequestId,
                 IsCustomerRequest: this.HttpContext.Items.ContainsKey("TenantMachineAuthorized")),
             ct);
 
@@ -240,7 +243,7 @@ public sealed partial class ReviewJobsController(
             case SubmitReviewByCoordinatesOutcome.NotSubmittable:
                 return this.Conflict(response);
             case SubmitReviewByCoordinatesOutcome.Submitted:
-                LogReviewJobCreated(logger, result.JobId ?? Guid.Empty, request.PullRequestId.Value);
+                LogReviewJobCreated(logger, result.JobId ?? Guid.Empty, coordinates.PullRequestId);
                 return this.Accepted(response);
             case SubmitReviewByCoordinatesOutcome.SubmissionFailed:
             default:
@@ -248,6 +251,64 @@ public sealed partial class ReviewJobsController(
                 // Reporting it as success would hand the caller a job id that does not exist.
                 return this.StatusCode(StatusCodes.Status500InternalServerError, response);
         }
+    }
+
+    /// <summary>Stop the reviews of a pull request identified by its coordinates and pause its automatic reviews.</summary>
+    /// <remarks>
+    ///     ProPR stops every running, queued, budget-held and admission-held review job of the pull request in this
+    ///     client and records the head commit of the pull request. The crawl and the webhooks of the client create no
+    ///     review of the pull request while its head commit stays the same. A new head commit ends the pause, and so
+    ///     does a review that a user starts. ProPR removes the pause when the pull request is merged or closed. A
+    ///     blocked pull request stays blocked; blocking is a separate action that lasts until an administrator lifts it. Any user with at least <c>ClientUser</c> for the client may stop reviews this way,
+    ///     because a user with that role can also start them.
+    /// </remarks>
+    /// <param name="clientId">The client whose review jobs are stopped.</param>
+    /// <param name="request">The pull request's coordinates.</param>
+    /// <param name="stopReviewsHandler">The handler that stops the jobs and records the pause.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="200">The jobs were stopped and the pause was recorded. The list of stopped jobs can be empty.</response>
+    /// <response code="400">The body cannot be read, or one of the coordinates is missing, empty or too long.</response>
+    /// <response code="401">Missing or invalid credentials.</response>
+    /// <response code="403">Caller lacks <c>ClientUser</c> for the client.</response>
+    [HttpPost("/clients/{clientId:guid}/reviewing/jobs/by-coordinates/stop")]
+    [ReviewCoordinatesBindingError]
+    [ProducesResponseType(typeof(ReviewsStoppedByCoordinatesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ReviewCoordinatesErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> StopReviewsByCoordinates(
+        Guid clientId,
+        [FromBody] SubmitReviewByCoordinatesRequest request,
+        [FromServices] StopReviewsByCoordinatesHandler stopReviewsHandler,
+        CancellationToken ct)
+    {
+        var roleCheck = AuthHelpers.RequireClientRole(this.HttpContext, clientId, ClientRole.ClientUser);
+        if (roleCheck is not null)
+        {
+            return roleCheck;
+        }
+
+        if (ReviewCoordinatesRequestValidation.Validate(request, out var coordinates) is { } coordinatesError)
+        {
+            return this.BadRequest(new ReviewCoordinatesErrorResponse(coordinatesError));
+        }
+
+        var result = await stopReviewsHandler.HandleAsync(
+            new StopReviewsByCoordinatesCommand(
+                clientId,
+                coordinates.ProviderScopePath.Trim(),
+                coordinates.ProviderProjectKey.Trim(),
+                coordinates.RepositoryId.Trim(),
+                coordinates.PullRequestId,
+                AuthHelpers.GetUserId(this.HttpContext)),
+            ct);
+
+        foreach (var jobId in result.StoppedJobIds)
+        {
+            LogReviewJobStopped(logger, jobId);
+        }
+
+        return this.Ok(new ReviewsStoppedByCoordinatesResponse(result.StoppedJobIds, result.HeadSha));
     }
 
     /// <summary>Manually restart a failed or budget-blocked review job or thread pass.</summary>
@@ -654,6 +715,6 @@ public sealed partial class ReviewJobsController(
     [LoggerMessage(Level = LogLevel.Information, Message = "Thread pass {ThreadPassJobId} returned to the queue")]
     private static partial void LogThreadPassRestarted(ILogger logger, Guid threadPassJobId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Review job {JobId} stopped by client administrator")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Review job {JobId} stopped by a user")]
     private static partial void LogReviewJobStopped(ILogger logger, Guid jobId);
 }

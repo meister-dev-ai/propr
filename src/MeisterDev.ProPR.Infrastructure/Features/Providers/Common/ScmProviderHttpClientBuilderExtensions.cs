@@ -13,6 +13,13 @@ internal static class ScmProviderHttpClientBuilderExtensions
     ///     Puts the connect-time egress guard nearest the wire on <paramref name="builder" />.
     /// </summary>
     /// <param name="builder">The named client being registered.</param>
+    /// <param name="credentialHeader">
+    ///     The header that carries the credential, when the provider authenticates with a header other than
+    ///     <c>Authorization</c>. The primary handler keeps such a header on a redirect to another host, so for such a
+    ///     client the primary handler follows no redirects, and a <see cref="SameOriginCredentialRedirectHandler" />
+    ///     follows them and sends the header only to addresses within the <see cref="ProviderCredentialScope" /> of the
+    ///     request.
+    /// </param>
     /// <remarks>
     ///     A host name that resolved publicly when the connection was saved can be rebound to an internal address
     ///     afterwards, so the address is checked on every connection and not only when the URL is stored. The
@@ -27,13 +34,26 @@ internal static class ScmProviderHttpClientBuilderExtensions
     ///         extension builds.
     ///     </para>
     /// </remarks>
-    public static IHttpClientBuilder GuardEgress(this IHttpClientBuilder builder)
+    public static IHttpClientBuilder GuardEgress(this IHttpClientBuilder builder, string? credentialHeader = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        return builder.ConfigurePrimaryHttpMessageHandler(serviceProvider =>
+        builder.ConfigurePrimaryHttpMessageHandler(serviceProvider =>
             GuardedEgressHttpHandler.Create(
                 serviceProvider.GetRequiredService<EgressUrlPolicy>().AllowPrivateEgress,
-                allowAutoRedirect: true));
+                allowAutoRedirect: credentialHeader is null));
+        if (credentialHeader is null)
+        {
+            return builder;
+        }
+
+        // Several modules register the same provider client, so the handler is added once however often this runs.
+        return builder.ConfigureAdditionalHttpMessageHandlers((handlers, _) =>
+        {
+            if (!handlers.OfType<SameOriginCredentialRedirectHandler>().Any())
+            {
+                handlers.Add(new SameOriginCredentialRedirectHandler(credentialHeader));
+            }
+        });
     }
 }

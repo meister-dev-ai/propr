@@ -66,6 +66,13 @@ public interface IStructuralCodeAnalyzer
         CancellationToken ct);
 
     /// <summary>
+    ///     Lists callable declarations and syntactic call sites using one parse. Returns empty on unsupported
+    ///     input or a parse fault. A call target is a name in source and does not imply semantic binding.
+    /// </summary>
+    Task<FileCallStructure> GetFileCallStructureAsync(StructuralParseRequest request, CancellationToken ct) =>
+        Task.FromResult(FileCallStructure.Empty);
+
+    /// <summary>
     ///     Confirm the 1-based lines on which <paramref name="symbol" /> occurs as a real
     ///     identifier/reference node, excluding occurrences inside comments and string/char/
     ///     interpolated literals.

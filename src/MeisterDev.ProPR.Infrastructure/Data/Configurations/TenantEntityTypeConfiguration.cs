@@ -80,6 +80,20 @@ internal sealed class TenantEntityTypeConfiguration : IEntityTypeConfiguration<T
         builder.Property(t => t.MaxReviewDurationSeconds)
             .HasColumnName("max_review_duration_seconds")
             .IsRequired(false);
+        builder.Property(t => t.PersonalScmTokensEnabled)
+            .HasColumnName("personal_scm_tokens_enabled")
+            .HasDefaultValue(true)
+            .IsRequired();
+
+        // Stored as text like the reasoning policy. A stored value this build does not know reads as forbidden, so
+        // an unknown value never opens the chat of a tenant.
+        builder.Property(t => t.ChatPolicy)
+            .HasColumnName("chat_policy")
+            .HasConversion(policy => ToStoredChatPolicy(policy), stored => FromStoredChatPolicy(stored))
+            .HasDefaultValue(ChatPolicy.InstallationDefault)
+            .IsRequired();
+
+        builder.Property(t => t.ChatRetentionDays).HasColumnName("chat_retention_days");
 
         builder.Property(t => t.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(t => t.UpdatedAt).HasColumnName("updated_at").IsRequired();
@@ -125,6 +139,26 @@ internal sealed class TenantEntityTypeConfiguration : IEntityTypeConfiguration<T
             "enabled" => ReasoningCapturePolicy.Enabled,
             "disabled" => ReasoningCapturePolicy.Disabled,
             _ => ReasoningCapturePolicy.InstallationDefault,
+        };
+    }
+
+    private static string ToStoredChatPolicy(ChatPolicy policy)
+    {
+        return policy switch
+        {
+            ChatPolicy.Allowed => "allowed",
+            ChatPolicy.Forbidden => "forbidden",
+            _ => "installation_default",
+        };
+    }
+
+    private static ChatPolicy FromStoredChatPolicy(string stored)
+    {
+        return stored switch
+        {
+            "installation_default" => ChatPolicy.InstallationDefault,
+            "allowed" => ChatPolicy.Allowed,
+            _ => ChatPolicy.Forbidden,
         };
     }
 }

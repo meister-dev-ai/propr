@@ -20,6 +20,7 @@ vi.mock('vue-router', async () => {
       params: {
         tenantSlug: 'acme',
       },
+      query: {},
     }),
     useRouter: () => ({
       replace: replaceMock,

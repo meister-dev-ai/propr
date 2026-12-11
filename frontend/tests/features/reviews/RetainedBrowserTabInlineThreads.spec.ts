@@ -5,15 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import RetainedBrowserTab from '@/features/reviews/components/RetainedBrowserTab.vue'
-import {
-  useRetainedPrData,
-  type RetainedPrIdentity,
-} from '@/features/reviews/composables/useRetainedPrData'
+import type { RetainedPrIdentity } from '@/features/reviews/composables/useRetainedPrData'
+import { browserDataSources, type BrowserDataSource } from '../../support/browserDataSources'
 
+// The mock answers the requests of the retained data. The live source asks it as well and receives its answers in the
+// form of the PR view, so every test below runs against the retained data and against the live changes.
 const getMock = vi.fn()
+const sources = browserDataSources(getMock)
 
 vi.mock('@/services/api', () => ({
-  createAdminClient: () => ({ GET: getMock }),
+  createAdminClient: () => ({ GET: (path: string, options: Parameters<typeof sources.dispatch>[1]) => sources.dispatch(path, options) }),
   getApiErrorMessage: (error: unknown, fallback: string) => {
     if (error instanceof Error) return error.message
     return fallback
@@ -102,9 +103,9 @@ function arrangeApi(threads: unknown[]) {
   })
 }
 
-async function mountTabWithThreads(threads: unknown[]): Promise<VueWrapper> {
+async function mountTabWithThreads(source: BrowserDataSource, threads: unknown[]): Promise<VueWrapper> {
   arrangeApi(threads)
-  const retained = useRetainedPrData(identity)
+  const retained = source.create(identity)
   await retained.load()
   const wrapper = mount(RetainedBrowserTab, {
     props: { retained, clientId: identity.clientId },
@@ -119,7 +120,7 @@ async function mountTabWithThreads(threads: unknown[]): Promise<VueWrapper> {
   return wrapper
 }
 
-describe('RetainedBrowserTab inline threads', () => {
+describe.each(sources.all)('RetainedBrowserTab inline threads with the $name', (source) => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -129,7 +130,7 @@ describe('RetainedBrowserTab inline threads', () => {
   })
 
   it('renders a file-anchored thread inline at its line inside the diff, with markdown + AI marker + status', async () => {
-    const wrapper = await mountTabWithThreads([anchoredThread])
+    const wrapper = await mountTabWithThreads(source, [anchoredThread])
 
     const diffViewer = wrapper.find('[data-testid="diff-viewer"]')
     expect(diffViewer.exists()).toBe(true)
@@ -156,7 +157,7 @@ describe('RetainedBrowserTab inline threads', () => {
   })
 
   it('keeps a thread whose line is absent from the diff in the below-diff unanchored fallback', async () => {
-    const wrapper = await mountTabWithThreads([anchoredThread, orphanThread])
+    const wrapper = await mountTabWithThreads(source, [anchoredThread, orphanThread])
 
     const diffViewer = wrapper.find('[data-testid="diff-viewer"]')
 
@@ -173,7 +174,7 @@ describe('RetainedBrowserTab inline threads', () => {
   })
 
   it('keeps anchored comments inside the diff after switching to Split and back to Unified', async () => {
-    const wrapper = await mountTabWithThreads([anchoredThread, orphanThread])
+    const wrapper = await mountTabWithThreads(source, [anchoredThread, orphanThread])
     // The tab sets the layout of the viewer, which then shows no layout switch of its own.
     expect(wrapper.find('.diff-viewer-toolbar').exists()).toBe(false)
     expect(wrapper.find('.d2h-file-side-diff').exists()).toBe(false)

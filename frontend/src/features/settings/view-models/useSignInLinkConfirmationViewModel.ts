@@ -2,8 +2,10 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
-import { onMounted, ref, type Ref } from 'vue'
+import { computed, onMounted, ref, type ComputedRef, type Ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useSession } from '@/composables/useSession'
+import { signInDestination } from '@/features/auth/signInDestination'
 import {
   readSignInCallbackFragment,
   takeSignInCallbackFragment,
@@ -25,6 +27,11 @@ export interface SignInLinkConfirmationViewModel {
   confirming: Ref<boolean>
   /** True once the sign-in is linked to the account. */
   linked: Ref<boolean>
+  /**
+   * The page the person requested before the sign-in, from the `redirect` query, when it is a safe destination. The
+   * page offers it after the link. It lives in the query only, so cancelling or leaving the page drops it.
+   */
+  destination: ComputedRef<string | undefined>
   errorMessage: Ref<string>
   load: () => Promise<void>
   confirm: () => Promise<void>
@@ -48,6 +55,8 @@ export interface UseSignInLinkConfirmationViewModelOptions {
 export function useSignInLinkConfirmationViewModel(
   options: UseSignInLinkConfirmationViewModelOptions = {},
 ): SignInLinkConfirmationViewModel {
+  const route = useRoute()
+  const router = useRouter()
   const { username, loadClientRoles } = useSession()
   const getPendingLink = options.pendingLinkService ?? getPendingTenantSignInLink
   const confirmLink = options.confirmationService ?? confirmPendingTenantSignInLink
@@ -59,6 +68,7 @@ export function useSignInLinkConfirmationViewModel(
   const confirming = ref(false)
   const linked = ref(false)
   const errorMessage = ref('')
+  const destination = computed(() => signInDestination(route.query.redirect, router))
 
   async function load(): Promise<void> {
     // A load replaces the result of an earlier one, so a refusal or a failure does not leave its sign-in on the page.
@@ -111,6 +121,7 @@ export function useSignInLinkConfirmationViewModel(
     loading,
     confirming,
     linked,
+    destination,
     errorMessage,
     load,
     confirm,

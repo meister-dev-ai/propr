@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
+using MeisterDev.ProPR.Application.Features.PersonalScmCredentials;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -16,9 +17,70 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Discovery;
 
 internal sealed class GitLabDiscoveryService(
     GitLabConnectionVerifier connectionVerifier,
-    IHttpClientFactory httpClientFactory) : IRepositoryDiscoveryProvider
+    IHttpClientFactory httpClientFactory) : IRepositoryDiscoveryProvider, IPersonalScmTokenProbe
 {
     public ScmProvider Provider => ScmProvider.GitLab;
+
+    /// <inheritdoc />
+    public async Task<PersonalScmTokenCheck> CheckAsync(ProviderHostRef host, string scopePath, string token, CancellationToken ct)
+    {
+        var native = await connectionVerifier
+            .VerifyCredentialAsync(PersonalTokenCredentials.Describe(host, token), host, ct)
+            .ConfigureAwait(false);
+        var owner = PersonalTokenCredentials.ReadOwner(host, scopePath);
+        IReadOnlyList<RepositoryRef> repositories;
+        try
+        {
+            repositories = await this.ListRepositoriesCoreAsync(native, host, owner, ct, requireComplete: true).ConfigureAwait(false);
+        }
+        catch (ProviderScopeNotFoundException)
+        {
+            // The group endpoint answers 404 for a user namespace, which a client can cover as its organization.
+            repositories = await this.ListUserProjectsAsync(native, host, owner, ct).ConfigureAwait(false);
+        }
+
+        return new PersonalScmTokenCheck(native.AuthenticatedUsername, PersonalTokenCredentials.ToRepositoriesOf(owner, repositories));
+    }
+
+    /// <summary>Lists the projects in the namespace of a user other than the token's own that the token reaches.</summary>
+    /// <remarks>
+    ///     <c>/users/:user_id/projects</c> accepts a username and lists the projects of the user's personal namespace
+    ///     that the authenticated account can see, private projects of which it is a member included.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">No group and no user of this name exists on the host.</exception>
+    private async Task<IReadOnlyList<RepositoryRef>> ListUserProjectsAsync(
+        GitLabConnectionVerifier.GitLabConnectionContext context, ProviderHostRef host, string user, CancellationToken ct)
+    {
+        IReadOnlyList<GitLabProjectResponse> projects;
+        try
+        {
+            projects = await ProviderRestPager.LoadAllAsync(
+                    (page, pageSize, pageCt) => this.LoadPageAsync<GitLabProjectResponse>(
+                        context,
+                        host,
+                        $"/users/{Uri.EscapeDataString(user)}/projects",
+                        page,
+                        pageSize,
+                        "repository",
+                        pageCt,
+                        "simple=true", requireComplete: true),
+                    project => project.Id.ToString(CultureInfo.InvariantCulture),
+                    $"GitLab's project listing for {user}",
+                    ct,
+                    requireComplete: true)
+                .ConfigureAwait(false);
+        }
+        catch (ProviderScopeNotFoundException ex)
+        {
+            throw new InvalidOperationException($"GitLab knows no group and no user named {user}.", ex);
+        }
+
+        return projects
+            .Where(project => !string.IsNullOrWhiteSpace(project.PathWithNamespace))
+            .Select(project => ToRepository(host, project))
+            .ToList()
+            .AsReadOnly();
+    }
 
     public async Task<IReadOnlyList<RepositoryRef>> ListRepositoriesAsync(
         ConnectionDiscoveryContext context, string savedScope, string savedProject, CancellationToken ct = default)
@@ -149,7 +211,8 @@ internal sealed class GitLabDiscoveryService(
                 filter, requireComplete),
             project => project.Id.ToString(CultureInfo.InvariantCulture),
             $"GitLab's project listing for {normalizedScopePath}",
-            ct);
+            ct,
+            requireComplete: requireComplete);
 
         return repositories
             .Where(project => !string.IsNullOrWhiteSpace(project.PathWithNamespace))
@@ -182,9 +245,11 @@ internal sealed class GitLabDiscoveryService(
             context.Connection.Secret);
         using var response = await httpClientFactory.CreateClient("GitLabProvider").SendAsync(request, ct);
 
-        if (response.StatusCode == HttpStatusCode.NotFound && !requireComplete)
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return new ProviderRestPager.RestPage<T>([], HasMore: false);
+            return requireComplete
+                ? throw new ProviderScopeNotFoundException($"GitLab {collectionKind} discovery failed with status 404.")
+                : new ProviderRestPager.RestPage<T>([], HasMore: false);
         }
 
         if (!response.IsSuccessStatusCode)

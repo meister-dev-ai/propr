@@ -67,7 +67,7 @@ public sealed class ClientBudgetConsumptionService(
         var spentToDate = samples
             .Where(sample => sample.EstimatedCostUsd.HasValue)
             .Sum(sample => sample.EstimatedCostUsd!.Value);
-        var spendIsApproximate = samples.Any(sample => !sample.EstimatedCostUsd.HasValue);
+        var spendIsApproximate = samples.Any(sample => sample.CostIsApproximate);
 
         var dailySpend = samples
             .GroupBy(sample => sample.Date)
@@ -158,7 +158,7 @@ public sealed class ClientBudgetConsumptionService(
                 group => (group.Key.Year, group.Key.Month),
                 group => (
                     Spent: group.Where(sample => sample.EstimatedCostUsd.HasValue).Sum(sample => sample.EstimatedCostUsd!.Value),
-                    Approximate: group.Any(sample => !sample.EstimatedCostUsd.HasValue)));
+                    Approximate: group.Any(sample => sample.CostIsApproximate)));
 
         var resetsByMonth = (await resetRepository
                 .GetForClientsInRangeAsync([clientId], firstMonthStart, currentMonthStart, ct)

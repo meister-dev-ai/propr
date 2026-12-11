@@ -4,6 +4,7 @@
 <template>
     <div ref="rootRef" class="overflow-menu">
         <button
+            ref="triggerRef"
             type="button"
             class="btn-ghost overflow-menu-trigger"
             :title="title"
@@ -15,7 +16,7 @@
         </button>
 
         <div v-if="isOpen" class="card overflow-menu-list" role="menu">
-            <slot :close="close" />
+            <slot :close="choose" />
         </div>
     </div>
 </template>
@@ -26,6 +27,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 withDefaults(defineProps<{ title?: string }>(), { title: 'More actions' })
 
 const rootRef = ref<HTMLElement | null>(null)
+const triggerRef = ref<HTMLButtonElement | null>(null)
 const isOpen = ref(false)
 
 function open(): void {
@@ -34,6 +36,15 @@ function open(): void {
 
 function close(): void {
     isOpen.value = false
+}
+
+/**
+ * Closes the menu after the choice of an item and moves the focus to the trigger, because the item that had the focus
+ * disappears with the menu. A dialog that the item opens returns the focus to the trigger when it closes.
+ */
+function choose(): void {
+    close()
+    triggerRef.value?.focus()
 }
 
 function toggle(): void {
@@ -48,10 +59,12 @@ function handleDocumentClick(event: MouseEvent): void {
     }
 }
 
+// Escape closes the menu. When the focus is in the menu, it moves to the trigger.
 function handleKeydown(event: KeyboardEvent): void {
-    if (isOpen.value && event.key === 'Escape') {
-        close()
-    }
+    if (!isOpen.value || event.key !== 'Escape') return
+    const focusInMenu = !!rootRef.value?.contains(document.activeElement)
+    close()
+    if (focusInMenu) triggerRef.value?.focus()
 }
 
 onMounted(() => {

@@ -3,7 +3,9 @@
 
 using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Crawling.Webhooks.Dtos;
+using MeisterDev.ProPR.Application.Features.PullRequestIndex;
 using MeisterDev.ProPR.Domain.Enums;
+using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.ProCursor.Contracts.Sources;
 
 namespace MeisterDev.ProPR.Application.Features.Reviewing.Intake.Queries.ResolvePullRequest;
@@ -41,6 +43,11 @@ namespace MeisterDev.ProPR.Application.Features.Reviewing.Intake.Queries.Resolve
 /// </param>
 /// <param name="ReviewTemperature">The review temperature this configuration reviews at, when it sets one.</param>
 /// <param name="IsCanonicalRepositoryTarget">Whether the crawl configuration contains one repository identified by a canonical provider reference.</param>
+/// <param name="IndexedRepository">
+///     The repository as the pull request index recorded it, for a coverage that comes from an enabled scope of the
+///     client. The index stores the identifier, the owner and the path that repository discovery returned, so the
+///     review needs no second discovery call.
+/// </param>
 internal sealed record PullRequestCoverage(
     Guid ClientId,
     ScmProvider Provider,
@@ -53,7 +60,8 @@ internal sealed record PullRequestCoverage(
     IReadOnlyList<Guid>? ProCursorSourceIds = null,
     IReadOnlyList<Guid>? InvalidProCursorSourceIds = null,
     float? ReviewTemperature = null,
-    bool IsCanonicalRepositoryTarget = false)
+    bool IsCanonicalRepositoryTarget = false,
+    RepositoryRef? IndexedRepository = null)
 {
     public static PullRequestCoverage FromCrawlConfiguration(CrawlConfigurationDto configuration)
     {
@@ -85,6 +93,31 @@ internal sealed record PullRequestCoverage(
             configuration.RepoFilters.Select(CoveredRepository.FromWebhookFilter).ToList().AsReadOnly(),
             CoverageSource.WebhookConfiguration,
             ReviewTemperature: configuration.ReviewTemperature);
+    }
+
+    /// <summary>
+    ///     Builds the coverage of a repository that an enabled scope of the client reaches without a crawl or webhook
+    ///     configuration. No configuration describes the review, so it reads every code-knowledge source of the client
+    ///     and runs at the model's own temperature, and every destination branch is allowed.
+    /// </summary>
+    public static PullRequestCoverage FromIndexSource(PullRequestIndexSource source)
+    {
+        var host = new ProviderHostRef(source.Provider, source.ProviderScopePath);
+        var projectDisplayName = string.Equals(source.OwnerDisplayName, source.RepositoryOwner, StringComparison.Ordinal)
+            ? null
+            : source.OwnerDisplayName;
+        return new PullRequestCoverage(
+            source.ClientId,
+            source.Provider,
+            source.ProviderScopePath,
+            source.ProviderProjectKey,
+            true,
+            [new CoveredRepository(source.RepositoryName, source.RepositoryId)],
+            CoverageSource.PullRequestIndex,
+            ProCursorSourceIds: [],
+            InvalidProCursorSourceIds: [],
+            IndexedRepository: new RepositoryRef(
+                host, source.RepositoryId, source.RepositoryOwner, source.RepositoryPath, source.RepositoryName, projectDisplayName));
     }
 }
 
@@ -126,4 +159,5 @@ internal enum CoverageSource
 {
     CrawlConfiguration,
     WebhookConfiguration,
+    PullRequestIndex,
 }

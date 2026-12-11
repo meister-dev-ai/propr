@@ -16,7 +16,10 @@
             The sign-in through {{ vm.pendingLink.value.providerDisplayName }} of
             {{ vm.pendingLink.value.tenantDisplayName }} is linked to your account.
           </p>
-          <RouterLink :to="{ name: 'home' }">Open the start page</RouterLink>
+          <RouterLink v-if="vm.destination.value" data-testid="sign-in-link-destination" :to="vm.destination.value">
+            Open the requested page
+          </RouterLink>
+          <RouterLink v-else data-testid="sign-in-link-start-page" :to="{ name: 'home' }">Open the start page</RouterLink>
         </template>
         <template v-else-if="vm.pendingLink.value">
           <p data-testid="sign-in-link-pending">

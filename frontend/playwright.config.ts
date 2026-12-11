@@ -41,7 +41,7 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         channel: 'chrome',
       },
-      testIgnore: ['**/review-history.spec.ts', '**/admin-settings.spec.ts'],
+      testIgnore: ['**/review-history.spec.ts', '**/admin-settings.spec.ts', '**/source-control-accounts.spec.ts', '**/pull-requests.spec.ts'],
       webServer: {
         command: 'npm run dev -- --host 127.0.0.1 --port 4173',
         url: 'http://127.0.0.1:4173',

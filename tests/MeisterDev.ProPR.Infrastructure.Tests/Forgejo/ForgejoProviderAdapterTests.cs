@@ -206,7 +206,7 @@ public sealed class ForgejoCodeReviewQueryServiceTests
                             draft = false,
                             merged = false,
                             head = new { @ref = "feature/providers", sha = "head-sha" },
-                            @base = new { @ref = "main", sha = "base-sha" },
+                            @base = new { @ref = "main", sha = "base-sha", repo_id = 101 },
                             requested_reviewers = new object[]
                             {
                                 new { id = 99, login = "meister-review-bot", full_name = "Meister Review Bot" },
@@ -229,6 +229,7 @@ public sealed class ForgejoCodeReviewQueryServiceTests
         Assert.Equal("head-sha", result.ReviewRevision!.HeadSha);
         Assert.Equal("base-sha", result.ReviewRevision.BaseSha);
         Assert.Equal("meister-review-bot", result.RequestedReviewerIdentity!.Login);
+        Assert.Equal("101", result.ProviderRepositoryId);
     }
 
     [Fact]

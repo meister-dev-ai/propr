@@ -177,6 +177,7 @@ public sealed class ProCursorKnowledgeQueryServiceTests
                 "How is token caching handled?"));
 
         Assert.Equal("noResult", result.Status);
+        Assert.Equal([secondSource.Id], result.SkippedSourceIds!);
         await snapshotRepository.Received(1).GetLatestReadyAsync(firstSource.Id, null, Arg.Any<CancellationToken>());
         await snapshotRepository.DidNotReceive()
             .GetLatestReadyAsync(secondSource.Id, null, Arg.Any<CancellationToken>());
@@ -214,6 +215,7 @@ public sealed class ProCursorKnowledgeQueryServiceTests
         Assert.Equal("noResult", result.Status);
         Assert.Empty(result.Results);
         Assert.NotNull(result.NoResultReason);
+        Assert.Null(result.SkippedSourceIds);
     }
 
     [Fact]

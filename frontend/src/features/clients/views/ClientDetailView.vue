@@ -34,10 +34,6 @@
                             @click="activeTab = 'config'">
                             <i class="fi fi-rr-settings"></i> System
                         </button>
-                        <button v-if="canCopyConfiguration" type="button" class="sidebar-nav-link"
-                            @click="copyConfigOpen = true">
-                            <i class="fi fi-rr-copy" aria-hidden="true"></i> Copy config from
-                        </button>
                         <button v-if="isCrawlConfigsAvailable" class="sidebar-nav-link"
                             :class="{ active: activeTab === 'crawl-configs' }" @click="activeTab = 'crawl-configs'">
                             <i class="fi fi-rr-spider"></i> Crawl Configs
@@ -61,6 +57,14 @@
                         <button class="sidebar-nav-link" :class="{ active: activeTab === 'ai' }"
                             @click="activeTab = 'ai'">
                             <i class="fi fi-rr-robot"></i> AI Providers
+                        </button>
+                        <button v-if="chatOffered" class="sidebar-nav-link" :class="{ active: activeTab === 'chat' }"
+                            data-testid="client-nav-chat" @click="activeTab = 'chat'">
+                            <i class="fi fi-rr-comments"></i> Chat
+                        </button>
+                        <button v-if="chatOffered" class="sidebar-nav-link" :class="{ active: activeTab === 'chat-agents' }"
+                            data-testid="client-nav-chat-agents" @click="activeTab = 'chat-agents'">
+                            <i class="fi fi-rr-comment-user"></i> Chat agents
                         </button>
                         <button v-if="isBudgetingAvailable" class="sidebar-nav-link"
                             :class="{ active: activeTab === 'budget' }" @click="activeTab = 'budget'">
@@ -144,12 +148,20 @@
                     :budget-available="isBudgetingAvailable"
                     :pro-cursor-available="isProCursorAvailable"
                     :code-insights-available="isCodeInsightsAvailable"
+                    :chat-available="chatOffered"
                     @copied="refreshCopiedConfiguration"
                 />
 
                 <!-- Tab: Configuration -->
                 <div v-if="canManageClient" v-show="activeTab === 'config'">
-                    <ClientSystemTab />
+                    <ClientSystemTab>
+                        <template #identity-actions>
+                            <button v-if="canCopyConfiguration" type="button" class="btn-secondary"
+                                aria-haspopup="dialog" @click="copyConfigOpen = true">
+                                <i class="fi fi-rr-copy" aria-hidden="true"></i> Copy config from
+                            </button>
+                        </template>
+                    </ClientSystemTab>
                 </div>
 
                 <div v-if="canManageClient" v-show="activeTab === 'crawl-configs'">
@@ -212,6 +224,16 @@
                         @update:isDetailOpen="isAiDetailOpen = $event" @exit="activeTab = 'config'" />
                 </div>
 
+                <!-- Tab: Chat. The scope of the chat; the chat models are a section of the AI Providers tab. -->
+                <div v-if="canManageClient" v-show="activeTab === 'chat'">
+                    <ClientChatTab :client-id="client.id" :active="activeTab === 'chat'" />
+                </div>
+
+                <!-- Tab: Chat agents. The instructions, skills and agents that the chat of the client uses. -->
+                <div v-if="canManageClient" v-show="activeTab === 'chat-agents'">
+                    <ClientChatAgentsTab :key="configurationVersions.aiDefinitions" :client-id="client.id" :active="activeTab === 'chat-agents'" />
+                </div>
+
                 <!-- Tab: Budget -->
                 <div v-if="canManageClient" v-show="activeTab === 'budget'">
                     <ClientBudgetTab />
@@ -253,6 +275,10 @@ import ClientWebhookConfigsTab from "@/features/clients/components/ClientWebhook
 import ClientProviderConnectionsTab from "@/features/clients/components/ClientProviderConnectionsTab.vue";
 import ClientAiConnectionsTab from "@/features/clients/components/ClientAiConnectionsTab.vue";
 import ClientProCursorTab from "@/features/clients/components/ClientProCursorTab.vue";
+import ClientChatAgentsTab from "@/features/clients/components/ClientChatAgentsTab.vue";
+import ClientChatTab from "@/features/clients/components/ClientChatTab.vue";
+import { useChatOffered } from "@/features/chat/chatLicense";
+import { ClientChatSettingsKey, createClientChatSettings } from "@/features/chat/useClientChatSettings";
 import ClientDismissalsTab from "@/features/clients/components/ClientDismissalsTab.vue";
 import ClientPromptOverridesTab from "@/features/clients/components/ClientPromptOverridesTab.vue";
 import ClientCodeInsightsTaxonomySection from "@/features/clients/components/ClientCodeInsightsTaxonomySection.vue";
@@ -271,6 +297,9 @@ const vm = useClientDetailViewModel();
 const { isAdmin, hasTenantRole } = useSession();
 // Shared with sub-tab components (e.g. ClientSystemTab) via inject.
 provide(ClientDetailVmKey, vm);
+// The Chat models section of the AI Providers tab and the Chat tab edit one settings object, because ProPR replaces the
+// chat models and the chat scope together.
+provide(ClientChatSettingsKey, createClientChatSettings(() => vm.client.value?.id ?? ""));
 const {
     isProviderDetailOpen,
     isWebhookDetailOpen,
@@ -289,12 +318,13 @@ const {
     isProCursorAvailable,
 } = vm;
 
+const chatOffered = useChatOffered();
 const canCopyConfiguration = computed(() => canManageClient.value && (
     isAdmin?.value || (!!client.value?.tenantId && hasTenantRole(client.value.tenantId, RoleLevel.Administrator))
 ));
 const copyConfigOpen = ref(false);
 const copyConfigComplete = ref(false);
-const configurationVersions = reactive({ scm: 0, ai: 0, proCursor: 0, codeInsights: 0 });
+const configurationVersions = reactive({ scm: 0, ai: 0, proCursor: 0, codeInsights: 0, aiDefinitions: 0 });
 
 function refreshCopiedConfiguration(selection: ClientConfigurationCopyRequest): void {
     copyConfigComplete.value = true;
@@ -302,6 +332,7 @@ function refreshCopiedConfiguration(selection: ClientConfigurationCopyRequest): 
     if (selection.aiConnections) configurationVersions.ai++;
     if (selection.proCursorSettings) configurationVersions.proCursor++;
     if (selection.codeInsightsSettings) configurationVersions.codeInsights++;
+    if (selection.aiDefinitions) configurationVersions.aiDefinitions++;
     if (selection.clientSettings || selection.budgetSettings || selection.codeInsightsSettings) void vm.loadClient(selection);
 }
 

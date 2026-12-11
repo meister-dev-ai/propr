@@ -40,7 +40,11 @@ public sealed record AuthorIdentity(string ExternalUserId, string? Login);
 /// <param name="MentionReplies">Mention replies whose comment author was erased.</param>
 /// <param name="RetainedComments">Retained thread comments whose author was erased.</param>
 /// <param name="ProtocolEvents">Protocol events of the affected executions, which were deleted because their prompts can name the author.</param>
-public sealed record IdentityErasureResult(int ReviewJobs, int MentionReplies, int RetainedComments, int ProtocolEvents);
+/// <param name="PullRequestViewCopies">
+///     Temporary copies of pull requests that the PR view read live, which were deleted for every client of the tenant
+///     because they can hold the name and the comments of the author.
+/// </param>
+public sealed record IdentityErasureResult(int ReviewJobs, int MentionReplies, int RetainedComments, int ProtocolEvents, int PullRequestViewCopies = 0);
 
 /// <summary>The tenant cannot be changed this way.</summary>
 public sealed class TenantDataLifecycleException(string message) : Exception(message);

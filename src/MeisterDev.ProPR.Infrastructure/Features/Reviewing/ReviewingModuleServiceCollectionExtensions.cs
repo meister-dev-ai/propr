@@ -126,6 +126,10 @@ public static class ReviewingModuleServiceCollectionExtensions
             // start of processing, so the reader exists only where there is a database.
             services.AddScoped<IReviewTimeLimitReader, ReviewTimeLimitReader>();
 
+            // A skipped job is deleted and its watermark saved in one transaction on the scoped context, which only a
+            // database provides.
+            services.AddScoped<ISkippedReviewJobStore, EfSkippedReviewJobStore>();
+
             // Search keywords on resolution memories, extracted from text the memory already carries. The
             // extractor runs as a memory is stored; the sweeper exists only for memories written before it did,
             // and its budget is zero unless an installation asks for a back-fill.

@@ -5,12 +5,13 @@ it pulls in the layers in cascade order:
 
 | Layer | File | Contains |
 |-------|------|----------|
-| tokens | `tokens.css` | All CSS custom properties: colour + semantic tints, radius scale, surface fills, layout sizes. **The only file allowed to hold raw hex/rgba.** |
+| tokens | `tokens.css` | All CSS custom properties: colour + semantic tints, code token colours, radius scale, surface fills, layout sizes. **The only file allowed to hold raw hex/rgba.** |
 | base | `base.css` | Element defaults: reset, `body`, links, native `input`/`select`/`textarea`/`table`/`label`, `.fi` icon. |
 | primitives | `primitives.css` | Reusable class components: buttons, the **chip** system, cards, state placeholders, form helpers. |
 | layout | `layout.css` | Page shells, app header/nav/footer, toolbars, detail-page tabs/sections, dialog, login, timeline. |
 | utilities | `utilities.css` | Opt-in effects: `.glass`, `.hover-lift`, `.gradient-text`. |
 | vendor | `vendor/diff2html.css` | diff2html import + dark-theme overrides. |
+| vendor | `vendor/highlight.css` | Token colours of highlight.js for the code of diffs and suggested changes. |
 
 ## Conventions
 

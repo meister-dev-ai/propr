@@ -12,6 +12,7 @@ using MeisterDev.Ai.Providers.Declaration;
 using MeisterDev.Ai.Providers.Enums;
 using Microsoft.Extensions.AI;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace MeisterDev.Ai.Providers.BedrockAddIn.Tests;
 
@@ -309,6 +310,48 @@ public sealed class BedrockProviderDriverTests
 
         Assert.True(driver.GetChatRuntimeCapabilities(Endpoint(), Model(caching: true), ProviderDeclaredProtocolModes.Auto).SupportsPromptCaching);
         Assert.False(driver.GetChatRuntimeCapabilities(Endpoint(), Model(), ProviderDeclaredProtocolModes.Auto).SupportsPromptCaching);
+    }
+
+    // Bedrock refuses the stream of a model that answers through Converse only and of a credential without the permission
+    // to stream, so the answer comes from Converse in both cases.
+    [Theory]
+    [InlineData("ValidationException", HttpStatusCode.BadRequest)]
+    [InlineData("AccessDeniedException", HttpStatusCode.Forbidden)]
+    public async Task ARefusedStreamIsAnsweredThroughConverse(string errorCode, HttpStatusCode status)
+    {
+        var runtime = Substitute.For<IAmazonBedrockRuntime>();
+        runtime.ConverseStreamAsync(Arg.Any<ConverseStreamRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AmazonServiceException("refused") { ErrorCode = errorCode, StatusCode = status });
+        runtime.ConverseAsync(Arg.Any<ConverseRequest>(), Arg.Any<CancellationToken>()).Returns(TextAnswer("42"));
+        using var client = Driver(runtime: runtime).CreateChatClient(Endpoint(), Model(), ProviderDeclaredProtocolModes.Auto);
+
+        var response = await client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "what is 6*7?")]).ToChatResponseAsync();
+
+        Assert.Equal("42", response.Text);
+        Assert.Equal(11, response.Usage!.InputTokenCount);
+        Assert.Equal(ChatFinishReason.Stop, response.FinishReason);
+    }
+
+    // A throttled stream is the failure of the call, and the retry stage of the host decides about another attempt.
+    [Fact]
+    public async Task AThrottledStreamIsNotSentAgainThroughConverse()
+    {
+        var runtime = Substitute.For<IAmazonBedrockRuntime>();
+        runtime.ConverseStreamAsync(Arg.Any<ConverseStreamRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AmazonServiceException("slow down") { ErrorCode = "ThrottlingException", StatusCode = HttpStatusCode.TooManyRequests });
+        using var client = Driver(runtime: runtime).CreateChatClient(Endpoint(), Model(), ProviderDeclaredProtocolModes.Auto);
+
+        await Assert.ThrowsAsync<AmazonServiceException>(() =>
+            client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hello")]).ToChatResponseAsync());
+
+        await runtime.DidNotReceiveWithAnyArgs().ConverseAsync(default, default);
+    }
+
+    // The chat client streams through ConverseStream and answers through Converse when Bedrock refuses the stream.
+    [Fact]
+    public void StreamingIsClaimedForEveryModel()
+    {
+        Assert.True(Driver().GetChatRuntimeCapabilities(Endpoint(), Model(), ProviderDeclaredProtocolModes.Auto).SupportsStreaming);
     }
 
     [Fact]

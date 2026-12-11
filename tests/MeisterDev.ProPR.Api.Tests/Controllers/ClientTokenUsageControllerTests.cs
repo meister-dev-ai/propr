@@ -91,6 +91,7 @@ public sealed class ClientTokenUsageControllerTests(ClientTokenUsageControllerTe
                     CacheWriteTokens = 0,
                     ReasoningTokens = 20,
                     EstimatedCostUsd = 0.01m,
+                    CostIsApproximate = true,
                 });
             await db.SaveChangesAsync();
         }
@@ -133,6 +134,8 @@ public sealed class ClientTokenUsageControllerTests(ClientTokenUsageControllerTe
 
         // Per-sample cost round-trips (samples ordered by date ascending: yesterday's gpt-5-mini first).
         Assert.Equal(0.01m, samples[0].GetProperty("estimatedCostUsd").GetDecimal());
+        Assert.Equal([true, false], samples.EnumerateArray().Select(sample => sample.GetProperty("costIsApproximate").GetBoolean()));
+        Assert.True(body.GetProperty("totalCostIsApproximate").GetBoolean());
         Assert.Equal(0.05m, samples[1].GetProperty("estimatedCostUsd").GetDecimal());
     }
 

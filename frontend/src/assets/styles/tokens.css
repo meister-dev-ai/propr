@@ -32,6 +32,9 @@
   /* Outcome badge of a memory record that an administrator dismissed. It is separate from
    * --color-suggestion because the outcome is not a finding severity. */
   --color-outcome-dismissed: #a78bfa;
+  /* State badge of a merged pull request. It is separate from --color-suggestion because the state is not a finding
+   * severity. */
+  --color-pull-request-merged: #a371f7;
 
   /* Semantic soft tints — translucent backgrounds for chips/badges/status pills.
    * Keep in lockstep with the base palette above. */
@@ -41,6 +44,7 @@
   --color-accent-soft: rgba(34, 211, 238, 0.12);
   --color-info-soft: rgba(59, 130, 246, 0.12);
   --color-suggestion-soft: rgba(168, 85, 247, 0.12);
+  --color-pull-request-merged-soft: rgba(163, 113, 247, 0.12);
   --color-muted-soft: rgba(255, 255, 255, 0.06);
 
   /* Categorical chart palette — distinct hues for data-series differentiation
@@ -50,6 +54,26 @@
   --chart-2: #f97316;
   --chart-3: #14b8a6;
   --chart-4: #ec4899;
+
+  /* Syntax highlighting of code in diffs and suggested changes (vendor/highlight.css). The tones follow the One Dark
+   * hues of the meisterDark palette, lightened so that each keeps a contrast of at least 4.5:1 on the added, removed
+   * and word-marked lines of a diff (word marks as set in vendor/diff2html.css). */
+  --code-comment: #b4bac6;
+  --code-keyword: #d7a8f5;
+  --code-string: #addb8f;
+  --code-number: #e8b88a;
+  --code-function: #8cc8fa;
+  --code-type: #eccb8c;
+  --code-tag: #f5a8ae;
+  --code-literal: #7dd3dd;
+
+  /* Changes outside the diff viewer, in suggested changes and in rendered Markdown: the tint of an added or removed
+   * line, and the stronger tint of an added or removed word. They match the lines and word marks of vendor/diff2html.css,
+   * so the code colours keep their contrast on them. */
+  --diff-added-soft: rgba(34, 197, 94, 0.18);
+  --diff-removed-soft: rgba(239, 68, 68, 0.18);
+  --diff-added-mark: rgba(46, 160, 67, 0.28);
+  --diff-removed-mark: rgba(248, 81, 73, 0.28);
 
   /* Surfaces — layered translucent fills used for hover/active/subtle zones. */
   --surface-subtle: rgba(255, 255, 255, 0.025);

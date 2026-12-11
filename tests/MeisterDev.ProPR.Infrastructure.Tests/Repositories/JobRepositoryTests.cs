@@ -19,6 +19,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Licensing.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Intake.Persistence;
 using MeisterDev.ProPR.Infrastructure.Repositories;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Diagnostics;
 using MeisterDev.ProPR.Infrastructure.Tests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -38,6 +39,7 @@ namespace MeisterDev.ProPR.Infrastructure.Tests.Repositories;
 public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private MeisterProPRDbContext _dbContext = null!;
+    private DbContextOptions<MeisterProPRDbContext> _options = null!;
     private JobRepository _repo = null!;
 
     public async Task DisposeAsync()
@@ -56,6 +58,7 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
         var options = new DbContextOptionsBuilder<MeisterProPRDbContext>()
             .UseNpgsql(fixture.ConnectionString, o => o.UseVector())
             .Options;
+        this._options = options;
         this._dbContext = new MeisterProPRDbContext(options);
         // Wipe job rows between tests so count-based assertions stay deterministic.
         await this._dbContext.ReviewJobs.ExecuteDeleteAsync();
@@ -63,6 +66,9 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
         var contextFactory = new TestDbContextFactory(options);
         this._repo = new JobRepository(this._dbContext, contextFactory, NullLogger<JobRepository>.Instance);
     }
+
+    private JobRepository Repository(MeisterProPRDbContext context) =>
+        new(context, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance);
 
     private static ReviewJob MakeJob(
         Guid? clientId = null,
@@ -1268,6 +1274,26 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
         Assert.Equal(running.Id, group.Jobs[0].Id);
     }
 
+    // A job has a protocol when the job page shows one: its own protocol rows, or for a file that it took over from an
+    // earlier attempt, the pass of that attempt that the job page selects for the file. The history page and the flat
+    // list give the answer of the reader of the PR view for the same cases.
+    [Fact]
+    public async Task GetPullRequestHistoryPageAsync_ReportsWhetherTheJobPageHasAProtocolOfAJob()
+    {
+        var clientId = Guid.NewGuid();
+        var cases = InheritedProtocolCases.Create(at => new ReviewJob(Guid.NewGuid(), clientId, "https://dev.azure.com/org", "proj", "repo", 9235, 1)
+            { SubmittedAt = at });
+        this._dbContext.ReviewJobs.AddRange(cases.Jobs.Select(entry => entry.Job));
+        await this._dbContext.SaveChangesAsync();
+        this._dbContext.ChangeTracker.Clear();
+
+        var (_, page) = await this._repo.GetPullRequestHistoryPageAsync(10, 0, null, clientId);
+        var (_, list) = await this._repo.GetJobListPageAsync(20, 0, null, clientId);
+
+        Assert.Equal(cases.Expected, Assert.Single(page).Jobs.ToDictionary(job => job.Id, job => job.HasProtocol));
+        Assert.Equal(cases.Expected, list.ToDictionary(job => job.Id, job => job.HasProtocol));
+    }
+
     [Fact]
     public async Task GetPullRequestHistoryPageAsync_ScopesToTheRequestedClient()
     {
@@ -1566,6 +1592,339 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
             exceeded.PullRequestId);
 
         Assert.Null(engaged);
+    }
+
+    // A user stops the job in another scope while this scope still tracks it as processing, and the review of this
+    // scope then ends with an error. The failure is not written over the stop.
+    [Fact]
+    public async Task SetFailedAsync_JobStoppedInAnotherScope_KeepsTheStop()
+    {
+        var job = MakeJob(prId: 742);
+        await this._repo.AddAsync(job);
+        Assert.True(await this._repo.TryTransitionAsync(job.Id, JobStatus.Pending, JobStatus.Processing));
+        Assert.Equal(JobStatus.Processing, this._repo.GetById(job.Id)!.Status);
+
+        await using (var other = new MeisterProPRDbContext(this._options))
+        {
+            Assert.True(await this.Repository(other).SetStoppedAsync(job.Id));
+        }
+
+        Assert.Equal(JobStatus.Processing, this._repo.GetById(job.Id)!.Status);
+        Assert.Equal(JobStatus.Stopped, await this._repo.GetStatusAsync(job.Id));
+
+        await this._repo.SetFailedAsync(job.Id, "late failure");
+
+        await using var verify = new MeisterProPRDbContext(this._options);
+        var stored = await verify.ReviewJobs.AsNoTracking().SingleAsync(candidate => candidate.Id == job.Id);
+        Assert.Equal(JobStatus.Stopped, stored.Status);
+        Assert.NotEqual("late failure", stored.ErrorMessage);
+    }
+
+    // The worker of this scope still holds the job as executing when a user stops it through another scope. The
+    // completion that the worker writes afterwards leaves the stop in place.
+
+    // The completion was committed, and a later step of the publication failed, for example a protocol write. The failure
+    // handling of the review then fails the job, and the stored completion stays, because the result is stored and the
+    // comments are on the pull request.
+    [Fact]
+    public async Task SetFailedAsync_CompletedJob_KeepsTheCompletion()
+    {
+        var job = MakeJob(prId: 760);
+        await this._repo.AddAsync(job);
+        Assert.True(await this._repo.TryTransitionAsync(job.Id, JobStatus.Pending, JobStatus.Processing));
+        Assert.True(await this._repo.SetResultAsync(job.Id, new ReviewResult("summary", [])));
+
+        await this._repo.SetFailedAsync(job.Id, "late failure");
+
+        await using var verify = new MeisterProPRDbContext(this._options);
+        var stored = await verify.ReviewJobs.AsNoTracking().SingleAsync(candidate => candidate.Id == job.Id);
+        Assert.Equal(JobStatus.Completed, stored.Status);
+        Assert.Null(stored.ErrorMessage);
+        Assert.Equal("summary", stored.ResultSummary);
+    }
+
+    // The user stopped the job on another instance after its publication mark, while the comments went out. The
+    // completion that follows the publication finds the stop and is refused, and the job keeps the stop without a result.
+    [Fact]
+    public async Task SetResultAsync_PublishingJobStoppedInAnotherScope_RefusesTheCompletionAndKeepsTheStop()
+    {
+        var job = MakeJob(prId: 761);
+        await this._repo.AddAsync(job);
+        var leases = new ReviewJobLeaseStore(
+            this._dbContext,
+            this._repo,
+            Microsoft.Extensions.Options.Options.Create(new ReviewLeaseOptions()),
+            NullLogger<ReviewJobLeaseStore>.Instance);
+        Assert.NotNull(await leases.TryClaimAsync(job.Id, "host-a", TimeSpan.FromMinutes(5)));
+        Assert.True(await leases.TryMarkPublishingAsync(job.Id));
+        await using (var other = new MeisterProPRDbContext(this._options))
+        {
+            Assert.True(await this.Repository(other).SetStoppedAsync(job.Id));
+        }
+
+        Assert.False(await this._repo.SetResultAsync(job.Id, new ReviewResult("summary", [])));
+
+        await using var verify = new MeisterProPRDbContext(this._options);
+        var stored = await verify.ReviewJobs.AsNoTracking().SingleAsync(candidate => candidate.Id == job.Id);
+        Assert.Equal(JobStatus.Stopped, stored.Status);
+        Assert.Null(stored.ResultSummary);
+        Assert.Null(stored.Result);
+    }
+
+    // A caller sharing the context left an edit on the tracked job, and saving it fails after the completion statement
+    // ran. The statement and the save share one transaction, so the completion is rolled back: the job is still
+    // executing with its lease, and the failure reaches the caller, which handles it as the failure of an executing job.
+    [Fact]
+    public async Task SetResultAsync_WhenThePendingSaveFails_RollsTheCompletionBack()
+    {
+        var job = MakeJob(prId: 762);
+        await this._repo.AddAsync(job);
+        var leases = new ReviewJobLeaseStore(
+            this._dbContext,
+            this._repo,
+            Microsoft.Extensions.Options.Options.Create(new ReviewLeaseOptions()),
+            NullLogger<ReviewJobLeaseStore>.Instance);
+        Assert.NotNull(await leases.TryClaimAsync(job.Id, "host-a", TimeSpan.FromMinutes(5)));
+
+        var interceptor = new ThrowingSaveInterceptor();
+        var interceptedOptions = new DbContextOptionsBuilder<MeisterProPRDbContext>()
+            .UseNpgsql(fixture.ConnectionString, o => o.UseVector())
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var interceptedContext = new MeisterProPRDbContext(interceptedOptions);
+        var interceptedRepo = new JobRepository(
+            interceptedContext,
+            new TestDbContextFactory(interceptedOptions),
+            NullLogger<JobRepository>.Instance);
+        var tracked = interceptedRepo.GetById(job.Id)!;
+        tracked.ErrorMessage = "an edit of the caller";
+        interceptor.Armed = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => interceptedRepo.SetResultAsync(job.Id, new ReviewResult("summary", [])));
+
+        await using var verify = new MeisterProPRDbContext(this._options);
+        var stored = await verify.ReviewJobs.AsNoTracking().SingleAsync(candidate => candidate.Id == job.Id);
+        Assert.Equal(JobStatus.Processing, stored.Status);
+        Assert.Null(stored.ResultSummary);
+        Assert.Equal("host-a", stored.LeaseOwner);
+    }
+
+    private sealed class ThrowingSaveInterceptor : SaveChangesInterceptor
+    {
+        public bool Armed { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (this.Armed)
+            {
+                throw new InvalidOperationException("The save failed in the test.");
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task SetResultAsync_JobStoppedInAnotherScope_KeepsTheStop()
+    {
+        var job = MakeJob(prId: 744);
+        await this._repo.AddAsync(job);
+        Assert.True(await this._repo.TryTransitionAsync(job.Id, JobStatus.Pending, JobStatus.Processing));
+        Assert.Equal(JobStatus.Processing, this._repo.GetById(job.Id)!.Status);
+
+        await using (var other = new MeisterProPRDbContext(this._options))
+        {
+            Assert.True(await this.Repository(other).SetStoppedAsync(job.Id));
+        }
+
+        Assert.Equal(JobStatus.Processing, this._repo.GetById(job.Id)!.Status);
+
+        Assert.False(await this._repo.SetResultAsync(job.Id, new ReviewResult("late result", [])));
+
+        await using var verify = new MeisterProPRDbContext(this._options);
+        var stored = await verify.ReviewJobs.AsNoTracking().SingleAsync(candidate => candidate.Id == job.Id);
+        Assert.Equal(JobStatus.Stopped, stored.Status);
+        Assert.Null(stored.Result);
+        Assert.Null(stored.ResultSummary);
+        Assert.Null(stored.UsageFinalizedAt);
+    }
+
+    [Fact]
+    public async Task SetResultAsync_ExecutingJobWithALease_CompletesItClearsTheLeaseAndClosesItsProtocol()
+    {
+        var job = MakeJob(prId: 745);
+        job.ApplyLease("replica-a", 1, DateTimeOffset.UtcNow.AddMinutes(5), DateTimeOffset.UtcNow);
+        await this._repo.AddAsync(job);
+        Assert.True(await this._repo.TryTransitionAsync(job.Id, JobStatus.Pending, JobStatus.Processing));
+        var protocol = MakeProtocol(job.Id);
+        this._dbContext.ReviewJobProtocols.Add(protocol);
+        await this._dbContext.SaveChangesAsync();
+
+        Assert.True(await this._repo.SetResultAsync(job.Id, new ReviewResult("summary", [])));
+
+        // The job that this scope tracks holds the completion afterwards, so a later save on the context does not write
+        // the earlier status back.
+        var tracked = this._repo.GetById(job.Id)!;
+        Assert.Equal(JobStatus.Completed, tracked.Status);
+        Assert.Null(tracked.LeaseOwner);
+        await this._dbContext.SaveChangesAsync();
+
+        await using var verify = new MeisterProPRDbContext(this._options);
+        var stored = await verify.ReviewJobs.AsNoTracking().SingleAsync(candidate => candidate.Id == job.Id);
+        Assert.Equal(JobStatus.Completed, stored.Status);
+        Assert.Equal("summary", stored.ResultSummary);
+        Assert.NotNull(stored.CompletedAt);
+        Assert.Null(stored.LeaseOwner);
+        Assert.Null(stored.LeaseExpiresAt);
+        Assert.NotNull(stored.UsageFinalizedAt);
+        var storedProtocol = await verify.ReviewJobProtocols.AsNoTracking().SingleAsync(candidate => candidate.Id == protocol.Id);
+        Assert.NotNull(storedProtocol.CompletedAt);
+    }
+
+    // A review that finds nothing to do deletes its job. When a user stopped the job through another scope after this
+    // scope loaded it, the job and its stop stay.
+    [Fact]
+    public async Task DeleteAsync_JobStoppedInAnotherScope_KeepsTheJob()
+    {
+        var job = MakeJob(prId: 746);
+        await this._repo.AddAsync(job);
+        Assert.True(await this._repo.TryTransitionAsync(job.Id, JobStatus.Pending, JobStatus.Processing));
+        Assert.Equal(JobStatus.Processing, this._repo.GetById(job.Id)!.Status);
+
+        await using (var other = new MeisterProPRDbContext(this._options))
+        {
+            Assert.True(await this.Repository(other).SetStoppedAsync(job.Id));
+        }
+
+        Assert.False(await this._repo.DeleteAsync(job.Id));
+
+        await using var verify = new MeisterProPRDbContext(this._options);
+        var stored = await verify.ReviewJobs.AsNoTracking().SingleAsync(candidate => candidate.Id == job.Id);
+        Assert.Equal(JobStatus.Stopped, stored.Status);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ExecutingJob_DeletesItWithItsProtocolsAndFileResults()
+    {
+        var job = MakeJob(prId: 747);
+        await this._repo.AddAsync(job);
+        Assert.True(await this._repo.TryTransitionAsync(job.Id, JobStatus.Pending, JobStatus.Processing));
+        this._dbContext.ReviewJobProtocols.Add(MakeProtocol(job.Id));
+        await this._dbContext.SaveChangesAsync();
+        await this._repo.AddFileResultAsync(CreateCompletedFileResult(job.Id, "src/a.cs"));
+        Assert.NotNull(this._repo.GetById(job.Id));
+        await this._dbContext.ReviewFileResults.Where(result => result.JobId == job.Id).LoadAsync();
+        Assert.Equal((true, true, true), this.TrackedRowsOf(job.Id));
+
+        Assert.True(await this._repo.DeleteAsync(job.Id));
+
+        // The context of this scope no longer tracks the deleted rows, so a later save does not try to update them.
+        Assert.Equal((false, false, false), this.TrackedRowsOf(job.Id));
+        await this._dbContext.SaveChangesAsync();
+        await using var verify = new MeisterProPRDbContext(this._options);
+        Assert.False(await verify.ReviewJobs.AnyAsync(candidate => candidate.Id == job.Id));
+        Assert.False(await verify.ReviewJobProtocols.AnyAsync(candidate => candidate.JobId == job.Id));
+        Assert.False(await verify.ReviewFileResults.AnyAsync(candidate => candidate.JobId == job.Id));
+    }
+
+    // Whether the context of this scope tracks the job, its protocols and its file results, in this order.
+    private (bool Job, bool Protocols, bool FileResults) TrackedRowsOf(Guid jobId)
+    {
+        var tracker = this._dbContext.ChangeTracker;
+        return (
+            tracker.Entries<ReviewJob>().Any(entry => entry.Entity.Id == jobId),
+            tracker.Entries<ReviewJobProtocol>().Any(entry => entry.Entity.JobId == jobId),
+            tracker.Entries<ReviewFileResult>().Any(entry => entry.Entity.JobId == jobId));
+    }
+
+    // The stop read the job as active, and another worker completed it before the stop was stored. The completion stays.
+    [Fact]
+    public async Task SetStoppedAsync_JobCompletedInAnotherScope_ReturnsFalseAndKeepsTheCompletion()
+    {
+        var job = MakeJob(prId: 743);
+        await this._repo.AddAsync(job);
+        Assert.Equal(JobStatus.Pending, this._repo.GetById(job.Id)!.Status);
+
+        await using (var other = new MeisterProPRDbContext(this._options))
+        {
+            await this.Repository(other).SetResultAsync(job.Id, new ReviewResult("summary", []));
+        }
+
+        Assert.False(await this._repo.SetStoppedAsync(job.Id));
+
+        Assert.Equal(JobStatus.Completed, await this._repo.GetStatusAsync(job.Id));
+    }
+
+    [Fact]
+    public async Task SetStoppedAsync_ActiveJob_StopsItAndUpdatesTheTrackedInstance()
+    {
+        var job = MakeJob(prId: 744);
+        await this._repo.AddAsync(job);
+        Assert.True(await this._repo.TryTransitionAsync(job.Id, JobStatus.Pending, JobStatus.Processing));
+
+        Assert.True(await this._repo.SetStoppedAsync(job.Id, "stopped by the execution authority"));
+
+        var tracked = this._repo.GetById(job.Id)!;
+        Assert.Equal(JobStatus.Stopped, tracked.Status);
+        Assert.Equal("stopped by the execution authority", tracked.ErrorMessage);
+        Assert.NotNull(tracked.CompletedAt);
+        Assert.Equal(JobStatus.Stopped, await this._repo.GetStatusAsync(job.Id));
+        Assert.False(await this._repo.SetStoppedAsync(job.Id));
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_UnknownJob_ReturnsNull()
+    {
+        Assert.Null(await this._repo.GetStatusAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task GetLatestEngagedRevisionAsync_OnlyJobWasStopped_ReturnsNull()
+    {
+        // A stopped job reviewed nothing, so it must not stand as the first review of a client that reviews only the
+        // first increment; otherwise that client would review no later push.
+        var stopped = MakeJob(prId: 740, iterationId: 1);
+        stopped.SetReviewRevision(new ReviewRevision("stopped-head", "base", null, "stopped", "base...stopped"));
+        await this._repo.AddAsync(stopped);
+        await this._repo.SetStoppedAsync(stopped.Id);
+
+        var engaged = await this._repo.GetLatestEngagedRevisionAsync(
+            stopped.ClientId,
+            stopped.OrganizationUrl,
+            stopped.ProjectId,
+            stopped.RepositoryId,
+            stopped.PullRequestId);
+
+        Assert.Null(engaged);
+    }
+
+    [Fact]
+    public async Task GetLatestEngagedRevisionAsync_StoppedJobAfterACompletedOne_ReturnsTheCompletedRevision()
+    {
+        var completed = MakeJob(prId: 741, iterationId: 1);
+        completed.SetReviewRevision(new ReviewRevision("completed-head", "base", null, "completed", "base...completed"));
+        await this._repo.AddAsync(completed);
+        await this._repo.SetResultAsync(completed.Id, new ReviewResult("summary", []));
+
+        await Task.Delay(10);
+
+        var stopped = MakeJob(completed.ClientId, completed.OrganizationUrl, completed.ProjectId, completed.RepositoryId, completed.PullRequestId, 2);
+        stopped.SetReviewRevision(new ReviewRevision("stopped-head", "base", null, "stopped", "base...stopped"));
+        await this._repo.AddAsync(stopped);
+        await this._repo.SetStoppedAsync(stopped.Id);
+
+        var engaged = await this._repo.GetLatestEngagedRevisionAsync(
+            completed.ClientId,
+            completed.OrganizationUrl,
+            completed.ProjectId,
+            completed.RepositoryId,
+            completed.PullRequestId);
+
+        Assert.NotNull(engaged);
+        Assert.Equal("completed", engaged!.StoredRevisionKey);
     }
 
     [Fact]
@@ -2243,12 +2602,12 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
         Assert.Equal("after resume", fetched.ResultSummary);
     }
 
-    // Finalisation writes the status and clears the lease as two separate statements. The status goes first,
-    // so a process that stops in between leaves the job in the executing status with its expiry still
-    // recorded, and the expiry sweep can take it back. Cleared first, the row would hold a concurrency slot
-    // the sweep cannot select, because that sweep requires a recorded expiry.
+    // The completion writes the status and clears the lease in one statement. A process that stops before the
+    // statement is committed leaves the job in the executing status with its expiry still recorded, and the expiry
+    // sweep can take it back. A cleared lease without the completed status would hold a concurrency slot that the sweep
+    // cannot select, because that sweep requires a recorded expiry.
     [Fact]
-    public async Task SetResultAsync_WhenTheSaveDoesNotLand_LeavesTheJobRecoverableByTheExpirySweep()
+    public async Task SetResultAsync_WhenTheCompletionStatementFails_LeavesTheJobRecoverableByTheExpirySweep()
     {
         var options = new DbContextOptionsBuilder<MeisterProPRDbContext>()
             .UseNpgsql(fixture.ConnectionString, o => o.UseVector())
@@ -2267,11 +2626,11 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
         // renewing leaves behind. No test time is spent waiting for one to lapse.
         Assert.NotNull(await store.TryClaimAsync(job.Id, "host-a", TimeSpan.FromSeconds(-1)));
 
-        // The interceptor stands in for a process that stops mid-finalisation: the save throws, so nothing it
-        // would have written lands.
+        // The interceptor stands in for a process that stops during the completion: the statement throws, so the
+        // database stores nothing that the statement would have written.
         var interceptedOptions = new DbContextOptionsBuilder<MeisterProPRDbContext>()
             .UseNpgsql(fixture.ConnectionString, o => o.UseVector())
-            .AddInterceptors(new ThrowingSaveChangesInterceptor())
+            .AddInterceptors(new ThrowingCompletionStatementInterceptor())
             .Options;
         await using var interceptedContext = new MeisterProPRDbContext(interceptedOptions);
         var interceptedRepo = new JobRepository(
@@ -2344,17 +2703,24 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
     }
 
     /// <summary>
-    ///     Fails every save on the context it is attached to. Reads and statement-form updates run normally,
-    ///     so a test can tell which of the two writes in a finalisation had already landed.
+    ///     Fails the statement that writes the result of a job on the context it is attached to. Reads and other
+    ///     statements run normally.
     /// </summary>
-    private sealed class ThrowingSaveChangesInterceptor : SaveChangesInterceptor
+    private sealed class ThrowingCompletionStatementInterceptor : DbCommandInterceptor
     {
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData,
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
         {
-            throw new InvalidOperationException("The save was stopped by the test interceptor.");
+            if (command.CommandText.Contains("UPDATE", StringComparison.OrdinalIgnoreCase) &&
+                command.CommandText.Contains("result_json", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("The completion statement was stopped by the test interceptor.");
+            }
+
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
 

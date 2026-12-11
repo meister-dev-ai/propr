@@ -84,6 +84,60 @@ public class ReviewFileResultTests
         Assert.Throws<InvalidOperationException>(() => result.MarkFailed("error"));
     }
 
+    [Fact]
+    public void ReopeningResumedFileClearsProvenanceBeforeFreshCompletion()
+    {
+        var source = new ReviewFileResult(Guid.NewGuid(), "src/Foo.cs");
+        source.MarkCompleted("Original review", []);
+        var resumed = ReviewFileResult.CreateResumed(Guid.NewGuid(), source);
+
+        resumed.ResetForRetry();
+
+        Assert.Null(resumed.ResumedFromJobId);
+        Assert.Null(resumed.ResumedFromFileResultId);
+
+        resumed.MarkCompleted("Fresh review", []);
+        Assert.Equal("Fresh review", resumed.PerFileSummary);
+    }
+
+    [Fact]
+    public void ReopeningCompletedFileReplacesCertifiedCandidatesWhenThePassRunsAgain()
+    {
+        var result = new ReviewFileResult(Guid.NewGuid(), "src/Foo.cs");
+        var completedAt = DateTimeOffset.UtcNow;
+        var pass = new ModelReviewPassEvidence
+        {
+            PassKey = "baseline",
+            ModelId = "reviewer",
+            Disposition = ModelGenerationDisposition.Completed,
+            CandidateSetComplete = true,
+            StartedAt = completedAt.AddMinutes(-1),
+            CompletedAt = completedAt,
+            Candidates = [new("prior", result.FilePath, 2, "Prior finding")],
+        };
+        var proof = new ModelReviewEvidence
+        {
+            JobId = result.JobId,
+            FilePath = result.FilePath,
+            Attempt = 1,
+            LeaseGeneration = 3,
+            Passes = [pass],
+        };
+        result.RecordModelEvidence(proof);
+        Assert.True(Assert.Single(result.ModelEvidence!.Passes).IsCertified);
+        result.MarkCompleted("Prior review", [], ["baseline"]);
+
+        result.ResetForRetry();
+        result.RecordModelEvidence(
+            proof with
+            {
+                Passes = [pass with { Candidates = [new("fresh", result.FilePath, 3, "Fresh finding")] }],
+            });
+        result.MarkCompleted("Fresh review", [], ["baseline", "security"]);
+
+        Assert.Equal("fresh", Assert.Single(Assert.Single(result.ModelEvidence!.Passes).Candidates).Id);
+    }
+
     // --- T021: CreateCarriedForward tests ---
 
     [Fact]

@@ -16,7 +16,9 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Budgeting;
 ///     (<see cref="ReviewJob.TotalEstimatedCostUsd" />, <see cref="ThreadPassJob.TotalEstimatedCostUsd" /> and
 ///     <see cref="MentionReplyJob.TotalEstimatedCostUsd" />) and the per-client daily usage samples. All sums
 ///     are null-aware: an unpriced contribution is omitted from the total and flags the scope approximate
-///     rather than being coerced to zero.
+///     rather than being coerced to zero. A daily sample flags its scope approximate through
+///     <see cref="ClientTokenUsageSample.CostIsApproximate" />, which is also set for an unpriced sample and for an
+///     estimated cost, such as the estimate of a stopped chat answer.
 /// </summary>
 /// <remarks>
 ///     The pull-request and increment scopes total every kind of job. A thread pass and a mention answer each
@@ -40,8 +42,12 @@ public sealed class ReviewSpendAccumulator(
         var clientMonthToDate = await this.SumClientMonthToDateAsync(subject.ClientId, asOfDate, ct).ConfigureAwait(false);
 
         await using var context = await contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var pullRequest = await SumOtherUnitCostAsync(context, subject, includeIncrementFilter: false, ct).ConfigureAwait(false);
-        var increment = await SumOtherUnitCostAsync(context, subject, includeIncrementFilter: true, ct).ConfigureAwait(false);
+        var pullRequest = subject.HasPullRequest
+            ? await SumOtherUnitCostAsync(context, subject, includeIncrementFilter: false, ct).ConfigureAwait(false)
+            : ReviewScopeSpend.None;
+        var increment = subject.HasPullRequest
+            ? await SumOtherUnitCostAsync(context, subject, includeIncrementFilter: true, ct).ConfigureAwait(false)
+            : ReviewScopeSpend.None;
         var tenantMonthToDate = await SumTenantMonthToDateAsync(context, subject.ClientId, asOfDate, ct).ConfigureAwait(false);
 
         return new ReviewSpendBaseline(clientMonthToDate, pullRequest, increment, tenantMonthToDate);
@@ -74,15 +80,15 @@ public sealed class ReviewSpendAccumulator(
                 into grouped
                 select new TenantSpendTotals(
                     grouped.Sum(row => row.EstimatedCostUsd ?? 0m),
-                    grouped.Count(row => row.EstimatedCostUsd == null)))
+                    grouped.Count(row => row.CostIsApproximate)))
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
         // An unpriced row contributes nothing to the total and flags the scope approximate, as in every other
-        // scope, so an unpriced model cannot read as spend of zero.
+        // scope, so an unpriced model cannot read as spend of zero. A row with an estimated cost flags it too.
         return totals is null
             ? ReviewScopeSpend.None
-            : new ReviewScopeSpend(totals.KnownUsd, totals.UnpricedRows > 0);
+            : new ReviewScopeSpend(totals.KnownUsd, totals.ApproximateRows > 0);
     }
 
     private async Task<ReviewScopeSpend> SumClientMonthToDateAsync(Guid clientId, DateOnly asOfDate, CancellationToken ct)
@@ -97,7 +103,7 @@ public sealed class ReviewSpendAccumulator(
         var known = samples
             .Where(sample => sample.EstimatedCostUsd.HasValue)
             .Sum(sample => sample.EstimatedCostUsd!.Value);
-        var isApproximate = samples.Any(sample => !sample.EstimatedCostUsd.HasValue);
+        var isApproximate = samples.Any(sample => sample.CostIsApproximate);
         return new ReviewScopeSpend(known, isApproximate);
     }
 
@@ -196,5 +202,5 @@ public sealed class ReviewSpendAccumulator(
 
     private sealed record CostProjection(decimal? TotalEstimatedCostUsd, bool CostIsApproximate);
 
-    private sealed record TenantSpendTotals(decimal KnownUsd, int UnpricedRows);
+    private sealed record TenantSpendTotals(decimal KnownUsd, int ApproximateRows);
 }

@@ -12,23 +12,29 @@ interface JobDetailStub {
   heldUntil?: string | null
 }
 
-let jobDetail: JobDetailStub = { status: 'processing' }
+/** The answer of the API to a request for something it does not find. */
+const notFound = { data: undefined, error: { title: 'Not Found', status: 404 }, response: { status: 404 } }
+
+// The API answers 404 for the protocol of a job that has no protocol rows yet, which is the case for a queued, a
+// held and a refused job.
+let protocolResponse: unknown = notFound
+let jobDetail: JobDetailStub | null = { status: 'processing' }
 const push = vi.fn()
 const restartJobMock = vi.fn()
 
 const get = vi.fn(async (path: string) => {
   if (path === '/jobs/{id}/protocol') {
-    return { data: [] }
+    return protocolResponse
   }
   if (path === '/jobs/{id}') {
-    return { data: jobDetail }
+    return jobDetail ? { data: jobDetail } : notFound
   }
   return { data: undefined }
 })
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'job-1' }, query: {} }),
-  useRouter: () => ({ push, replace: vi.fn() }),
+  useRouter: () => ({ push, replace: vi.fn().mockResolvedValue(undefined) }),
 }))
 
 vi.mock('@/services/api', () => ({
@@ -75,6 +81,10 @@ async function mountViewModel(): Promise<{ vm: JobProtocolViewModel }> {
   return { vm }
 }
 
+beforeEach(() => {
+  protocolResponse = notFound
+})
+
 // A test that fails before it reaches its own unmount leaves the composable polling, and those ticks arrive
 // during later tests.
 afterEach(() => {
@@ -117,6 +127,59 @@ describe('job protocol polling lifecycle', () => {
     await flushPromises()
 
     expect(detailFetchCount()).toBe(2)
+  })
+
+  // A job that is queued or still preparing its review has no protocol rows yet. The view shows the job without
+  // a protocol and keeps polling, so the protocol appears once the review writes its first rows.
+  it.each(['pending', 'processing'])('polls a %s job without protocol rows and shows the protocol once the review writes it', async (status) => {
+    jobDetail = { status }
+
+    const { vm } = await mountViewModel()
+
+    expect(vm.error).toBe('')
+    expect(vm.jobStatus).toBe(status)
+    expect(vm.isWaitingForProtocol).toBe(true)
+
+    protocolResponse = {
+      data: [{ id: 'pass-1', jobId: 'job-1', label: 'src/cart.ts', attemptNumber: 1, startedAt: '2026-12-07T02:23:12Z' }],
+    }
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+
+    expect(detailFetchCount()).toBe(2)
+    expect(vm.protocols.map((protocol) => protocol.id)).toEqual(['pass-1'])
+    expect(vm.isWaitingForProtocol).toBe(false)
+    expect(vm.error).toBe('')
+  })
+
+  // A job held for budget or admission has not started its review, so it has no protocol rows yet. The view shows it
+  // as waiting for its protocol, and a finished job without protocol rows is not waiting.
+  it.each([
+    ['budgetHeld', true],
+    ['budgetExceeded', true],
+    ['admissionHeld', true],
+    ['admissionRefused', false],
+    ['stopped', false],
+  ])('reports whether a job in status %s without protocol rows waits for its protocol', async (status, waiting) => {
+    jobDetail = { status }
+
+    const { vm } = await mountViewModel()
+
+    expect(vm.error).toBe('')
+    expect(vm.jobStatus).toBe(status)
+    expect(vm.isWaitingForProtocol).toBe(waiting)
+  })
+
+  // Neither the protocol nor the job detail exists, so there is no job to show or to poll.
+  it('reports a job that the job detail does not find as not found and does not poll it', async () => {
+    jobDetail = null
+
+    const { vm } = await mountViewModel()
+    await vi.advanceTimersByTimeAsync(9000)
+    await flushPromises()
+
+    expect(vm.error).toBe('Protocol not found for this job.')
+    expect(detailFetchCount()).toBe(1)
   })
 
   // A held job is released by the worker once its hour has passed and then runs, so the view has to keep
@@ -173,6 +236,8 @@ describe('job protocol admission banner state', () => {
 
     expect(vm.admissionState).toBe('refused')
     expect(vm.admissionMessage).toBe('The diff is larger than this client allows.')
+    expect(vm.canRestart).toBe(true)
+    expect(vm.error).toBe('')
   })
 
   it('carries the hold explanation as the message of a held job', async () => {

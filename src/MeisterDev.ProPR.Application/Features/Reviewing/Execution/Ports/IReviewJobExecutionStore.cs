@@ -22,6 +22,14 @@ public interface IReviewJobExecutionStore
     ReviewJob? GetById(Guid id);
 
     /// <summary>
+    ///     Reads the stored status of a review job past the change tracker, or null when the job does not exist.
+    /// </summary>
+    /// <param name="id">The review job identifier.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The stored status.</returns>
+    Task<JobStatus?> GetStatusAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>
     ///     The job together with the per-file results already recorded for it. This is what adoption checks
     ///     before writing, so a job that already has rows never gains a second row for the same file.
     /// </summary>
@@ -58,7 +66,8 @@ public interface IReviewJobExecutionStore
     Task UpdateRetryCountAsync(Guid id, int retryCount, CancellationToken ct = default);
 
     /// <summary>
-    ///     Marks a review job as failed with an error message.
+    ///     Marks a review job as failed with an error message, unless its stored status is completed, stopped,
+    ///     cancelled, superseded or refused admission.
     /// </summary>
     /// <param name="id">The review job identifier.</param>
     /// <param name="errorMessage">The error message describing the failure.</param>
@@ -67,21 +76,25 @@ public interface IReviewJobExecutionStore
     Task SetFailedAsync(Guid id, string errorMessage, CancellationToken ct = default);
 
     /// <summary>
-    ///     Deletes a review job.
+    ///     Deletes a review job that ended without a review, unless its stored status is stopped, cancelled, superseded
+    ///     or refused admission.
     /// </summary>
     /// <param name="id">The review job identifier.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    Task DeleteAsync(Guid id, CancellationToken ct = default);
+    /// <returns>Whether the job was deleted.</returns>
+    Task<bool> DeleteAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
-    ///     Sets the result of a review job.
+    ///     Stores the result of a review job and marks it completed, unless its stored status is stopped, cancelled,
+    ///     superseded or refused admission.
     /// </summary>
     /// <param name="id">The review job identifier.</param>
     /// <param name="result">The review result.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    Task SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default);
+    /// <returns>
+    ///     Whether the store completed the job. It returns false for a job in one of these statuses and for a missing job.
+    /// </returns>
+    Task<bool> SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default);
 
     /// <summary>
     ///     Adds a file result to a review job.
@@ -159,7 +172,8 @@ public interface IReviewJobExecutionStore
     Task SetCancelledAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
-    ///     Marks a review job as stopped by a client administrator. No-op if the job is already terminal.
+    ///     Marks a review job as stopped by a user. Only a job whose stored status is still active moves; a job that
+    ///     completed, failed or ended otherwise keeps its status.
     /// </summary>
     /// <param name="id">The review job identifier.</param>
     /// <param name="ct">The cancellation token.</param>
@@ -168,7 +182,7 @@ public interface IReviewJobExecutionStore
 
     /// <summary>
     ///     Marks a review job as stopped by the registered execution authority, recording the authority's text as
-    ///     the error message. No-op if the job is already terminal.
+    ///     the error message. Only a job whose stored status is still active moves.
     /// </summary>
     /// <param name="id">The review job identifier.</param>
     /// <param name="reason">The text the execution authority gave with the stop.</param>

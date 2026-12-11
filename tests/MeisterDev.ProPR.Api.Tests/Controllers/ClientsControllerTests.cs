@@ -58,6 +58,8 @@ public sealed class ClientsControllerTests(ClientsControllerTests.ClientsApiFact
         var db = scope.ServiceProvider.GetRequiredService<MeisterProPRDbContext>();
         var sourceRow = await db.Clients.SingleAsync(row => row.Id == source.Id);
         sourceRow.CustomSystemMessage = "Review for operational reliability.";
+        sourceRow.GroupFileReviews = true;
+        sourceRow.GroupFileReviewMaxInputTokens = 25_000;
         sourceRow.MonthlyBudgetHardCapUsd = 30;
         var scm = new ClientScmConnectionRecord
         {
@@ -128,6 +130,8 @@ public sealed class ClientsControllerTests(ClientsControllerTests.ClientsApiFact
         Assert.Equal(target.DisplayName, updated.DisplayName);
         Assert.Equal(target.IsActive, updated.IsActive);
         Assert.Equal(sourceRow.CustomSystemMessage, updated.CustomSystemMessage);
+        Assert.True(updated.GroupFileReviews);
+        Assert.Equal(25_000, updated.GroupFileReviewMaxInputTokens);
         Assert.Null(updated.MonthlyBudgetHardCapUsd);
         var copiedScm = await db.ClientScmConnections.SingleAsync(row => row.ClientId == target.Id);
         Assert.Equal(scm.DisplayName, copiedScm.DisplayName);
@@ -640,6 +644,56 @@ public sealed class ClientsControllerTests(ClientsControllerTests.ClientsApiFact
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var loaded = JsonDocument.Parse(await client.GetStringAsync($"/clients/{created.Id}"));
         Assert.Equal(20, loaded.RootElement.GetProperty("maximumFindingsToPost").GetInt32());
+    }
+
+    [Fact]
+    public async Task FileReviewGroupingSettings_RoundTripIndependentlyForEachClient()
+    {
+        var first = await this.AddClientAsync("Grouped reviews");
+        var second = await this.AddClientAsync("Individual reviews");
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateAdminToken());
+
+        using var initial = JsonDocument.Parse(await client.GetStringAsync($"/clients/{first.Id}"));
+        Assert.False(initial.RootElement.GetProperty("groupFileReviews").GetBoolean());
+        Assert.Equal(80_000, initial.RootElement.GetProperty("groupFileReviewMaxInputTokens").GetInt32());
+
+        using var set = await client.PatchAsJsonAsync($"/clients/{first.Id}", new { groupFileReviews = true, groupFileReviewMaxInputTokens = 12_000 });
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        using var updated = JsonDocument.Parse(await set.Content.ReadAsStringAsync());
+        Assert.True(updated.RootElement.GetProperty("groupFileReviews").GetBoolean());
+        Assert.Equal(12_000, updated.RootElement.GetProperty("groupFileReviewMaxInputTokens").GetInt32());
+        using var persisted = JsonDocument.Parse(await client.GetStringAsync($"/clients/{first.Id}"));
+        Assert.True(persisted.RootElement.GetProperty("groupFileReviews").GetBoolean());
+        Assert.Equal(12_000, persisted.RootElement.GetProperty("groupFileReviewMaxInputTokens").GetInt32());
+
+        using var disable = await client.PatchAsJsonAsync($"/clients/{first.Id}", new { groupFileReviews = false });
+        Assert.Equal(HttpStatusCode.OK, disable.StatusCode);
+        using var loaded = JsonDocument.Parse(await client.GetStringAsync($"/clients/{first.Id}"));
+        Assert.False(loaded.RootElement.GetProperty("groupFileReviews").GetBoolean());
+        Assert.Equal(12_000, loaded.RootElement.GetProperty("groupFileReviewMaxInputTokens").GetInt32());
+
+        using var isolated = JsonDocument.Parse(await client.GetStringAsync($"/clients/{second.Id}"));
+        Assert.False(isolated.RootElement.GetProperty("groupFileReviews").GetBoolean());
+        Assert.Equal(80_000, isolated.RootElement.GetProperty("groupFileReviewMaxInputTokens").GetInt32());
+    }
+
+    [Theory]
+    [InlineData(999, HttpStatusCode.BadRequest)]
+    [InlineData(1_000, HttpStatusCode.OK)]
+    [InlineData(100_000, HttpStatusCode.OK)]
+    [InlineData(100_001, HttpStatusCode.BadRequest)]
+    public async Task FileReviewGroupingTokenLimit_ValidatesInclusiveBounds(int tokenLimit, HttpStatusCode expectedStatus)
+    {
+        var created = await this.AddClientAsync("Grouped review limit");
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateAdminToken());
+
+        using var response = await client.PatchAsJsonAsync(
+            $"/clients/{created.Id}",
+            new { groupFileReviewMaxInputTokens = tokenLimit });
+
+        Assert.Equal(expectedStatus, response.StatusCode);
     }
 
     private async Task<ClientRecord> AddClientAsync(string displayName)

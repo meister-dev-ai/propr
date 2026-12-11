@@ -11,6 +11,12 @@ import type { AiProviderKind } from '@/services/aiConnectionsService'
  */
 export type ReasoningCapturePolicy = 'installationDefault' | 'enabled' | 'disabled'
 
+/**
+ * Whether the users of a tenant's clients can chat. `installationDefault` states no policy and leaves the decision to
+ * the installation variable `CHAT_ALLOWED_BY_DEFAULT`.
+ */
+export type ChatPolicy = 'installationDefault' | 'allowed' | 'forbidden'
+
 /** A tenant's per-file byte limits; a null value leaves the installation value in force. */
 export interface TenantReviewLimits {
   maxFileSizeBytes?: number | null
@@ -79,6 +85,16 @@ export interface TenantDto {
   reviewLimits?: TenantReviewLimits
   /** The tenant's cap on concurrent reviews and its maximum review duration, readable by everyone who reads the tenant. */
   reviewExecutionLimits?: TenantReviewExecutionLimits | null
+  /** Whether members may store personal source-control tokens for the hosts of this tenant's clients. */
+  personalScmTokensEnabled?: boolean
+  /** Whether the users of this tenant's clients can chat. */
+  chatPolicy?: ChatPolicy
+  /** The days after the last message after which ProPR deletes a conversation, or null for the installation value. */
+  chatRetentionDays?: number | null
+  /** The value of the installation variable `CHAT_ALLOWED_BY_DEFAULT`, which decides for `installationDefault`. */
+  installationDefaultAllowsChat?: boolean
+  /** The value of the installation variable `CHAT_RETENTION_DAYS`. */
+  installationChatRetentionDays?: number
 }
 
 export interface CreateTenantRequest {
@@ -105,6 +121,12 @@ export interface UpdateTenantRequest {
    * decision back to the installation switch.
    */
   reasoningCapturePolicy?: ReasoningCapturePolicy
+  /** Whether members may store personal source-control tokens for the hosts of this tenant's clients. */
+  personalScmTokensEnabled?: boolean
+  /** The chat policy to store. `installationDefault` hands the decision back to the installation variable. */
+  chatPolicy?: ChatPolicy
+  /** The retention period of conversations, from 1 to 365 days, or 0 to return to the installation value. */
+  chatRetentionDays?: number
   /**
    * The monthly USD caps to store. Both caps are written from this value, so a cap sent as null clears it;
    * omitting `budget` leaves both unchanged.

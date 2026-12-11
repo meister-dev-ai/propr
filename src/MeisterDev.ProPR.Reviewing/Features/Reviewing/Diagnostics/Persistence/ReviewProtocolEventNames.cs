@@ -21,6 +21,7 @@ public static class ReviewProtocolEventNames
     public const string MemoryReconsiderationCompleted = "memory_reconsideration_completed";
     public const string ReviewPipelineProfileApplied = "review_pipeline_profile_applied";
     public const string ReviewStrategySelected = "review_strategy_selected";
+    public const string ReviewGroupStarted = "review_group_started";
     public const string TriageDecision = "triage_decision";
     public const string AgenticFilePlanCreated = "agentic_file_plan_created";
     public const string AgenticFileInvestigationLaunched = "agentic_file_investigation_launched";

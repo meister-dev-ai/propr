@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
+using MeisterDev.ProPR.Application.Features.PersonalScmCredentials;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -16,9 +17,76 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Discovery;
 
 internal sealed class GitHubDiscoveryService(
     GitHubConnectionVerifier connectionVerifier,
-    IHttpClientFactory httpClientFactory) : IRepositoryDiscoveryProvider
+    IHttpClientFactory httpClientFactory) : IRepositoryDiscoveryProvider, IPersonalScmTokenProbe
 {
     public ScmProvider Provider => ScmProvider.GitHub;
+
+    /// <inheritdoc />
+    public async Task<PersonalScmTokenCheck> CheckAsync(ProviderHostRef host, string scopePath, string token, CancellationToken ct)
+    {
+        var native = await connectionVerifier
+            .VerifyCredentialAsync(PersonalTokenCredentials.Describe(host, token), host, ct)
+            .ConfigureAwait(false);
+        var owner = PersonalTokenCredentials.ReadOwner(host, scopePath);
+        IReadOnlyList<RepositoryRef> repositories;
+        try
+        {
+            repositories = await this.ListRepositoriesCoreAsync(native, host, owner, ct, requireComplete: true).ConfigureAwait(false);
+        }
+        catch (ProviderScopeNotFoundException)
+        {
+            // The organization endpoint answers 404 for a user account, which a client can cover as its organization.
+            repositories = await this.ListUserRepositoriesAsync(native, host, owner, ct).ConfigureAwait(false);
+        }
+
+        return new PersonalScmTokenCheck(native.AuthenticatedLogin, PersonalTokenCredentials.ToRepositoriesOf(owner, repositories));
+    }
+
+    /// <summary>Lists the repositories of a user account other than the token's own that the token reaches.</summary>
+    /// <remarks>
+    ///     GitHub lists the public repositories of a user under <c>/users/{username}/repos</c>. A private repository of
+    ///     that user is listed only under <c>/user/repos</c> of an account that collaborates on it, so the
+    ///     collaborations of the token's account are read as well and kept when the user owns them.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">No organization and no user of this name exists on the host.</exception>
+    private async Task<IReadOnlyList<RepositoryRef>> ListUserRepositoriesAsync(
+        GitHubConnectionVerifier.GitHubConnectionContext context, ProviderHostRef host, string user, CancellationToken ct)
+    {
+        IReadOnlyList<GitHubRepositoryResponse> owned;
+        try
+        {
+            owned = await this.LoadRepositoriesAsync(context, host, $"/users/{Uri.EscapeDataString(user)}/repos", "type=owner", user, ct)
+                .ConfigureAwait(false);
+        }
+        catch (ProviderScopeNotFoundException ex)
+        {
+            throw new InvalidOperationException($"GitHub knows no organization and no user named {user}.", ex);
+        }
+
+        var collaborations = await this.LoadRepositoriesAsync(context, host, "/user/repos", "affiliation=collaborator", user, ct)
+            .ConfigureAwait(false);
+        var repositories = owned
+            .Concat(collaborations.Where(repository => string.Equals(repository.Owner?.Login, user, StringComparison.OrdinalIgnoreCase)))
+            .DistinctBy(repository => repository.Id);
+        return ToRepositoryRefs(host, repositories);
+    }
+
+    private Task<IReadOnlyList<GitHubRepositoryResponse>> LoadRepositoriesAsync(
+        GitHubConnectionVerifier.GitHubConnectionContext context, ProviderHostRef host, string path, string filter, string owner, CancellationToken ct) =>
+        ProviderRestPager.LoadAllAsync(
+            (page, pageSize, pageCt) => this.LoadPageAsync<GitHubRepositoryResponse>(
+                context,
+                host,
+                path,
+                page,
+                pageSize,
+                "repository",
+                pageCt,
+                filter, requireComplete: true),
+            repository => repository.Id.ToString(CultureInfo.InvariantCulture),
+            $"GitHub's repository listing for {owner}",
+            ct,
+            requireComplete: true);
 
     public async Task<IReadOnlyList<RepositoryRef>> ListRepositoriesAsync(
         ConnectionDiscoveryContext context, string savedScope, string savedProject, CancellationToken ct = default)
@@ -186,9 +254,14 @@ internal sealed class GitHubDiscoveryService(
                 filter, requireComplete),
             repository => repository.Id.ToString(CultureInfo.InvariantCulture),
             $"GitHub's repository listing for {normalizedScopePath}",
-            ct);
+            ct,
+            requireComplete: requireComplete);
 
-        return discoveredRepositories
+        return ToRepositoryRefs(host, discoveredRepositories);
+    }
+
+    private static IReadOnlyList<RepositoryRef> ToRepositoryRefs(ProviderHostRef host, IEnumerable<GitHubRepositoryResponse> repositories) =>
+        repositories
             .Where(repository => !string.IsNullOrWhiteSpace(repository.FullName) &&
                                  !string.IsNullOrWhiteSpace(repository.Owner?.Login))
             .Select(repository => new RepositoryRef(
@@ -198,7 +271,6 @@ internal sealed class GitHubDiscoveryService(
                 repository.FullName!.Trim(), repository.FullName.Trim().Split('/').Last()))
             .ToList()
             .AsReadOnly();
-    }
 
     /// <summary>Reads one page of a GitHub listing, following its own answer about whether more remains.</summary>
     /// <remarks>
@@ -226,9 +298,11 @@ internal sealed class GitHubDiscoveryService(
             ct: ct);
         using var response = await httpClientFactory.CreateClient("GitHubProvider").SendAsync(request, ct);
 
-        if (response.StatusCode == HttpStatusCode.NotFound && !requireComplete)
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return new ProviderRestPager.RestPage<T>([], HasMore: false);
+            return requireComplete
+                ? throw new ProviderScopeNotFoundException($"GitHub {collectionKind} discovery failed with status 404.")
+                : new ProviderRestPager.RestPage<T>([], HasMore: false);
         }
 
         if (!response.IsSuccessStatusCode)

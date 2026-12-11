@@ -112,6 +112,24 @@ public sealed class ReviewSpendAccumulatorTests(PostgresContainerFixture fixture
         Assert.False(baseline.Increment.IsApproximate);
     }
 
+    // A chat turn belongs to no pull request, so its baseline holds the samples of the client in the month and no scope of a
+    // pull request or an increment, also when reviews of the client spent on pull requests.
+    [Fact]
+    public async Task GetBaselineAsync_ForAClientWithoutAPullRequest_SumsOnlyTheSamplesOfTheMonth()
+    {
+        var asOf = new DateOnly(2026, 7, 19);
+        await this.AddJobWithCostAsync(MakeJob(this._clientId, prId: 1, iterationId: 5), 3.00m);
+        await this._usageRepo.UpsertAsync(this._clientId, "gpt-chat", new DateOnly(2026, 7, 2), 100, 50, default, estimatedCostUsd: 1.50m);
+        await this._usageRepo.UpsertAsync(this._clientId, "gpt-chat", new DateOnly(2026, 7, 19), 100, 50, default, estimatedCostUsd: 2.25m);
+        await this._usageRepo.UpsertAsync(this._clientId, "gpt-chat", new DateOnly(2026, 6, 30), 100, 50, default, estimatedCostUsd: 40.00m);
+
+        var baseline = await this._accumulator.GetBaselineAsync(ReviewSpendSubject.ForClient(Guid.NewGuid(), this._clientId), asOf);
+
+        Assert.Equal(new ReviewScopeSpend(3.75m, false), baseline.ClientMonthToDate);
+        Assert.Equal(ReviewScopeSpend.None, baseline.PullRequest);
+        Assert.Equal(ReviewScopeSpend.None, baseline.Increment);
+    }
+
     [Fact]
     public async Task GetBaselineAsync_TotalsEveryClientOfTheTenantForTheTenantScope()
     {
@@ -193,6 +211,25 @@ public sealed class ReviewSpendAccumulatorTests(PostgresContainerFixture fixture
 
         Assert.Equal(10.00m, baseline.TenantMonthToDate.KnownUsd);
         Assert.True(baseline.TenantMonthToDate.IsApproximate);
+    }
+
+    // A priced sample with an approximate cost, such as the estimate of a stopped chat answer, counts in the client and
+    // tenant month-to-date spend and flags both scopes approximate.
+    [Fact]
+    public async Task GetBaselineAsync_FlagsTheMonthlyScopesApproximate_WhenAPricedSampleHasAnApproximateCost()
+    {
+        var asOf = new DateOnly(2026, 7, 19);
+        var current = MakeJob(this._clientId, prId: 1, iterationId: 1);
+        await this.AddJobWithCostAsync(current, costUsd: null);
+
+        await this._usageRepo.UpsertAsync(this._clientId, "gpt-4o", new DateOnly(2026, 7, 2), 100, 50, default, estimatedCostUsd: 10.00m);
+        await this._usageRepo.UpsertAsync(
+            this._clientId, "gpt-chat", new DateOnly(2026, 7, 3), 400, 7, default, estimatedCostUsd: 0.50m, costIsApproximate: true);
+
+        var baseline = await this._accumulator.GetBaselineAsync(ReviewSpendSubject.For(current), asOf);
+
+        Assert.Equal(new ReviewScopeSpend(10.50m, true), baseline.ClientMonthToDate);
+        Assert.Equal(new ReviewScopeSpend(10.50m, true), baseline.TenantMonthToDate);
     }
 
     [Fact]

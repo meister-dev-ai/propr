@@ -16,7 +16,7 @@ vi.mock('@/services/clientConfigurationCopyService', () => ({
 async function openDialog() {
   const { default: CopyClientConfigurationDialog } = await import('../CopyClientConfigurationDialog.vue')
   return mount(CopyClientConfigurationDialog, {
-    props: { isOpen: true, clientId: 'target', clientName: 'Destination', budgetAvailable: true, proCursorAvailable: true, codeInsightsAvailable: true },
+    props: { isOpen: true, clientId: 'target', clientName: 'Destination', budgetAvailable: true, proCursorAvailable: true, codeInsightsAvailable: true, chatAvailable: true },
     global: {
       stubs: {
         Teleport: true,
@@ -50,6 +50,7 @@ describe('CopyClientConfigurationDialog', () => {
     await wrapper.get('input[value="clientSettings"]').setValue(true)
     await wrapper.get('input[value="scmConnections"]').setValue(true)
     await wrapper.get('input[value="aiConnections"]').setValue(true)
+    await wrapper.get('input[value="aiDefinitions"]').setValue(true)
     await wrapper.get('[aria-label="Select SCM connections"]').trigger('click')
     await wrapper.get('[aria-label="Select AI connections"]').trigger('click')
 
@@ -57,6 +58,7 @@ describe('CopyClientConfigurationDialog', () => {
     expect(wrapper.text()).toContain('Are you sure')
     expect(wrapper.text()).toContain('Source')
     expect(wrapper.text()).toContain('Destination')
+    expect(wrapper.text()).toContain('ProPR refuses the copy if the destination already has one of the same kind and name.')
     expect(copyConfiguration).not.toHaveBeenCalled()
 
     await wrapper.get('form').trigger('submit')
@@ -67,6 +69,7 @@ describe('CopyClientConfigurationDialog', () => {
       budgetSettings: false,
       proCursorSettings: false,
       codeInsightsSettings: false,
+      aiDefinitions: true,
       scmConnections: true,
       aiConnections: true,
       scmConnectionIds: ['scm-a'],

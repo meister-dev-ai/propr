@@ -6,8 +6,8 @@ themselves and the native-or-gateway choice, see [AI providers](index.md).
 
 ## Adding an AI connection
 
-In the frontend, open the client, then the **AI Providers** tab. Its left menu has four sub-sections -
-**Connections**, **Logical models**, **Purposes** and **Review passes**. Start in Connections. The create button
+In the frontend, open the client, then the **AI Providers** tab. Its left menu has five sub-sections -
+**Connections**, **Logical models**, **Purposes**, **Review passes** and **Chat models**. Start in Connections. The create button
 there is labelled **Add Profile**; the object it creates is what these pages call an AI connection.
 
 1. **Choose the provider family.** The dropdown offers only families this build has a driver for *and* the tenant
@@ -82,6 +82,50 @@ the tenant inherits those names; the connection behind one shows in a client's o
 One caveat, about edition and not about a capability key: a Community installation has no tenant layer to
 define either object on, so define connections and logical models on the client there - see
 [editions](../reference/editions.md).
+
+### Chat models of a client
+
+In the console, a client administrator selects the chat models under **AI Providers → Chat models**. The section lists
+each model with the operation kind `chat` from the connections of the client and of its tenant. Each model has a
+checkbox, a choice for the default model and a reasoning level. A model that cannot be a chat model shows the reason
+next to it, and its checkbox is disabled. A selected model that can no longer be a chat model keeps an enabled checkbox,
+so that the administrator can clear it. ProPR refuses every save while such a model is selected. When ProPR refuses the
+selection, the section shows the message of the API and keeps the selection in the form.
+
+**Save chat models** sends the selection together with the stored chat scope, so a change in the tab **Chat** needs its
+own save. This save also changes the stored chat scope when the scope contains entries that ProPR no longer accepts.
+The save leaves out a scope that is no longer enabled, a repository that the pull request list no longer covers, and a
+ProCursor source that is no longer enabled. It also leaves out a scope that was limited to repositories of which the
+pull request list covers none any more, because without a list the scope would cover every repository. When the
+installation runs without ProCursor, it leaves out the selected ProCursor sources. The section says before the save
+that the stored chat scope contains such entries, and the tab **Chat** names them.
+
+Through the API, a client administrator selects the chat models of a client with `PUT /api/clients/{clientId}/chat/settings`, and
+`GET` on the same path lists the chat models of the connections of the client and of the connections of its tenant.
+ProPR accepts a model that lists the operation kind `chat` and supports tool calls, whose connection is verified and
+usable as stored, and whose connection the compliance settings of the tenant permit. A connection of the client also
+has to be active. A selected model can carry a reasoning level from the levels of the model. The conditions and the
+codes are described under [chat models of a client](../concepts/chat.md#chat-models-of-a-client). The `PUT` and the
+chat permission of a tenant connection need the capability `ai-chat`; see
+[license of the chat](../concepts/chat.md#license-of-the-chat).
+
+The `PUT` replaces the chat models and the chat scope together, so a client administrator sends both in every request,
+with both scope modes. To change only the models, a client administrator sends the stored scope from `GET` with the new
+models. An empty list of models is valid and removes every chat model of the client. A list with models needs exactly
+one default model.
+
+A client can select a model of a tenant connection after a tenant administrator allows chat on the connection. In the
+console, the tenant administrator turns on **Clients may use this connection for chat** for the connection under
+**Tenant → Compliance → Chat on tenant connections**, and ProPR stores the change at once. Through the API, the tenant
+administrator sends `PUT /api/tenants/{tenantId}/ai-connections/{connectionId}/chat-use` with the body
+`{ "allowed": true }`. Chat is
+forbidden on every tenant connection until a tenant administrator allows it. The switch changes neither the
+verification nor the configuration revision of the connection. When a tenant administrator forbids chat on the
+connection again, the clients keep their selection of its models, but the chat does not use them, and the settings of
+each client show the reason "The tenant does not allow chat on this connection."
+
+The selection of chat models is separate from the [purpose bindings](#client-model-selection). A chat model needs no
+purpose, and a review uses no chat model.
 
 ## Credentials by provider
 

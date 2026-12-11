@@ -97,6 +97,7 @@ public sealed class EfReviewJobIntakeStore(MeisterProPRDbContext dbContext, IEnu
             string.IsNullOrWhiteSpace(request.ResolvedReviewPipelineProfileId)
                 ? ReviewPipelineProfileCatalog.FileByFileBalancedProfileId
                 : request.ResolvedReviewPipelineProfileId);
+        job.SetFileReviewGrouping(request.ResolvedFileReviewGrouping);
 
         if (request.ReviewTemperature.HasValue)
         {

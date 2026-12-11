@@ -27,7 +27,8 @@ public sealed partial class SubmitReviewJobHandler(
     ILogger<SubmitReviewJobHandler> logger,
     IPullRequestFetcher? pullRequestFetcher = null,
     IClientRegistry? clientRegistry = null,
-    IBlockedPullRequestStore? blockedPullRequestStore = null)
+    IBlockedPullRequestStore? blockedPullRequestStore = null,
+    IPullRequestReviewSuppressionStore? suppressionStore = null)
 {
     /// <summary>Creates a new review job unless an active job already exists for the requested PR iteration.</summary>
     public async Task<SubmitReviewJobResult> HandleAsync(
@@ -43,6 +44,7 @@ public sealed partial class SubmitReviewJobHandler(
 
         if (existing is not null)
         {
+            await this.ClearSuppressionAsync(command);
             return ToResult(existing, true);
         }
 
@@ -59,10 +61,17 @@ public sealed partial class SubmitReviewJobHandler(
         }
 
         var resolvedProfileId = await this.ResolveReviewPipelineProfileIdAsync(command.ClientId, cancellationToken);
-        request = request with { ResolvedReviewPipelineProfileId = resolvedProfileId };
+        request = request with
+        {
+            ResolvedReviewPipelineProfileId = resolvedProfileId,
+            ResolvedFileReviewGrouping = clientRegistry is null
+                ? null
+                : await clientRegistry.GetFileReviewGroupingSettingsAsync(command.ClientId, cancellationToken),
+        };
 
         var job = await intakeStore.CreatePendingJobAsync(command.ClientId, request, cancellationToken);
         await executionQueue.EnqueueAsync(job.Id, cancellationToken);
+        await this.ClearSuppressionAsync(command);
 
         if (pullRequestFetcher is null)
         {
@@ -101,6 +110,31 @@ public sealed partial class SubmitReviewJobHandler(
         return ToResult(job, false);
     }
 
+    // An explicit request is the decision a paused pull request waits for. The store ends the pause of the pull request
+    // on the scope of the request (see ClearPullRequestAsync). The job is already queued or running, so the removal
+    // ignores the request's cancellation, and a failure to remove the pause is logged; the pause then ends with the next
+    // push.
+    private async Task ClearSuppressionAsync(SubmitReviewJobCommand command)
+    {
+        if (!command.IsExplicitRequest || suppressionStore is null)
+        {
+            return;
+        }
+
+        var request = command.Request;
+        try
+        {
+            await suppressionStore.ClearPullRequestAsync(
+                new PullRequestReviewSuppressionKey(
+                    command.ClientId, request.ProviderScopePath, request.ProviderProjectKey, request.RepositoryId, request.PullRequestId),
+                CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogSuppressionNotCleared(logger, command.ClientId, request.PullRequestId, ex);
+        }
+    }
+
     private async Task<string> ResolveReviewPipelineProfileIdAsync(
         Guid clientId,
         CancellationToken cancellationToken)
@@ -123,6 +157,11 @@ public sealed partial class SubmitReviewJobHandler(
             job.Status,
             isDuplicate);
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Could not remove the pause of automatic reviews of PR #{PrId} for client {ClientId} after an explicit review request.")]
+    private static partial void LogSuppressionNotCleared(ILogger logger, Guid clientId, int prId, Exception ex);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

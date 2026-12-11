@@ -16,7 +16,8 @@
     </a>
     <nav class="app-nav">
       <RouterLink v-if="canViewClients" :to="{ name: 'clients' }" class="nav-link" :class="{ 'router-link-active': $route.name === 'clients' || $route.name === 'client-detail' }"><i class="fi fi-rr-users"></i> Clients</RouterLink>
-      <RouterLink :to="{ name: 'reviews' }" class="nav-link" :class="{ 'router-link-active': $route.name === 'reviews' || $route.name === 'job-protocol' || $route.name === 'pr-review' }"><i class="fi fi-rr-search"></i> Reviews</RouterLink>
+      <RouterLink :to="{ name: 'reviews' }" class="nav-link" :class="{ 'router-link-active': $route.name === 'reviews' || $route.name === 'job-protocol' || ($route.name === 'pull-request-view' && readOrigin($route.query) === 'reviews') }"><i class="fi fi-rr-search"></i> Reviews</RouterLink>
+      <RouterLink :to="{ name: 'pull-requests' }" class="nav-link" data-testid="nav-pull-requests" :class="{ 'router-link-active': $route.name === 'pull-requests' || ($route.name === 'pull-request-view' && readOrigin($route.query) === 'pull-requests') }"><i class="fi fi-rr-code-pull-request"></i> Pull Requests</RouterLink>
       <!-- Absent rather than disabled when the capability is not licensed: a link that cannot go anywhere is
            worse than no link. The route guard and the server both repeat the check. -->
       <RouterLink v-if="canViewCodeQuality" :to="{ name: 'code-quality' }" class="nav-link" :class="{ 'router-link-active': $route.name === 'code-quality' }"><i class="fi fi-rr-chart-histogram"></i> Code Quality</RouterLink>
@@ -92,6 +93,8 @@ import { useUsageStatistics } from '@/composables/useUsageStatistics'
 import icon from '@/assets/logo_standalone.png'
 import githubMark from '@/assets/icons/github.svg?raw'
 import LicenseExpiryNotice from '@/features/licensing/components/LicenseExpiryNotice.vue'
+// The PR view reads its origin with readOrigin, so the header highlights the list that its back link returns to.
+import { readOrigin } from '@/features/pull-requests/pullRequestViewRoute'
 
 const router = useRouter()
 const { logout: endSession, isAdmin, clientRoles, tenantRoles, edition, isCapabilityAvailable } = useSession()

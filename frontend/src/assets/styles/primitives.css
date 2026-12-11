@@ -421,3 +421,26 @@
 .posted-comment-content tr:hover td {
   background: transparent;
 }
+
+/* A quoted passage, such as the question that a reply answers, is set apart from the text of the comment by
+   colour and tint. */
+.posted-comment-content blockquote {
+  margin: 0.5rem 0;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-muted-soft);
+  color: var(--color-text-muted);
+}
+
+/* Headings in a comment or a description keep about the size of the text around them, so they stay below the
+   headings of the page. */
+.posted-comment-content :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0.75rem 0 0.35rem;
+  font-size: 1em;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.posted-comment-content :is(h1, h2) {
+  font-size: 1.05em;
+}

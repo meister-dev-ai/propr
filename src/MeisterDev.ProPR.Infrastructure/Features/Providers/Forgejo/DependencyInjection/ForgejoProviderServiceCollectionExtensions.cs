@@ -1,6 +1,9 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.Features.PersonalScmCredentials;
+using MeisterDev.ProPR.Application.Features.PullRequestIndex;
+using MeisterDev.ProPR.Application.Features.PullRequestView;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Support;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
@@ -62,11 +65,22 @@ internal static class ForgejoProviderServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ILinkedItemProvider, ForgejoLinkedItemProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IProviderReviewContextToolsFactory, ForgejoReviewContextToolsFactory>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IRepositoryDiscoveryProvider, ForgejoDiscoveryService>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPersonalScmTokenProbe, ForgejoDiscoveryService>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewerIdentityService, ForgejoReviewerIdentityService>());
         services.TryAddKeyedScoped<IReviewerIdentityService, ForgejoReviewerIdentityService>(MeisterDev.ProPR.Domain.Enums.ScmProvider.Forgejo);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ICodeReviewQueryService, ForgejoCodeReviewQueryService>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ICodeReviewPublicationService, ForgejoCodeReviewPublicationService>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewDiscoveryProvider, ForgejoReviewDiscoveryProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestIndexProvider, ForgejoPullRequestIndexProvider>());
+
+        // The PR view reader resolves linked issues with the connection named in its target, through the concrete
+        // linked item provider.
+        services.TryAddScoped<ForgejoLinkedItemProvider>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestViewReader, ForgejoPullRequestViewReader>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestReadinessReader, ForgejoPullRequestViewReader>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestCommentWriter, ForgejoPullRequestCommentWriter>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPullRequestActionWriter, ForgejoPullRequestActionWriter>());
+
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IReviewOverviewProvider, ForgejoReviewOverviewProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWebhookIngressService, ForgejoWebhookIngressService>());
 

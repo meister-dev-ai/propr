@@ -86,20 +86,15 @@ internal sealed partial class AdoThreadReplier(
         }
 
         var gitClient = await connection.GetClientAsync<GitHttpClient>(cancellationToken);
-        var renderedReplyText = FormatReplyText(replyText, composer);
 
-        var comment = new Comment
-        {
-            Content = renderedReplyText,
-            CommentType = CommentType.Text,
-        };
-
-        var created = await gitClient.CreateCommentAsync(
-            comment,
+        // The reply addresses the repository by its identifier alone, as the review pipeline always has.
+        var created = await AdoCommentTransport.CreateReplyAsync(
+            gitClient,
+            null,
             repositoryId,
             pullRequestId,
             threadId,
-            projectId,
+            FormatReplyText(replyText, composer),
             cancellationToken);
 
         LogReplied(logger, organizationUrl, pullRequestId, threadId);

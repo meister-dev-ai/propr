@@ -22,7 +22,7 @@ public sealed class ExecutionStopper(IServiceScopeFactory scopes) : IExecutionSt
         ArgumentException.ThrowIfNullOrWhiteSpace(message);
         if (execution.Kind != ExecutionKind.Review)
         {
-            // Thread passes and mention replies run in this process; the services that run them record the stop
+            // Thread passes, mention replies and chat turns run in this process; the services that run them record the stop
             // when the next AI call is refused.
             return;
         }

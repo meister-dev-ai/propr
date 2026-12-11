@@ -2332,3 +2332,142 @@ describe('JobProtocolView — comment search and filter (T042)', () => {
     expect(wrapper.find('[data-event-id="missing-event"]').exists()).toBe(false)
   })
 })
+
+describe('JobProtocolView — job without protocol rows', () => {
+  // The API answers 404 for the protocol of a job that has no protocol rows yet, and for the detail of a job it
+  // does not find.
+  const notFound = { data: undefined, error: { title: 'Not Found', status: 404 }, response: { ok: false, status: 404 } }
+
+  function withoutProtocol(detail: Record<string, any> | null) {
+    return (path: string) => {
+      if (path === '/jobs/{id}') {
+        return Promise.resolve(detail ? { data: detail, response: { ok: true, status: 200 } } : notFound)
+      }
+      return Promise.resolve(notFound)
+    }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.resetModules()
+    mockRoute.params.id = 'job-abc'
+    mockRoute.query = {}
+  })
+
+  it.each(['pending', 'processing'])('says that a %s job has not written a protocol yet', async (status) => {
+    mockGet.mockImplementation(withoutProtocol({ ...sampleJobDetail, status, completedAt: null }))
+
+    const wrapper = await mountView()
+
+    expect(wrapper.get('[data-testid="protocol-waiting"]').text()).toContain('ProPR has not written a protocol for this job yet.')
+    expect(wrapper.find('.error').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  // A job held for budget runs only after a restart, so the page names the restart in place of the poll.
+  it('says that a job held for budget writes its protocol after a restart', async () => {
+    mockGet.mockImplementation(withoutProtocol({ ...sampleJobDetail, status: 'budgetHeld', completedAt: null }))
+
+    const wrapper = await mountView()
+
+    expect(wrapper.get('[data-testid="protocol-waiting"]').text())
+      .toBe('ProPR has not written a protocol for this job yet. It writes the protocol after a restart of the review.')
+    expect(wrapper.find('[data-testid="protocol-none"]').exists()).toBe(false)
+    expect(wrapper.find('.error').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('says that a job held for admission has not written a protocol yet and updates while it runs', async () => {
+    mockGet.mockImplementation(withoutProtocol({ ...sampleJobDetail, status: 'admissionHeld', completedAt: null, heldUntil: '2026-12-09T05:00:00Z' }))
+
+    const wrapper = await mountView()
+
+    expect(wrapper.get('[data-testid="protocol-waiting"]').text())
+      .toBe('ProPR has not written a protocol for this job yet. The page updates while the review runs.')
+    expect(wrapper.find('.error').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  // The Reviews tab and the review history link a finished job without a protocol to this page as Details, so the page
+  // gives the same reason for the missing protocol beside the refusal banner and the Restart button.
+  it('shows the refusal banner, the Restart button and the reason for the missing protocol of a refused job', async () => {
+    mockGet.mockImplementation(withoutProtocol({
+      ...sampleJobDetail,
+      status: 'admissionRefused',
+      admissionRefusalReason: 'The diff is larger than this client allows.',
+    }))
+
+    const wrapper = await mountView()
+
+    expect(wrapper.get('[data-testid="admission-refusal-banner"]').text()).toContain('The diff is larger than this client allows.')
+    expect(wrapper.find('button.restart-review-btn').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="protocol-none"]').text())
+      .toBe('ProPR recorded no protocol for this review, because the review ended before it reached its first file.')
+    expect(wrapper.find('.error').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="protocol-waiting"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows the Restart button and the reason for the missing protocol of a failed job', async () => {
+    mockGet.mockImplementation(withoutProtocol({ ...sampleJobDetail, status: 'failed' }))
+
+    const wrapper = await mountView()
+
+    expect(wrapper.find('button.restart-review-btn').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="protocol-none"]').text())
+      .toBe('ProPR recorded no protocol for this review, because the review ended before it reached its first file.')
+    expect(wrapper.find('.error').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  // The error message of a failed job stands in the failure banner as plain text, beside the Restart button and the
+  // reason for the missing protocol.
+  it('shows the error message of a failed job as plain text', async () => {
+    mockGet.mockImplementation(withoutProtocol({
+      ...sampleJobDetail,
+      status: 'failed',
+      errorMessage: 'Forgejo answered 401 for <b>acme/shop</b>.\nThe token expired.',
+    }))
+
+    const wrapper = await mountView()
+
+    const banner = wrapper.get('[data-testid="job-failure-banner"]')
+    expect(banner.get('strong').text()).toBe('Failed')
+    const message = banner.get('[data-testid="job-failure-message"]')
+    expect(message.element.textContent).toBe('Forgejo answered 401 for <b>acme/shop</b>.\nThe token expired.')
+    expect(message.find('b').exists()).toBe(false)
+    expect(wrapper.find('button.restart-review-btn').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="protocol-none"]').text())
+      .toBe('ProPR recorded no protocol for this review, because the review ended before it reached its first file.')
+    wrapper.unmount()
+  })
+
+  it('shows the failure banner without a message when the failed job carries none', async () => {
+    mockGet.mockImplementation(withoutProtocol({ ...sampleJobDetail, status: 'failed', errorMessage: '  ' }))
+
+    const wrapper = await mountView()
+
+    expect(wrapper.get('[data-testid="job-failure-banner"]').text()).toContain('Failed')
+    expect(wrapper.find('[data-testid="job-failure-message"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows no error message for a job that did not fail', async () => {
+    mockGet.mockImplementation(withoutProtocol({ ...sampleJobDetail, status: 'admissionRefused', errorMessage: 'An earlier attempt failed.' }))
+
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-testid="job-failure-banner"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('An earlier attempt failed.')
+    wrapper.unmount()
+  })
+
+  it('reports a job that the job detail does not find as not found', async () => {
+    mockGet.mockImplementation(withoutProtocol(null))
+
+    const wrapper = await mountView()
+
+    expect(wrapper.get('.error').text()).toBe('Protocol not found for this job.')
+    wrapper.unmount()
+  })
+})

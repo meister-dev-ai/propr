@@ -11,6 +11,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Security;
+using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Support;
 using Microsoft.Extensions.Logging;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Reviewing;
@@ -28,6 +29,10 @@ internal sealed partial class ForgejoLinkedItemProvider(
     // Cap on distinct references resolved per PR so a body citing many "#N" tokens cannot fan out into an
     // unbounded run of sequential issue lookups (rate-limit / latency guard). The eager count cap trims further.
     private const int MaxReferencesToResolve = 20;
+
+    // The live overview of the PR view shows the linked issues as a list, so it resolves every distinct reference up to
+    // this bound, which still limits the sequential issue lookups of one overview read.
+    internal const int MaxReferencesToResolveLive = 100;
 
     public ScmProvider Provider => ScmProvider.Forgejo;
 
@@ -50,24 +55,48 @@ internal sealed partial class ForgejoLinkedItemProvider(
             }
 
             var (context, host, repositoryPath) = await this.ResolveAsync(clientId, pullRequest, cancellationToken);
-
-            var items = new List<LinkedItem>();
-            foreach (var reference in references.Take(MaxReferencesToResolve))
-            {
-                var issue = await this.GetIssueAsync(context, host, repositoryPath, reference, cancellationToken);
-                if (issue is not null)
-                {
-                    items.Add(MapSummary(issue, reference));
-                }
-            }
-
-            return items.AsReadOnly();
+            return await this.ResolveReferencesAsync(context, host, repositoryPath, references, cancellationToken);
         }
         catch (Exception ex)
         {
             LogDiscoveryFailed(logger, pullRequest.PullRequestId, ex);
             return [];
         }
+    }
+
+    /// <summary>
+    ///     Resolves the issues that the title and the description of a pull request reference, with the credentials of a
+    ///     connection that the caller verified, for the live overview of the PR view. It resolves every distinct reference
+    ///     up to <see cref="MaxReferencesToResolveLive" /> and does not fail soft: a lookup that fails or that Forgejo
+    ///     throttles ends the read with an exception, so an incomplete list never counts as the linked issues. A reference
+    ///     that Forgejo answers with 404, such as a deleted issue, is left out.
+    /// </summary>
+    /// <param name="context">The verified connection.</param>
+    /// <param name="host">The host of the connection.</param>
+    /// <param name="repositoryPath">The escaped <c>owner/name</c> path of the repository.</param>
+    /// <param name="title">The title of the pull request.</param>
+    /// <param name="description">The description of the pull request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="ProviderThrottledException">Forgejo limited the rate of requests.</exception>
+    /// <exception cref="HttpRequestException">Forgejo answered a lookup with an error, or the request failed.</exception>
+    internal async Task<IReadOnlyList<LinkedItem>> ReadLinkedItemsAsync(
+        ForgejoConnectionVerifier.ForgejoConnectionContext context,
+        ProviderHostRef host,
+        string repositoryPath,
+        string? title,
+        string? description,
+        CancellationToken cancellationToken)
+    {
+        var items = new List<LinkedItem>();
+        foreach (var reference in ExtractIssueReferences(title, description).Take(MaxReferencesToResolveLive))
+        {
+            if (await this.ReadIssueAsync(context, host, repositoryPath, reference, cancellationToken) is { } issue)
+            {
+                items.Add(MapSummary(issue, reference));
+            }
+        }
+
+        return items.AsReadOnly();
     }
 
     public async Task<LinkedItemDetails?> GetItemDetailsAsync(
@@ -192,7 +221,27 @@ internal sealed partial class ForgejoLinkedItemProvider(
     private static LinkedItem MapSummary(IssueResponse issue, string fallbackKey)
     {
         var key = issue.Number > 0 ? issue.Number.ToString(CultureInfo.InvariantCulture) : fallbackKey;
-        return new LinkedItem(key, "Issue", issue.Title ?? $"Issue #{key}", issue.Body, issue.HtmlUrl, []);
+        return new LinkedItem(key, "Issue", issue.Title ?? $"Issue #{key}", issue.Body, issue.HtmlUrl, [], issue.State);
+    }
+
+    private async Task<IReadOnlyList<LinkedItem>> ResolveReferencesAsync(
+        ForgejoConnectionVerifier.ForgejoConnectionContext context,
+        ProviderHostRef host,
+        string repositoryPath,
+        IReadOnlyList<string> references,
+        CancellationToken ct)
+    {
+        var items = new List<LinkedItem>();
+        foreach (var reference in references.Take(MaxReferencesToResolve))
+        {
+            var issue = await this.GetIssueAsync(context, host, repositoryPath, reference, ct);
+            if (issue is not null)
+            {
+                items.Add(MapSummary(issue, reference));
+            }
+        }
+
+        return items.AsReadOnly();
     }
 
     private async Task<IssueResponse?> GetIssueAsync(
@@ -214,6 +263,40 @@ internal sealed partial class ForgejoLinkedItemProvider(
         return response.IsSuccessStatusCode
             ? await response.Content.ReadFromJsonAsync<IssueResponse>(ct)
             : null;
+    }
+
+    // Reads an issue for the live overview. A 404 leaves the reference out; a throttled or failed answer throws.
+    private async Task<IssueResponse?> ReadIssueAsync(
+        ForgejoConnectionVerifier.ForgejoConnectionContext context,
+        ProviderHostRef host,
+        string repositoryPath,
+        string issueKey,
+        CancellationToken ct)
+    {
+        using var request = ForgejoConnectionVerifier.CreateAuthenticatedRequest(
+            ForgejoConnectionVerifier.BuildApiUri(host, $"/repos/{repositoryPath}/issues/{Uri.EscapeDataString(issueKey)}"),
+            context.Connection.Secret);
+        using var response = await httpClientFactory.CreateClient("ForgejoProvider").SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        if (ForgejoReadFailures.IsThrottled(response))
+        {
+            throw new ProviderThrottledException("Forgejo limited the rate of requests for a linked issue.");
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"Forgejo answered the lookup of a linked issue with status {((int)response.StatusCode).ToString(CultureInfo.InvariantCulture)}.",
+                null,
+                response.StatusCode);
+        }
+
+        return await response.Content.ReadFromJsonAsync<IssueResponse>(ct) ??
+               throw new HttpRequestException("Forgejo returned an empty answer for a linked issue.");
     }
 
     private async Task<(ForgejoConnectionVerifier.ForgejoConnectionContext Context, ProviderHostRef Host, string RepositoryPath)>

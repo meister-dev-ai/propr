@@ -12,6 +12,7 @@
                         <i :class="client.isActive ? 'fi fi-rr-check-circle' : 'fi fi-rr-ban'"></i>
                         {{ client.isActive ? "Active" : "Inactive" }}
                     </span>
+                    <slot name="identity-actions" />
                     <button :disabled="saving" :class="client.isActive
                             ? 'btn-danger toggle-status-btn'
                             : 'btn-primary toggle-status-btn'
@@ -117,6 +118,40 @@
                                 per-pass models in the AI Providers tab under "Review passes".
                             </p>
                         </label>
+                    </div>
+                </div>
+                <div class="inline-field-row review-publication-row">
+                    <div class="form-field flex-1 review-publication-field">
+                        <label class="checkbox-field" for="groupFileReviews">
+                            <input id="groupFileReviews" v-model="editedGroupFileReviews"
+                                name="groupFileReviews" type="checkbox" />
+                            <strong>Group file reviews (experimental)</strong>
+                            <p class="muted review-publication-copy">
+                                Review changed files with call dependencies together.
+                            </p>
+                        </label>
+                    </div>
+                </div>
+                <div class="inline-field-row review-publication-row">
+                    <div class="form-field flex-1 review-publication-field">
+                        <label for="groupFileReviewMaxInputTokens">Group review input token limit</label>
+                        <input id="groupFileReviewMaxInputTokens"
+                            v-model="editedGroupFileReviewMaxInputTokens"
+                            name="groupFileReviewMaxInputTokens" type="number" step="1"
+                            :min="MIN_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS"
+                            :max="MAX_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS"
+                            :aria-invalid="!!groupFileReviewMaxInputTokensError"
+                            :aria-describedby="groupFileReviewMaxInputTokensError
+                                ? 'groupFileReviewMaxInputTokensHelp groupFileReviewMaxInputTokensError'
+                                : 'groupFileReviewMaxInputTokensHelp'" />
+                        <p id="groupFileReviewMaxInputTokensHelp" class="muted review-publication-copy">
+                            Limit the estimated input tokens for one grouped baseline review. ProPR reserves room
+                            for output and tools. It can split groups or review their files individually to stay
+                            within the budget.
+                        </p>
+                        <p v-if="groupFileReviewMaxInputTokensError" id="groupFileReviewMaxInputTokensError" class="error">
+                            {{ groupFileReviewMaxInputTokensError }}
+                        </p>
                     </div>
                 </div>
                 <div class="inline-field-row review-publication-row">
@@ -234,7 +269,11 @@ import ClientOverview from "@/features/clients/components/ClientOverview.vue";
 import { standardReasoningLevels } from "@/features/clients/components/aiConnectionsFormatters";
 import ClientPostConfigSection from "@/features/clients/components/ClientPostConfigSection.vue";
 import ConfirmDialog from "@/components/dialogs/ConfirmDialog.vue";
-import { ClientDetailVmKey } from "@/features/clients/view-models/useClientDetailViewModel";
+import {
+    ClientDetailVmKey,
+    MAX_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS,
+    MIN_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS,
+} from "@/features/clients/view-models/useClientDetailViewModel";
 
 const vm = inject(ClientDetailVmKey)!;
 const {
@@ -249,6 +288,9 @@ const {
     editedDefaultReviewPipelineProfileId,
     editedScmCommentPostingEnabled,
     editedEnableMultiPassUnion,
+    editedGroupFileReviews,
+    editedGroupFileReviewMaxInputTokens,
+    groupFileReviewMaxInputTokensError,
     editedReviewEveryIncrementEnabled,
     editedCommentResolutionBehavior,
     editedIncludeLinkedItemsInContext,
@@ -294,6 +336,11 @@ const baselineReasoningLevelSelection = computed<string>({
 </script>
 
 <style scoped>
+.section-card-header-actions {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+}
+
 .toggle-status-btn {
     font-size: 0.8rem;
     padding: 0.35rem 0.85rem;

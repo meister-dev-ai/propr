@@ -105,6 +105,29 @@ runner is working on now. The page shows the current state and keeps no history,
 Runner processes report `service.name` as `propr-runner` with the runner's display name as the service
 instance id.
 
+## Chat metrics and traces
+
+The API exports these metrics of the [chat](../concepts/chat.md) with the review metrics:
+
+| Metric | Kind | Content |
+|---|---|---|
+| `meisterpropr_chat_turns_total` | counter | Turns that ended, labelled `outcome`: `completed`, `stopped` or `failed`. |
+| `meisterpropr_chat_turn_duration_seconds` | histogram | The time from the first start of a turn to its end, labelled `outcome`. |
+| `meisterpropr_chat_turn_queue_seconds` | histogram | The time from the message of the user to the first start of the turn. |
+| `meisterpropr_chat_turns_running` | gauge | Turns that the instance runs. |
+| `meisterpropr_chat_turn_resumes_total` | counter | Turns that went back to the queue, labelled `cause`: `released` after a planned stop of the instance, `expired` after the loss of the instance. |
+| `meisterpropr_chat_tool_calls_total` | counter | Tool calls, labelled `tool` and `outcome`: `ok`, `refused` or `failed`. A tool that the model names and ProPR does not offer has the label `unknown`. |
+| `meisterpropr_chat_event_streams_open` | gauge | Open event streams on the instance, labelled `turn`: `local` when the instance ran the turn at the start of the stream, otherwise `remote`. |
+
+When `meisterpropr_chat_turn_queue_seconds` rises while `meisterpropr_chat_turns_running` stays at
+`CHAT_MAX_RUNNING_TURNS_PER_INSTANCE` on every instance, the turns wait for a free slot. Raise the
+[variable](configuration.md#chat) or add an instance.
+
+With a trace collector, each run of a turn is a trace of its own with the span `chat.turn`, which links to the request
+that sent the message. The span holds the IDs of the turn, the client and the model, the numbers of model and tool
+calls, the outcome and the code of a failure. Each tool call is a span `chat.tool` below it with the tool, the outcome
+and the length of the result. The spans hold no message, no path and no tool result.
+
 ## What to look at when a review misbehaves
 
 Server logs are the wrong place to start. Every review records its own protocol - each pass, model call,

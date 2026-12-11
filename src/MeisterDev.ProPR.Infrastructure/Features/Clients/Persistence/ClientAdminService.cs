@@ -128,7 +128,9 @@ public sealed class ClientAdminService(
         IReadOnlyList<string>? withheldFindingTypes = null,
         IReadOnlyDictionary<string, FindingPostDestination>? findingTypeDestinations = null,
         int? maximumFindingsToPost = null,
-        bool updateMaximumFindingsToPost = false)
+        bool updateMaximumFindingsToPost = false,
+        bool? groupFileReviews = null,
+        int? groupFileReviewMaxInputTokens = null)
     {
         var multiTenancyAvailable = await this.IsMultiTenancyAvailableAsync(ct);
         var client = await dbContext.Clients
@@ -163,6 +165,8 @@ public sealed class ClientAdminService(
             withholdOutOfScopeFindings);
         ApplyIfHasValue(findingBadgeStyle, value => client.FindingBadgeStyle = value);
         ApplyIfHasValue(minimumRiskSeverityToPost, value => client.MinimumRiskSeverityToPost = value);
+        ApplyIfHasValue(groupFileReviews, value => client.GroupFileReviews = value);
+        ApplyIfHasValue(groupFileReviewMaxInputTokens, value => client.GroupFileReviewMaxInputTokens = value);
         ApplyIfNotNull(
             findingTypeDestinations,
             value => client.FindingTypeDestinations = FindingPostDestinationMap.Normalize(value));
@@ -535,7 +539,9 @@ public sealed class ClientAdminService(
             client.FindingBadgeStyle,
             client.MinimumRiskSeverityToPost,
             client.FindingTypeDestinations,
-            client.MaximumFindingsToPost);
+            client.MaximumFindingsToPost,
+            client.GroupFileReviews,
+            client.GroupFileReviewMaxInputTokens);
     }
 
     // Without the licensing module there is no installation state to read, which a deployment with no

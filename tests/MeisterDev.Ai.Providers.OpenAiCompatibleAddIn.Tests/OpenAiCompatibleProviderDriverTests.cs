@@ -280,6 +280,19 @@ public sealed class OpenAiCompatibleProviderDriverTests
         Assert.Contains("bad key", verification.Summary, StringComparison.Ordinal);
     }
 
+    // Streaming is part of the Chat Completions API that every compatible server implements; the other provider
+    // affordances are not claimed.
+    [Fact]
+    public void OnlyStreamingIsClaimed()
+    {
+        var capabilities = Driver().GetChatRuntimeCapabilities(
+            EndpointOn(null),
+            new ProviderModelDescriptor(Guid.NewGuid(), "kimi-k2", [OpenAiCompatibleProviderDriver.ChatCompletionsProtocol]),
+            OpenAiCompatibleProviderDriver.ChatCompletionsProtocol);
+
+        Assert.Equal(ProviderRuntimeCapabilities.None with { SupportsStreaming = true }, capabilities);
+    }
+
     [Fact]
     public void AWireProtocolThisFamilyDoesNotSpeakIsRefusedByName()
     {

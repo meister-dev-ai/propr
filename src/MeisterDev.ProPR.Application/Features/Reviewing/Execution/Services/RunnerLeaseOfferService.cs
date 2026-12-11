@@ -129,17 +129,24 @@ public sealed partial class RunnerLeaseOfferService(
             }
         }
 
+        var supportsGroupedReviews = request.ContractVersion >= RunnerContractVersion.FirstWithFileReviewGrouping;
         var candidates = await offers.GetOfferCandidatesAsync(
             runner.TenantId,
             runner.ClientScope,
             runner.Tags,
             leaseOptions.Value.ClaimCandidateLimit,
+            supportsGroupedReviews,
             ct).ConfigureAwait(false);
 
         var owner = runner.Id.ToString("D");
         var prWideByClient = new Dictionary<Guid, bool>();
         foreach (var job in candidates)
         {
+            if (job.GroupFileReviews && !supportsGroupedReviews)
+            {
+                continue;
+            }
+
             // A publishing pr_wide pass never dispatches, and the manifest resolver's refusal comes after
             // the claim and the mirror preparation. Skipping before the claim keeps that refusal from
             // repeating on every poll, each repetition costing a generation bump, a full repository
@@ -255,7 +262,7 @@ public sealed partial class RunnerLeaseOfferService(
 
                 LogLeaseGranted(logger, job.Id, runner.Id, lease.Generation);
                 granted = true;
-                return RunnerLeaseOffer.Grant(resolution.Manifest!);
+                return RunnerLeaseOffer.Grant(resolution.Manifest! with { ContractVersion = request.ContractVersion });
             }
             finally
             {

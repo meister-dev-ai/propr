@@ -1,0 +1,18 @@
+{
+  "description": "Lists the pull requests of acme/billing and answers with the result of the tool, which is a refusal when the chat scope leaves acme/billing out.",
+  "steps": [
+    {
+      "toolCalls": [
+        {
+          "name": "list_pull_requests",
+          "arguments": {
+            "repository": "acme/billing"
+          }
+        }
+      ]
+    },
+    {
+      "text": "{{result:list_pull_requests}}"
+    }
+  ]
+}

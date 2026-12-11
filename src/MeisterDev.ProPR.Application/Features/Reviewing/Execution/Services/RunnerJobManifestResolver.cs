@@ -219,7 +219,9 @@ public sealed partial class RunnerJobManifestResolver(
                     // A runner that does not know these fields keeps its own configured values, which is the
                     // installation default it was started with.
                     tenantReviewLimits.MaxFileSizeBytes,
-                    tenantReviewLimits.MaxStructuralParseBytes),
+                    tenantReviewLimits.MaxStructuralParseBytes,
+                    job.GroupFileReviews,
+                    job.GroupFileReviewMaxInputTokens),
                 linkedItems,
 
                 // Resolved here and not on the executor because the license lives in this database. A host

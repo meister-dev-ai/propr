@@ -65,6 +65,7 @@ public sealed class StopReviewJobHandlerTests
         var job = MakeJob();
         job.Status = status;
         jobs.GetById(job.Id).Returns(job);
+        jobs.SetStoppedAsync(job.Id, Arg.Any<CancellationToken>()).Returns(true);
 
         var sut = new StopReviewJobHandler(jobs, registry, NullLogger<StopReviewJobHandler>.Instance);
 
@@ -74,6 +75,27 @@ public sealed class StopReviewJobHandlerTests
         Assert.Equal(ClientId, result.ClientId);
         await jobs.Received(1).SetStoppedAsync(job.Id, Arg.Any<CancellationToken>());
         registry.Received(1).Cancel(job.Id);
+    }
+
+    // The job read as active, and another worker completed it before the stop was stored. The store keeps the stored
+    // outcome, and the handler reports the job as finished without signalling a cancellation.
+    [Fact]
+    public async Task HandleAsync_WhenTheStoreFindsTheJobFinished_ReturnsAlreadyFinishedWithoutCancelling()
+    {
+        var jobs = Substitute.For<IJobRepository>();
+        var registry = Substitute.For<IReviewJobCancellationRegistry>();
+        var job = MakeJob();
+        job.Status = JobStatus.Processing;
+        jobs.GetById(job.Id).Returns(job);
+        jobs.SetStoppedAsync(job.Id, Arg.Any<CancellationToken>()).Returns(false);
+        jobs.GetStatusAsync(job.Id, Arg.Any<CancellationToken>()).Returns(JobStatus.Completed);
+
+        var sut = new StopReviewJobHandler(jobs, registry, NullLogger<StopReviewJobHandler>.Instance);
+
+        var result = await sut.HandleAsync(new StopReviewJobCommand(job.Id));
+
+        Assert.Equal(StopReviewJobOutcome.AlreadyFinished, result.Outcome);
+        registry.DidNotReceive().Cancel(Arg.Any<Guid>());
     }
 
     private static ReviewJob MakeJob()

@@ -66,13 +66,12 @@ internal sealed partial class ModelUsageRecorder(
         {
             var model = runtime.Model;
             var cost = AiCostCalculator.Calculate(
-                    usage,
-                    new ModelPricing(
-                        model.InputCostPer1MUsd,
-                        model.OutputCostPer1MUsd,
-                        model.CachedInputCostPer1MUsd,
-                        model.CacheWriteCostPer1MUsd))
-                .Usd;
+                usage,
+                new ModelPricing(
+                    model.InputCostPer1MUsd,
+                    model.OutputCostPer1MUsd,
+                    model.CachedInputCostPer1MUsd,
+                    model.CacheWriteCostPer1MUsd));
 
             await using var db = await contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
@@ -93,9 +92,10 @@ internal sealed partial class ModelUsageRecorder(
                 usage.CachedInputTokens,
                 usage.CacheWriteTokens,
                 usage.ReasoningTokens,
-                cost,
+                cost.Usd,
                 runtime.LogicalModelName ?? string.Empty,
-                providerIdentity).ConfigureAwait(false);
+                providerIdentity,
+                cost.IsApproximate).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

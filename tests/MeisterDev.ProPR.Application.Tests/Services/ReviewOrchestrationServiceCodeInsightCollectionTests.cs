@@ -46,7 +46,7 @@ public sealed class ReviewOrchestrationServiceCodeInsightCollectionTests
         harness.Jobs.SetResultAsync(harness.JobId, Arg.Any<ReviewResult>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
             resultStored = true;
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         });
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -447,6 +447,7 @@ public sealed class ReviewOrchestrationServiceCodeInsightCollectionTests
             this.JobId = this._job.Id;
 
             this.Jobs = Substitute.For<IReviewJobExecutionStore>();
+            this.Jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
 
             var pr = CreatePullRequest();
             var prFetcher = Substitute.For<IPullRequestFetcher>();

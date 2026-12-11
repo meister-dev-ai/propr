@@ -40,11 +40,11 @@ source or binaries.
 
 ### Product capability availability
 
-Nine capabilities require a commercial license: single sign-on, parallel review execution, distributed review
-execution, multiple SCM providers, crawl configurations, mention answering, budgeting, Code Insights, and
-multi-tenancy. A license unlocks the capabilities it names. Reviewing itself, all four SCM provider families,
-every AI provider, per-client logical models, thread memory, ProCursor and the review diagnostics are available
-in the Community edition.
+Twelve capabilities require a commercial license: single sign-on, parallel review execution, distributed review
+execution, multiple SCM providers, crawl configurations, mention answering, budgeting, Code Insights,
+multi-tenancy, pull request actions, the AI chat, and AI agents. A license unlocks the capabilities it names. Reviewing
+itself, all four SCM provider families, every AI provider, per-client logical models, thread memory, ProCursor, the
+review diagnostics, and the pull request list and PR view for reading are available in the Community edition.
 [Editions and licensed features](docs/reference/editions.md) lists each capability, what an installation does
 without it, and how a license is activated.
 

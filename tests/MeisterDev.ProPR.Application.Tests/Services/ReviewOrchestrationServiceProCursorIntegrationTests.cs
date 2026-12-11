@@ -200,6 +200,7 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
             .Returns(new ReviewResult("Knowledge-assisted review", [new ReviewComment("src/Greeter.cs", 3, CommentSeverity.Warning, "Issue")]));
 
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         jobs.GetById(job.Id).Returns(job);
 
         var prFetcher = Substitute.For<IPullRequestFetcher>();
@@ -350,6 +351,7 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
         IProCursorGateway proCursorGateway)
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         jobs.GetById(job.Id).Returns(job);
 
         var prFetcher = Substitute.For<IPullRequestFetcher>();

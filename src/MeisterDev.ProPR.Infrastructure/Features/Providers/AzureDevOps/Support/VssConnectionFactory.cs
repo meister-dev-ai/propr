@@ -54,6 +54,25 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
     internal Task<VssConnection> GetOverviewConnectionAsync(string organizationUrl, AdoConnectionCredentials credentials, CancellationToken ct)
         => this.GetConnectionCoreAsync(organizationUrl, credentials, true, ct);
 
+    /// <summary>
+    ///     Creates a connection that authenticates with a personal access token and that the factory does not cache.
+    /// </summary>
+    /// <param name="organizationUrl">The Azure DevOps organisation URL.</param>
+    /// <param name="personalAccessToken">The token.</param>
+    /// <remarks>
+    ///     A user's personal token is checked on request, and a token that the host refuses or that the user replaces
+    ///     is not used again. A cached connection would keep each checked token in memory until the process ends, so
+    ///     the caller disposes this connection after the check. The egress rule applies as for every other
+    ///     connection.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The installation refuses the organisation URL.</exception>
+    internal VssConnection CreateUncachedPersonalAccessTokenConnection(string organizationUrl, string personalAccessToken)
+    {
+        var normalizedUrl = organizationUrl.TrimEnd('/');
+        this.RefuseUnlessPermitted(normalizedUrl);
+        return this.CreateGuardedConnection(normalizedUrl, new VssBasicCredential(string.Empty, personalAccessToken));
+    }
+
     private async Task<VssConnection> GetConnectionCoreAsync(string organizationUrl, AdoConnectionCredentials? credentials, bool overview, CancellationToken ct)
     {
         var normalizedUrl = organizationUrl.TrimEnd('/');

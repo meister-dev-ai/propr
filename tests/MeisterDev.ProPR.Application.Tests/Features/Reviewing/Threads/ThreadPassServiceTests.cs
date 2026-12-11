@@ -117,10 +117,12 @@ public sealed class ThreadPassServiceTests
 
         await harness.ResolutionCore.DidNotReceive().EvaluateConversationalReplyAsync(
             Arg.Any<PrCommentThread>(),
+            Arg.Any<PullRequest>(),
             Arg.Any<IChatClient>(),
             Arg.Any<string>(),
             Arg.Any<CancellationToken>(),
-            Arg.Any<string?>());
+            Arg.Any<string?>(),
+            Arg.Any<ThreadEvidenceAccess?>());
         await harness.ReplyPublisher.DidNotReceive().ReplyAsync(
             Arg.Any<Guid>(),
             Arg.Any<ReviewThreadRef>(),
@@ -162,6 +164,23 @@ public sealed class ThreadPassServiceTests
             Arg.Any<CancellationToken>());
         await harness.ThreadPassJobs.Received(1)
             .RecordAttemptFailureAsync(harness.Job.Id, Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    // An HTTP timeout raises a TaskCanceledException while the host keeps running. The pass records the failed attempt
+    // with its reason and follows the retry delay; before, it stayed in processing until the stalled-pass recovery.
+    [Fact]
+    public async Task ProcessAsync_AnHttpTimeoutWhileTheHostRuns_RecordsAFailedAttempt()
+    {
+        var harness = new Harness();
+        harness.WithReviewerThreads(CreateThread(ThreadId, nonReviewerComments: 0));
+        harness.WithThreadContextTimingOut();
+
+        await harness.RunAsync();
+
+        await harness.ThreadPassJobs.Received(1).RecordAttemptFailureAsync(
+            harness.Job.Id,
+            Arg.Is<string>(reason => reason.Contains("HttpClient.Timeout")),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -288,10 +307,12 @@ public sealed class ThreadPassServiceTests
             Arg.Any<ThreadEvidenceAccess?>());
         await harness.ResolutionCore.DidNotReceive().EvaluateConversationalReplyAsync(
             Arg.Any<PrCommentThread>(),
+            Arg.Any<PullRequest>(),
             Arg.Any<IChatClient>(),
             Arg.Any<string>(),
             Arg.Any<CancellationToken>(),
-            Arg.Any<string?>());
+            Arg.Any<string?>(),
+            Arg.Any<ThreadEvidenceAccess?>());
         await harness.ReplyPublisher.Received(1).ReplyAsync(
             ClientId,
             Arg.Is<ReviewThreadRef>(thread => thread.ExternalThreadId == ThreadId),
@@ -428,10 +449,12 @@ public sealed class ThreadPassServiceTests
 
         await harness.ResolutionCore.Received(1).EvaluateConversationalReplyAsync(
             Arg.Is<PrCommentThread>(thread => thread.Comments.Any(comment => comment.Content == DeveloperReply)),
+            Arg.Any<PullRequest>(),
             Arg.Any<IChatClient>(),
             Arg.Any<string>(),
             Arg.Any<CancellationToken>(),
-            Arg.Any<string?>());
+            Arg.Any<string?>(),
+            Arg.Any<ThreadEvidenceAccess?>());
         await harness.ReplyPublisher.Received(1).ReplyAsync(
             ClientId,
             Arg.Is<ReviewThreadRef>(thread => thread.ExternalThreadId == ThreadId),
@@ -743,26 +766,96 @@ public sealed class ThreadPassServiceTests
     }
 
     [Fact]
-    public async Task ProcessAsync_DeveloperRepliedWithoutAPush_DoesNotPayToListChangedFiles()
+    public async Task ProcessAsync_DeveloperRepliedWithoutAPush_EvaluatesTheReplyWithTheCode()
     {
-        // Nothing on the conversational path reads the changed-file names, so the pass does not request
-        // them.
+        // A reply often makes a statement about the code, so the evaluation receives the file of the thread, the
+        // names of the other changed files and the access to their diffs.
         var harness = new Harness();
         harness.WithThreadWatermarkAlreadyAtThisRevision();
         harness.WithReviewerThread(observedNonReviewerComments: 1, storedReplyCount: 0);
+        harness.WithDerivedChangedFileManifest("src/Foo.cs", "src/Service.cs");
         harness.WithConversationalVerdict("Answered.");
 
         await harness.RunAsync();
 
-        await harness.PullRequestFetcher.DidNotReceive().FetchThreadContextAsync(
-            Arg.Any<string>(),
-            Arg.Any<string>(),
-            Arg.Any<string>(),
-            Arg.Any<int>(),
-            Arg.Any<int>(),
-            Arg.Any<Guid?>(),
+        await harness.PullRequestFetcher.Received(1).FetchThreadContextAsync(
+            ScopePath,
+            ProjectKey,
+            RepositoryId,
+            PullRequestId,
+            IterationId,
+            ClientId,
             Arg.Any<CancellationToken>(),
             true);
+        await harness.ResolutionCore.Received(1).EvaluateConversationalReplyAsync(
+            Arg.Any<PrCommentThread>(),
+            Arg.Is<PullRequest>(pr =>
+                pr.ChangedFiles.Single().Path == "/src/Foo.cs"
+                && pr.ChangedFiles.Single().UnifiedDiff == "diff"
+                && pr.ChangedFiles.Single().FullContent == "content"
+                && pr.AllPrFileSummaries.Any(file => file.Path == "src/Service.cs")),
+            Arg.Any<IChatClient>(),
+            Arg.Any<string>(),
+            Arg.Any<CancellationToken>(),
+            Arg.Any<string?>(),
+            Arg.Is<ThreadEvidenceAccess?>(evidence => evidence != null));
+    }
+
+    [Fact]
+    public async Task ProcessAsync_HardCapLeavesTheReplyWithoutAnAnswer_EndsThePassAsABudgetStop()
+    {
+        var harness = new Harness();
+        harness.WithThreadWatermarkAlreadyAtThisRevision();
+        harness.WithReviewerThread(observedNonReviewerComments: 1, storedReplyCount: 0);
+        harness.ResolutionCore.EvaluateConversationalReplyAsync(
+                Arg.Any<PrCommentThread>(),
+                Arg.Any<PullRequest>(),
+                Arg.Any<IChatClient>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<string?>(),
+                Arg.Any<ThreadEvidenceAccess?>())
+            .Returns(new ThreadResolutionResult(false, null, 100, 10, AnswerMissing: true, StoppedByBudget: true));
+
+        await harness.RunAsync();
+
+        await harness.ThreadPassJobs.ReceivedWithAnyArgs(1).SetBudgetExceededAsync(default, default, default, default, default, default);
+        await harness.ThreadPassJobs.DidNotReceiveWithAnyArgs().RecordAttemptFailureAsync(default, default!, default);
+        await harness.ThreadPassJobs.DidNotReceiveWithAnyArgs().SetCompletedAsync(default, default);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_EvaluationEndsWithoutTheAnswer_LeavesTheThreadForTheNextAttempt()
+    {
+        var harness = new Harness();
+        harness.WithThreadWatermarkAlreadyAtThisRevision();
+        harness.WithReviewerThread(observedNonReviewerComments: 1, storedReplyCount: 0);
+        harness.ResolutionCore.EvaluateConversationalReplyAsync(
+                Arg.Any<PrCommentThread>(),
+                Arg.Any<PullRequest>(),
+                Arg.Any<IChatClient>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<string?>(),
+                Arg.Any<ThreadEvidenceAccess?>())
+            .Returns(new ThreadResolutionResult(false, null, 100, 10, AnswerMissing: true));
+
+        await harness.RunAsync();
+
+        await harness.ThreadPassJobs.Received(1)
+            .RecordAttemptFailureAsync(harness.Job.Id, Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await harness.ThreadPassJobs.DidNotReceive().SetCompletedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await harness.ThreadPassJobs.DidNotReceive().RecordHandledThreadAsync(
+            Arg.Any<Guid>(),
+            Arg.Any<Guid>(),
+            Arg.Any<string>(),
+            Arg.Any<string>(),
+            Arg.Any<string>(),
+            Arg.Any<int>(),
+            Arg.Any<string>(),
+            Arg.Any<int>(),
+            Arg.Any<string>(),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1168,6 +1261,7 @@ public sealed class ThreadPassServiceTests
         private PrStatus _pullRequestStatus = PrStatus.Active;
         private bool _threadsAreReadable = true;
         private bool _changedFilesAreUnlistable;
+        private bool _threadContextTimesOut;
         private IReadOnlyList<ChangedFile> _changedFiles = [];
 
         public Harness()
@@ -1517,6 +1611,12 @@ public sealed class ThreadPassServiceTests
                 });
         }
 
+        /// <summary>A provider call that ends with the TaskCanceledException of an HTTP timeout.</summary>
+        public void WithThreadContextTimingOut()
+        {
+            this._threadContextTimesOut = true;
+        }
+
         /// <summary>A provider that cannot complete the changed-file listing and reports that by throwing.</summary>
         public void WithUnlistableChangedFiles()
         {
@@ -1564,10 +1664,12 @@ public sealed class ThreadPassServiceTests
         {
             this.ResolutionCore.EvaluateConversationalReplyAsync(
                     Arg.Any<PrCommentThread>(),
+                    Arg.Any<PullRequest>(),
                     Arg.Any<IChatClient>(),
                     Arg.Any<string>(),
                     Arg.Any<CancellationToken>(),
-                    Arg.Any<string?>())
+                    Arg.Any<string?>(),
+                    Arg.Any<ThreadEvidenceAccess?>())
                 .Returns(new ThreadResolutionResult(false, replyText));
         }
 
@@ -1583,6 +1685,20 @@ public sealed class ThreadPassServiceTests
                     Arg.Any<CancellationToken>(),
                     Arg.Any<bool>())
                 .Returns(this.CreatePullRequest());
+
+            if (this._threadContextTimesOut)
+            {
+                this.PullRequestFetcher.FetchThreadContextAsync(
+                        Arg.Any<string>(),
+                        Arg.Any<string>(),
+                        Arg.Any<string>(),
+                        Arg.Any<int>(),
+                        Arg.Any<int>(),
+                        Arg.Any<Guid?>(),
+                        Arg.Any<CancellationToken>(),
+                        Arg.Any<bool>())
+                    .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout."));
+            }
 
             if (this._changedFilesAreUnlistable)
             {

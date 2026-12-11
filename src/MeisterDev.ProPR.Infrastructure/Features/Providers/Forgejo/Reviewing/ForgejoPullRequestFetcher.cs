@@ -712,7 +712,7 @@ internal sealed class ForgejoPullRequestFetcher(
                 // the first comment, which would hand callers a handle that resolves to a comment.
                 null,
                 NormalizePath(group[0].Comment.Path),
-                group[0].Comment.Position ?? group[0].Comment.OriginalPosition,
+                group[0].Comment.Line ?? group[0].Comment.OriginalPosition,
                 group.Select(comment => ToThreadComment(comment.Comment)).ToList().AsReadOnly(),
                 DetermineStatus(group)))
             .ToList()
@@ -994,7 +994,18 @@ internal sealed class ForgejoPullRequestFetcher(
         int? OriginalPosition,
         [property: JsonPropertyName("created_at")]
         DateTimeOffset CreatedAt,
-        [property: JsonPropertyName("user")] ForgejoUserResponse? User);
+        [property: JsonPropertyName("user")] ForgejoUserResponse? User)
+    {
+        [JsonPropertyName("diff_hunk")]
+        public string? DiffHunk { get; init; }
+
+        [JsonPropertyName("extra_lines_count")]
+        public int? ExtraLines { get; init; }
+
+        /// <summary>The line on the new side in the revision on which the author wrote the comment.</summary>
+        [JsonIgnore]
+        public int? Line => ForgejoCommentLine.OnNewSide(this.Position, this.DiffHunk, this.ExtraLines);
+    }
 
     private sealed record ForgejoUserResponse(
         [property: JsonPropertyName("id")] long Id,

@@ -3,7 +3,6 @@
 
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Application.Support;
 using MeisterDev.ProPR.Domain.Entities;
@@ -20,24 +19,21 @@ public static class ModelReviewCapture
     public static ModelReviewEvidence Scope(ReviewJob job, ChangedFile file, ReviewSystemContext context)
     {
         var ranges = new List<ModelReviewRange>();
-        foreach (Match match in Regex.Matches(
-                     file.UnifiedDiff, @"(?m)^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
+        foreach (var hunk in UnifiedDiffHunks.Read(file.UnifiedDiff))
         {
-            AddRange(1, 2, "LEFT");
-            AddRange(3, 4, "RIGHT");
+            AddRange(hunk.OldStart, hunk.OldCount, "LEFT");
+            AddRange(hunk.NewStart, hunk.NewCount, "RIGHT");
             if (ranges.Count > ModelReviewEvidence.MaximumRanges)
             {
                 break;
             }
+        }
 
-            void AddRange(int startIndex, int countIndex, string side)
+        void AddRange(int start, int count, string side)
+        {
+            if (start > 0 && count > 0 && (long)start + count - 1 <= int.MaxValue)
             {
-                if (int.TryParse(match.Groups[startIndex].Value, out var start)
-                    && int.TryParse(match.Groups[countIndex].Success ? match.Groups[countIndex].Value : "1", out var count)
-                    && start > 0 && count > 0 && (long)start + count - 1 <= int.MaxValue)
-                {
-                    ranges.Add(new(start, start + count - 1, side));
-                }
+                ranges.Add(new(start, start + count - 1, side));
             }
         }
 

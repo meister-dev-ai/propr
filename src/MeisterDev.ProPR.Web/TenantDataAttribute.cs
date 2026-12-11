@@ -5,7 +5,8 @@ namespace MeisterDev.ProPR.Web;
 
 /// <summary>
 ///     What an endpoint returns of the data of a tenant. The value decides what a platform administrator reads at
-///     the endpoint: metadata always, content only during an elevation that covers the client.
+///     the endpoint: metadata always, content only during an elevation that covers the client, and own content only
+///     through an own membership in the client.
 /// </summary>
 public enum TenantDataAccess
 {
@@ -43,6 +44,16 @@ public enum TenantDataAccess
     ///     of an identity. A platform administrator calls it without an elevation.
     /// </summary>
     DataRequest,
+
+    /// <summary>
+    ///     The endpoint returns or changes content that belongs to the calling user and that ProPR returns to nobody else:
+    ///     the chat conversations of the user. The action refuses every caller except the owner. A platform administrator
+    ///     reaches the own content through an own membership in the client like every other member, without an
+    ///     elevation, and an elevation grants no access to the content of another user. The value is separate from <see cref="Content" />, which would require an elevation from a
+    ///     platform administrator for the own conversations, and from <see cref="None" />, which states that the endpoint
+    ///     returns no data of a tenant.
+    /// </summary>
+    OwnContent,
 }
 
 /// <summary>Where ProPR finds the client whose content an endpoint returns.</summary>
@@ -85,8 +96,15 @@ public sealed class TenantDataAttribute(TenantDataAccess access) : Attribute
     public string RouteValue { get; init; } = "id";
 
     /// <summary>
-    ///     What the endpoint returns, as a noun phrase for the audit record of a read, for example
-    ///     <c>the protocol of a review job</c>.
+    ///     What the endpoint returns or writes, as a noun phrase for the audit record, for example
+    ///     <c>the protocol of a review job</c> or <c>a comment on a pull request</c>.
     /// </summary>
     public string Resource { get; init; } = "content";
+
+    /// <summary>
+    ///     Whether the endpoint writes content to the source control provider of the client, such as a comment on a pull
+    ///     request. For a platform administrator under an elevation, ProPR records such a request in the audit history of
+    ///     the tenant before the action runs, because a write that reached the provider cannot be withheld afterwards.
+    /// </summary>
+    public bool Writes { get; init; }
 }

@@ -60,6 +60,7 @@ export function useUsageDashboard(props: { clientId: string }) {
   const totalCacheWriteTokens = computed(() => reviewUsage.value?.totalCacheWriteTokens ?? 0)
   const totalReasoningTokens = computed(() => reviewUsage.value?.totalReasoningTokens ?? 0)
   const totalEstimatedCostUsd = computed(() => reviewUsage.value?.totalEstimatedCostUsd ?? null)
+  const totalCostIsApproximate = computed(() => reviewUsage.value?.totalCostIsApproximate ?? false)
   const hasReviewSamples = computed(() => (reviewUsage.value?.samples.length ?? 0) > 0)
 
   // Review usage rolled up per logical model (the empty name is raw / non-logical-model usage), so spend can be
@@ -75,6 +76,7 @@ export function useUsageDashboard(props: { clientId: string }) {
         cachedInputTokens: 0,
         reasoningTokens: 0,
         estimatedCostUsd: null,
+        costIsApproximate: false,
       }
       row.inputTokens += sample.inputTokens
       row.outputTokens += sample.outputTokens
@@ -83,6 +85,7 @@ export function useUsageDashboard(props: { clientId: string }) {
       if (sample.estimatedCostUsd != null) {
         row.estimatedCostUsd = (row.estimatedCostUsd ?? 0) + sample.estimatedCostUsd
       }
+      row.costIsApproximate ||= sample.costIsApproximate ?? false
       rows.set(name, row)
     }
     return [...rows.values()].sort(
@@ -234,6 +237,7 @@ export function useUsageDashboard(props: { clientId: string }) {
     totalCacheWriteTokens,
     totalReasoningTokens,
     totalEstimatedCostUsd,
+    totalCostIsApproximate,
     hasReviewSamples,
     reviewUsageByLogicalModel,
     reviewGroupBy,

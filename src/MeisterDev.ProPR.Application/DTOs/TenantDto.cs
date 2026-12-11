@@ -46,6 +46,20 @@ namespace MeisterDev.ProPR.Application.DTOs;
 ///     mean no limit of the tenant. Platform administrators set them through
 ///     <c>PUT /admin/tenants/{tenantId}/review-limits</c>, and everyone who may read the tenant reads them here.
 /// </param>
+/// <param name="PersonalScmTokensEnabled">
+///     Whether members may store personal source-control tokens for the hosts of the tenant's clients and comment on
+///     pull requests with them.
+/// </param>
+/// <param name="ChatPolicy">
+///     Whether the users of the tenant's clients can chat. <see cref="Domain.Enums.ChatPolicy.InstallationDefault" />
+///     leaves the decision to the installation variable reported in <paramref name="InstallationDefaultAllowsChat" />.
+/// </param>
+/// <param name="ChatRetentionDays">
+///     The days after the last message after which ProPR deletes a chat conversation of the tenant, or null when the
+///     installation value in <paramref name="InstallationChatRetentionDays" /> applies.
+/// </param>
+/// <param name="InstallationDefaultAllowsChat">The value of the installation variable <c>CHAT_ALLOWED_BY_DEFAULT</c>.</param>
+/// <param name="InstallationChatRetentionDays">The value of the installation variable <c>CHAT_RETENTION_DAYS</c>.</param>
 public sealed record TenantDto(
     Guid Id,
     string Slug,
@@ -62,7 +76,12 @@ public sealed record TenantDto(
     ReasoningCapturePolicy ReasoningCapturePolicy = ReasoningCapturePolicy.InstallationDefault,
     TenantBudgetConfigDto? Budget = null,
     TenantReviewLimitsDto? ReviewLimits = null,
-    TenantReviewExecutionLimits? ReviewExecutionLimits = null);
+    TenantReviewExecutionLimits? ReviewExecutionLimits = null,
+    bool PersonalScmTokensEnabled = true,
+    ChatPolicy ChatPolicy = ChatPolicy.InstallationDefault,
+    int? ChatRetentionDays = null,
+    bool InstallationDefaultAllowsChat = false,
+    int InstallationChatRetentionDays = 30);
 
 /// <summary>
 ///     A tenant's per-file byte limits for reviews. Both values are optional; a null value leaves the

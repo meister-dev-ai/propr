@@ -7,10 +7,13 @@ namespace MeisterDev.ProPR.Extensibility.Execution;
 /// <param name="Execution">The execution and its attempt.</param>
 /// <param name="TenantId">The tenant the work belongs to.</param>
 /// <param name="ClientId">The client the work belongs to.</param>
-/// <param name="Location">The pull request the work concerns.</param>
+/// <param name="Location">
+///     The pull request the work concerns. Null for a chat turn in a general conversation, and for a chat turn about a pull
+///     request that the pull request list of the client no longer contains.
+/// </param>
 /// <param name="Author">
 ///     The account that opened the pull request, or null when ProPR could not determine it, for example because
-///     the provider did not answer.
+///     the provider did not answer. Null for a chat turn, because a user of ProPR and not the author starts it.
 /// </param>
 /// <param name="AiConnections">
 ///     The active AI connections the client can use, its own and those it inherits from its tenant, each with its
@@ -21,7 +24,7 @@ public sealed record AdmissionRequest(
     ExecutionIdentity Execution,
     Guid TenantId,
     Guid ClientId,
-    ScmLocation Location,
+    ScmLocation? Location,
     ScmAuthor? Author,
     IReadOnlyList<AiConnectionRevision> AiConnections,
     DateTimeOffset RequestedAt);

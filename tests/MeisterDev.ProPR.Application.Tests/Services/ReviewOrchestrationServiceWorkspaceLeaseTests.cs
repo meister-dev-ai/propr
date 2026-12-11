@@ -55,6 +55,7 @@ public partial class ReviewOrchestrationServiceTests
             job.IterationId);
         cancelledJob.Status = JobStatus.Cancelled;
         jobs.GetById(job.Id).Returns(cancelledJob);
+        jobs.GetStatusAsync(job.Id, Arg.Any<CancellationToken>()).Returns(JobStatus.Cancelled);
 
         var (workspaceManager, workspace) = CreateWorkspaceManagerWithSpy();
         var sut = CreateService(

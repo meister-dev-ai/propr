@@ -289,7 +289,8 @@ public sealed class LiteLlmProviderDriverTests
 
     // A provider-managed session and a background response are held on the connection that opened them, and the
     // gateway states neither, so claiming one would leave a review waiting for a continuation that never
-    // arrives. Asserted for the wire shape most likely to tempt a claim.
+    // arrives. Asserted for the wire shape most likely to tempt a claim. Streaming is part of both APIs of the
+    // gateway, so the family claims it.
     [Fact]
     public void NoProviderManagedAffordanceIsClaimed()
     {
@@ -298,7 +299,7 @@ public sealed class LiteLlmProviderDriverTests
             new ProviderModelDescriptor(Guid.NewGuid(), "gpt-5", [LiteLlmProviderDriver.ResponsesProtocol]),
             LiteLlmProviderDriver.ResponsesProtocol);
 
-        Assert.Equal(ProviderRuntimeCapabilities.None, capabilities);
+        Assert.Equal(ProviderRuntimeCapabilities.None with { SupportsStreaming = true }, capabilities);
     }
 
     // The gateway passes on the message of the provider behind it in the error shape of the OpenAI surface. The

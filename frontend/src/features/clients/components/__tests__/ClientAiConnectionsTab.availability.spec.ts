@@ -3,7 +3,14 @@
 
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, provide, ref } from 'vue'
 import type { AiConnectionDto } from '@/services/aiConnectionsService'
+import {
+  ClientDetailVmKey,
+  normalizeReviewPasses,
+  useClientDetailViewModel,
+  type ClientDetailViewModel,
+} from '../../view-models/useClientDetailViewModel'
 import ClientAiConnectionsTab from '../ClientAiConnectionsTab.vue'
 
 const connections = vi.hoisted(() => ({
@@ -24,6 +31,20 @@ vi.mock('@/services/logicalModelsService', () => ({ listEffectiveForClient: vi.f
 vi.mock('@/services/modelCatalogService', () => ({
   listProviders: vi.fn().mockResolvedValue([]),
   listModels: vi.fn().mockResolvedValue([]),
+}))
+
+vi.mock('vue-router', async (importOriginal) => ({
+  ...await importOriginal<typeof import('vue-router')>(),
+  useRoute: () => ({ params: { id: 'client-1' }, query: {} }),
+  useRouter: () => ({ replace: vi.fn() }),
+}))
+
+vi.mock('@/composables/useSession', () => ({
+  useSession: () => ({
+    hasClientRole: () => true,
+    getCapability: () => null,
+    isProCursorConfigured: ref(false),
+  }),
 }))
 
 const workingProfile = {
@@ -57,18 +78,20 @@ const quarantinedProfile = {
   },
 } as unknown as AiConnectionDto
 
+const tabGlobal = {
+  stubs: {
+    ClientLogicalModelsSection: true,
+    ClientPurposeRolesSection: true,
+    ClientReviewPassesEditor: true,
+    ModelCatalogPicker: true,
+    teleport: true,
+  },
+}
+
 function mountTab() {
   return mount(ClientAiConnectionsTab, {
     props: { clientId: 'client-1', active: true },
-    global: {
-      stubs: {
-        ClientLogicalModelsSection: true,
-        ClientPurposeRolesSection: true,
-        ClientReviewPassesEditor: true,
-        ModelCatalogPicker: true,
-        teleport: true,
-      },
-    },
+    global: tabGlobal,
   })
 }
 
@@ -135,4 +158,59 @@ describe('an unavailable connection in the client connections list', () => {
     expect(wrapper.find('[data-testid="ai-activate-detail"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ai-delete-detail"]').exists()).toBe(true)
   })
+})
+
+it('saves review passes while the unsaved System token limit is invalid', async () => {
+  const client = {
+    id: 'client-1',
+    displayName: 'Engineering',
+    isActive: true,
+    createdAt: '2026-06-20T00:00:00Z',
+    scmCommentPostingEnabled: true,
+    enableMultiPassUnion: true,
+    groupFileReviews: true,
+    groupFileReviewMaxInputTokens: 25_000,
+    reviewEveryIncrementEnabled: false,
+    includeLinkedItemsInContext: true,
+  }
+  const reviewPasses = [{ ordinal: 0, logicalModelName: 'Quality' }]
+  const patchClient = vi.fn().mockResolvedValue({ data: { ...client, reviewPasses }, response: { ok: true } })
+  connections.listAiConnections.mockResolvedValue([])
+  connections.listPermittedProviders.mockResolvedValue({ providers: [], isRestricted: false })
+
+  let vm!: ClientDetailViewModel
+  const wrapper = mount(defineComponent({
+    setup() {
+      vm = useClientDetailViewModel({
+        clientDetailService: {
+          getClient: async () => ({ data: client }),
+          getReviewProfiles: async () => ({ data: null }),
+          getClientReviewProfile: async () => ({ data: null }),
+          patchClient,
+        },
+      })
+      provide(ClientDetailVmKey, vm)
+      return () => h(ClientAiConnectionsTab, { clientId: client.id, active: true })
+    },
+  }), { global: tabGlobal })
+  await flushPromises()
+
+  vm.editedGroupFileReviewMaxInputTokens.value = ''
+  vm.editedOutputLanguage.value = 'de'
+  await wrapper.get('[data-testid="ai-subnav-passes"]').trigger('click')
+  wrapper.getComponent({ name: 'ClientReviewPassesEditor' }).vm.$emit('update:modelValue', reviewPasses)
+  await flushPromises()
+
+  const save = wrapper.get<HTMLButtonElement>('[data-testid="review-passes-save"]')
+  expect(vm.groupFileReviewMaxInputTokensError.value).toBeTruthy()
+  expect(save.element.disabled).toBe(false)
+  await save.trigger('click')
+  await flushPromises()
+
+  expect(patchClient).toHaveBeenCalledExactlyOnceWith(client.id, { reviewPasses: normalizeReviewPasses(reviewPasses) })
+  expect(vm.client.value?.groupFileReviewMaxInputTokens).toBe(25_000)
+  expect(vm.editedGroupFileReviewMaxInputTokens.value).toBe('')
+  expect(vm.editedOutputLanguage.value).toBe('de')
+  expect(save.element.disabled).toBe(true)
+  wrapper.unmount()
 })

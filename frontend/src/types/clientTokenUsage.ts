@@ -12,6 +12,8 @@ export interface ClientTokenUsageSample {
   cacheWriteTokens?: number
   reasoningTokens?: number
   estimatedCostUsd?: number | null
+  /** Part of the usage had no price or an estimated token count. */
+  costIsApproximate?: boolean
   /** Provider family the tokens were spent against; empty or absent when it could not be determined. */
   providerKind?: string
 }
@@ -24,6 +26,7 @@ export interface ReviewLogicalModelUsageRow {
   cachedInputTokens: number
   reasoningTokens: number
   estimatedCostUsd: number | null
+  costIsApproximate: boolean
 }
 
 export interface ClientTokenUsageResponse {
@@ -37,4 +40,5 @@ export interface ClientTokenUsageResponse {
   totalCacheWriteTokens?: number
   totalReasoningTokens?: number
   totalEstimatedCostUsd?: number | null
+  totalCostIsApproximate?: boolean
 }

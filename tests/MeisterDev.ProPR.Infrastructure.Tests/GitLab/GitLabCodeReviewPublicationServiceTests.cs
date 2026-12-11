@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Net;
+using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Exceptions;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Interfaces;
@@ -101,6 +102,224 @@ public sealed class GitLabPublicationContextContractTests
         Assert.StartsWith(prefix, postedBodies[1]);
         Assert.Contains("\n\nGuard <\u200Bb>the service<\u200B/b>.", postedBodies[1]);
         Assert.Equal("Guard <b>the service</b>. </details>", finding.Message);
+    }
+
+    // A user stops the job on another instance after the summary discussion is posted. The check before the next
+    // discussion ends the publication, and the per-discussion failure handling does not record the stop as a failure.
+    [Fact]
+    public async Task PublishReviewAsync_StopStoredAfterTheFirstDiscussion_PostsNoFurtherDiscussion()
+    {
+        var clientId = Guid.NewGuid();
+        var host = new ProviderHostRef(ScmProvider.GitLab, "https://gitlab.example.com");
+        var repository = new RepositoryRef(host, "101", "acme/platform", "acme/platform/propr");
+        var review = new CodeReviewRef(repository, CodeReviewPlatformKind.PullRequest, "4201", 42);
+        var revision = new ReviewRevision("head-sha", "base-sha", "start-sha", "head-sha", "base-sha...head-sha");
+        var reviewer = new ReviewerIdentity(host, "99", "meister-review-bot", "Meister Review Bot", true);
+        var result = new ReviewResult(
+            "Two findings.",
+            [
+                new ReviewComment("src/A.cs", 18, CommentSeverity.Warning, "Guard the request."),
+                new ReviewComment("src/B.cs", 4, CommentSeverity.Warning, "Close the reader."),
+            ]);
+        var postedDiscussions = 0;
+        var connectionRepository = GitLabTestHelpers.CreateConnectionRepository(clientId, host);
+        var httpClientFactory = GitLabTestHelpers.CreateHttpClientFactory(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            if (uri.EndsWith("/discussions", StringComparison.Ordinal))
+            {
+                postedDiscussions++;
+                return Task.FromResult(GitLabTestHelpers.CreateJsonResponse(new { id = $"discussion-{postedDiscussions}" }, HttpStatusCode.Created));
+            }
+
+            return Task.FromResult(
+                uri.EndsWith("/user", StringComparison.Ordinal)
+                    ? GitLabTestHelpers.CreateJsonResponse(new { username = "meister-dev" })
+                    : GitLabTestHelpers.CreateJsonResponse(
+                        new[] { new { id = 7L, base_commit_sha = "base-sha", head_commit_sha = "head-sha", start_commit_sha = "start-sha" } }));
+        });
+        var sut = new GitLabCodeReviewPublicationService(
+            new GitLabConnectionVerifier(connectionRepository, httpClientFactory),
+            httpClientFactory,
+            TestPostedCommentComposer.Default);
+        using var publication = new CancellationTokenSource();
+        var context = new ReviewPublicationContext(review, revision, reviewer, [])
+        {
+            BeforeProviderWrite = async _ =>
+            {
+                if (postedDiscussions == 0)
+                {
+                    return;
+                }
+
+                await publication.CancelAsync();
+                publication.Token.ThrowIfCancellationRequested();
+            },
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            sut.PublishReviewAsync(clientId, review, revision, result, reviewer, publication.Token, context));
+
+        Assert.Equal(1, postedDiscussions);
+    }
+
+    // A user stops the job on another instance after the summary and the first inline discussion are posted. The check
+    // before the second inline discussion ends the publication, and the cancellation carries the diagnostics of the two
+    // discussions that exist on the merge request, so the orchestration can record them.
+    [Fact]
+    public async Task PublishReviewAsync_StopStoredBetweenTwoInlineDiscussions_CarriesTheDiscussionsPostedBeforeTheStop()
+    {
+        var clientId = Guid.NewGuid();
+        var host = new ProviderHostRef(ScmProvider.GitLab, "https://gitlab.example.com");
+        var repository = new RepositoryRef(host, "101", "acme/platform", "acme/platform/propr");
+        var review = new CodeReviewRef(repository, CodeReviewPlatformKind.PullRequest, "4201", 42);
+        var revision = new ReviewRevision("head-sha", "base-sha", "start-sha", "head-sha", "base-sha...head-sha");
+        var reviewer = new ReviewerIdentity(host, "99", "meister-review-bot", "Meister Review Bot", true);
+        var result = new ReviewResult(
+            "Two findings.",
+            [
+                new ReviewComment("src/A.cs", 18, CommentSeverity.Warning, "Guard the request."),
+                new ReviewComment("src/B.cs", 4, CommentSeverity.Warning, "Close the reader."),
+            ]);
+        var postedDiscussions = 0;
+        var connectionRepository = GitLabTestHelpers.CreateConnectionRepository(clientId, host);
+        var httpClientFactory = GitLabTestHelpers.CreateHttpClientFactory(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            if (uri.EndsWith("/discussions", StringComparison.Ordinal))
+            {
+                postedDiscussions++;
+                return Task.FromResult(
+                    GitLabTestHelpers.CreateJsonResponse(
+                        new { id = $"discussion-{postedDiscussions}", notes = new[] { new { id = 100L + postedDiscussions } } },
+                        HttpStatusCode.Created));
+            }
+
+            return Task.FromResult(
+                uri.EndsWith("/user", StringComparison.Ordinal)
+                    ? GitLabTestHelpers.CreateJsonResponse(new { username = "meister-dev" })
+                    : GitLabTestHelpers.CreateJsonResponse(
+                        new[] { new { id = 7L, base_commit_sha = "base-sha", head_commit_sha = "head-sha", start_commit_sha = "start-sha" } }));
+        });
+        var sut = new GitLabCodeReviewPublicationService(
+            new GitLabConnectionVerifier(connectionRepository, httpClientFactory),
+            httpClientFactory,
+            TestPostedCommentComposer.Default);
+        using var publication = new CancellationTokenSource();
+        var context = new ReviewPublicationContext(review, revision, reviewer, [])
+        {
+            BeforeProviderWrite = async _ =>
+            {
+                if (postedDiscussions < 2)
+                {
+                    return;
+                }
+
+                await publication.CancelAsync();
+                publication.Token.ThrowIfCancellationRequested();
+            },
+        };
+
+        var interrupted = await Assert.ThrowsAsync<ReviewPublicationInterruptedException>(() =>
+            sut.PublishReviewAsync(clientId, review, revision, result, reviewer, publication.Token, context));
+
+        Assert.Equal(2, postedDiscussions);
+        Assert.Equal(1, interrupted.Diagnostics.PostedCount);
+        Assert.Equal(0, interrupted.Diagnostics.FailedCount);
+        Assert.Collection(
+            interrupted.Diagnostics.PostedComments,
+            summary =>
+            {
+                Assert.Equal(PostedReviewCommentKind.Summary, summary.ThreadKind);
+                Assert.Equal("discussion-1", summary.ProviderThreadId);
+            },
+            inline =>
+            {
+                Assert.Equal(PostedReviewCommentKind.Inline, inline.ThreadKind);
+                Assert.Equal("discussion-2", inline.ProviderThreadId);
+                Assert.Equal("102", inline.ProviderCommentId);
+                Assert.Equal("src/A.cs", inline.FilePath);
+                Assert.Equal(18, inline.Line);
+            });
+    }
+
+    // GitLab answers the request for the second inline discussion with an error, and the publication token is cancelled
+    // while the body of that error response is read. The token is cancelled, so the error ends the publication, and the
+    // exception still carries the discussions posted before it.
+    [Fact]
+    public async Task PublishReviewAsync_ErrorResponseAfterTheTokenWasCancelled_CarriesTheDiscussionsPostedBefore()
+    {
+        var clientId = Guid.NewGuid();
+        var host = new ProviderHostRef(ScmProvider.GitLab, "https://gitlab.example.com");
+        var repository = new RepositoryRef(host, "101", "acme/platform", "acme/platform/propr");
+        var review = new CodeReviewRef(repository, CodeReviewPlatformKind.PullRequest, "4201", 42);
+        var revision = new ReviewRevision("head-sha", "base-sha", "start-sha", "head-sha", "base-sha...head-sha");
+        var reviewer = new ReviewerIdentity(host, "99", "meister-review-bot", "Meister Review Bot", true);
+        var result = new ReviewResult(
+            "Two findings.",
+            [
+                new ReviewComment("src/A.cs", 18, CommentSeverity.Warning, "Guard the request."),
+                new ReviewComment("src/B.cs", 4, CommentSeverity.Warning, "Close the reader."),
+            ]);
+        using var publication = new CancellationTokenSource();
+        var postedDiscussions = 0;
+        var connectionRepository = GitLabTestHelpers.CreateConnectionRepository(clientId, host);
+        var httpClientFactory = GitLabTestHelpers.CreateHttpClientFactory(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            if (uri.EndsWith("/discussions", StringComparison.Ordinal))
+            {
+                if (postedDiscussions == 2)
+                {
+                    return Task.FromResult(
+                        new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                        {
+                            Content = new CancellingContent("{\"message\":\"500 Internal Server Error\"}", publication.Cancel),
+                        });
+                }
+
+                postedDiscussions++;
+                return Task.FromResult(
+                    GitLabTestHelpers.CreateJsonResponse(
+                        new { id = $"discussion-{postedDiscussions}", notes = new[] { new { id = 100L + postedDiscussions } } },
+                        HttpStatusCode.Created));
+            }
+
+            return Task.FromResult(
+                uri.EndsWith("/user", StringComparison.Ordinal)
+                    ? GitLabTestHelpers.CreateJsonResponse(new { username = "meister-dev" })
+                    : GitLabTestHelpers.CreateJsonResponse(
+                        new[] { new { id = 7L, base_commit_sha = "base-sha", head_commit_sha = "head-sha", start_commit_sha = "start-sha" } }));
+        });
+        var sut = new GitLabCodeReviewPublicationService(
+            new GitLabConnectionVerifier(connectionRepository, httpClientFactory),
+            httpClientFactory,
+            TestPostedCommentComposer.Default);
+
+        var interrupted = await Assert.ThrowsAsync<ReviewPublicationInterruptedException>(() =>
+            sut.PublishReviewAsync(
+                clientId, review, revision, result, reviewer, publication.Token, new ReviewPublicationContext(review, revision, reviewer, [])));
+
+        Assert.IsType<InvalidOperationException>(interrupted.InnerException);
+        Assert.Equal(2, postedDiscussions);
+        Assert.Equal(0, interrupted.Diagnostics.FailedCount);
+        Assert.Equal(["discussion-1", "discussion-2"], interrupted.Diagnostics.PostedComments.Select(posted => posted.ProviderThreadId));
+    }
+
+    /// <summary>A response body that runs an action after the client has read it.</summary>
+    private sealed class CancellingContent(string body, Action afterRead) : HttpContent
+    {
+        protected override async Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context)
+        {
+            await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(body));
+            afterRead();
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 
     [Fact]

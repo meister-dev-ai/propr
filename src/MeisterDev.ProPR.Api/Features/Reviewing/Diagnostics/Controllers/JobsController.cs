@@ -185,7 +185,8 @@ public sealed class JobsController(
             j.FilesInScope,
             j.TotalEstimatedCostUsd,
             j.CostIsApproximate,
-            j.BudgetSoftCapped);
+            j.BudgetSoftCapped,
+            HasProtocol: j.HasProtocol);
     }
 
     /// <param name="ClientIds">The clients to filter by, or null to read across all clients.</param>
@@ -630,6 +631,11 @@ public sealed class JobsController(
     ///     For a platform administrator without access to the content of the client, the title of the pull request, the
     ///     excerpt of the summary and the error message are withheld and <c>ContentWithheld</c> is true.
     /// </remarks>
+    /// <param name="HasProtocol">
+    ///     Whether the job page can show a protocol of the job: the job recorded protocol rows, or it took over reviewed
+    ///     files of an earlier attempt, whose protocol the job page shows as inherited. A job that ended before it reached
+    ///     its first file has none, so the review history links no protocol for it.
+    /// </param>
     public sealed record JobListItem(
         Guid Id,
         Guid? ClientId,
@@ -657,7 +663,8 @@ public sealed class JobsController(
         decimal? TotalEstimatedCostUsd = null,
         bool CostIsApproximate = false,
         bool BudgetSoftCapped = false,
-        bool ContentWithheld = false);
+        bool ContentWithheld = false,
+        bool HasProtocol = false);
 
     /// <summary>Response for the job list endpoint.</summary>
     public sealed record JobListResponse(int Total, IReadOnlyList<JobListItem> Items);

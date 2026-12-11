@@ -179,6 +179,174 @@ internal sealed class TreeSitterStructuralCodeAnalyzer : IStructuralCodeAnalyzer
     }
 
     /// <inheritdoc />
+    public async Task<FileCallStructure> GetFileCallStructureAsync(StructuralParseRequest request, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var language = this.ResolveLanguage(request);
+        if (!this.IsAvailable || language is null || string.IsNullOrEmpty(request.SourceText))
+        {
+            return FileCallStructure.Empty;
+        }
+
+        try
+        {
+            var parse = await this._pool.ParseAsync(language.Value, request.SourceText, ct).ConfigureAwait(false);
+            using var tree = parse.Tree;
+            ct.ThrowIfCancellationRequested();
+            if (tree is null)
+            {
+                return FileCallStructure.Empty;
+            }
+
+            var definitions = this.ListDefinitions(language.Value, tree)
+                .Where(definition => definition.Kind is DefinitionKind.Function or DefinitionKind.Method or DefinitionKind.Class)
+                .Select(definition => definition.Name)
+                .OfType<string>()
+                .ToHashSet(StringComparer.Ordinal);
+
+            var calls = new List<string>();
+            var bindings = language is SupportedLanguage.JavaScript or SupportedLanguage.TypeScript or SupportedLanguage.Tsx
+                ? new JavaScriptCallBindings(tree.RootNode, ct)
+                : null;
+            var pythonBindings = language == SupportedLanguage.Python ? new PythonCallBindings(tree.RootNode, ct) : null;
+            var goBindings = language == SupportedLanguage.Go ? new GoCallBindings(tree.RootNode, ct) : null;
+            var javaBindings = language == SupportedLanguage.Java ? new JavaCallBindings(tree.RootNode, request.Path, ct) : null;
+            var references = new List<FileCallReference>();
+            var nodes = new Stack<TS.Node>();
+            nodes.Push(tree.RootNode);
+            while (nodes.TryPop(out var node))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (node.Type == "variable_declarator"
+                    && node.GetChildForField("value")?.Type is "arrow_function" or "function_expression"
+                    && node.GetChildForField("name") is { Type: "identifier" } variable)
+                {
+                    definitions.Add(variable.Text);
+                }
+
+                var target = node.Type switch
+                {
+                    "call_expression" => node.GetChildForField("function"),
+                    "call" when language == SupportedLanguage.Ruby => node.GetChildForField("method"),
+                    "call" => node.GetChildForField("function"),
+                    "new_expression" => node.GetChildForField("constructor"),
+                    "method_invocation" => node.GetChildForField("name"),
+                    "object_creation_expression" => node.GetChildForField("type"),
+                    _ => null,
+                };
+                var rubyConstructor = false;
+                if (language == SupportedLanguage.Ruby && target?.Text == "new")
+                {
+                    var receiver = node.GetChildForField("receiver");
+                    if (receiver?.Type is "constant" or "scope_resolution")
+                    {
+                        target = receiver;
+                        rubyConstructor = true;
+                    }
+                }
+
+                var name = GetCallTargetName(target);
+                if (!string.IsNullOrEmpty(name))
+                {
+                    calls.Add(name);
+                }
+
+                if (target is not null && !string.IsNullOrEmpty(name) && goBindings is not null)
+                {
+                    if (goBindings.ResolveCall(target, name) is { } goReference)
+                    {
+                        references.Add(goReference);
+                    }
+                }
+                else if (!string.IsNullOrEmpty(name) && javaBindings is not null
+                                                     && node.Type == "method_invocation" && node.GetChildForField("object") is { } javaReceiver)
+                {
+                    if (javaBindings.ResolveQualifiedMethod(javaReceiver, name) is { } javaReference)
+                    {
+                        references.Add(javaReference);
+                    }
+                }
+                else if (target is not null && !string.IsNullOrEmpty(name) && pythonBindings is not null)
+                {
+                    if (pythonBindings.ResolveCall(target, name) is { } pythonReference)
+                    {
+                        references.Add(pythonReference);
+                    }
+                }
+                else if (target is not null && bindings?.GetImportReference(target) is { } importedReference)
+                {
+                    references.Add(importedReference);
+                }
+                else if (target is not null
+                         && !string.IsNullOrEmpty(name)
+                         && bindings?.IsImportName(name) != true
+                         && IsUnqualifiedCall(node, target, language.Value, rubyConstructor))
+                {
+                    references.Add(new FileCallReference(name));
+                }
+
+                bindings?.AddImportedReferences(references, node);
+
+                foreach (var child in node.NamedChildren.Reverse())
+                {
+                    nodes.Push(child);
+                }
+            }
+
+            return new FileCallStructure(definitions, calls)
+            {
+                CallReferences = references,
+                QualifiedCallables = goBindings?.Declarations ?? javaBindings?.StaticMethods ?? [],
+                NonCallableExports = bindings?.NonCallableExports ?? [],
+            };
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            this.LogParseFault(language.Value, request.Path, ex);
+            return FileCallStructure.Empty;
+        }
+    }
+
+    private static bool IsUnqualifiedCall(TS.Node node, TS.Node target, SupportedLanguage language, bool rubyConstructor)
+    {
+        if (node.Type == "method_invocation" && node.GetChildForField("object") is not null)
+        {
+            return false;
+        }
+
+        if (language == SupportedLanguage.Ruby && !rubyConstructor && node.GetChildForField("receiver") is not null)
+        {
+            return false;
+        }
+
+        while (target.Type is "generic_type" or "parenthesized_expression" && target.FirstNamedChild is { } inner)
+        {
+            target = inner;
+        }
+
+        return target.Type is "identifier" or "type_identifier" or "constant" or "field_identifier" or "property_identifier";
+    }
+
+    private static string? GetCallTargetName(TS.Node? target)
+    {
+        return target?.Type switch
+        {
+            "identifier" or "field_identifier" or "property_identifier" or "type_identifier" or "constant" => target.Text,
+            "member_expression" => GetCallTargetName(target.GetChildForField("property")),
+            "attribute" => GetCallTargetName(target.GetChildForField("attribute")),
+            "selector_expression" => GetCallTargetName(target.GetChildForField("field")),
+            "scope_resolution" => GetCallTargetName(target.GetChildForField("name")),
+            "scoped_type_identifier" => GetCallTargetName(target.LastNamedChild),
+            "generic_type" or "parenthesized_expression" => GetCallTargetName(target.FirstNamedChild),
+            _ => null,
+        };
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<int>> ConfirmReferenceLinesAsync(
         StructuralParseRequest request,
         string symbol,

@@ -100,7 +100,32 @@ public static class PlatformAdminContent
             ctx.Items[PendingReadsItemKey] = pending;
         }
 
-        pending.Add(new PendingRead(grant, resource, reviewJobId));
+        pending.Add(new PendingRead(grant, resource, reviewJobId, false));
+    }
+
+    /// <summary>
+    ///     Registers that the current request writes content to the provider of the client of <paramref name="grant" />.
+    ///     A grant from an elevation is recorded as a write request; other grants need no record.
+    /// </summary>
+    /// <param name="ctx">The current HTTP context.</param>
+    /// <param name="grant">The grant the write uses.</param>
+    /// <param name="resource">What the request writes, as a noun phrase for the audit record.</param>
+    /// <param name="target">The identifiers of what the request changes, or null when the request names none.</param>
+    public static void UseForWrite(HttpContext ctx, ContentAccessGrant grant, string resource, string? target)
+    {
+        ArgumentNullException.ThrowIfNull(grant);
+        if (grant is not { Kind: ContentAccessKind.Elevation, Elevation: not null })
+        {
+            return;
+        }
+
+        if (ctx.Items[PendingReadsItemKey] is not List<PendingRead> pending)
+        {
+            pending = [];
+            ctx.Items[PendingReadsItemKey] = pending;
+        }
+
+        pending.Add(new PendingRead(grant, resource, null, true, target));
     }
 
     /// <summary>Registers several grants the answer of the current request uses, as <see cref="Use(HttpContext, ContentAccessGrant, string, Guid?)" />.</summary>
@@ -117,8 +142,8 @@ public static class PlatformAdminContent
     public static bool HasPendingReads(HttpContext ctx) => ctx.Items[PendingReadsItemKey] is List<PendingRead> { Count: > 0 };
 
     /// <summary>
-    ///     Records the reads the current request registered, one audit entry per elevation, resource and review job,
-    ///     and clears them.
+    ///     Records the reads and writes the current request registered, one audit entry per elevation, resource, review
+    ///     job and kind, and clears them.
     /// </summary>
     public static async Task RecordPendingReadsAsync(HttpContext ctx, CancellationToken ct)
     {
@@ -129,13 +154,15 @@ public static class PlatformAdminContent
 
         var request = $"{ctx.Request.Method} {ctx.Request.PathBase}{ctx.Request.Path}";
         var reads = pending
-            .GroupBy(read => (read.Grant.Elevation!.Id, read.Resource, read.ReviewJobId))
+            .GroupBy(read => (read.Grant.Elevation!.Id, read.Resource, read.ReviewJobId, read.Write, read.Target))
             .Select(group => new ContentRead(
                 group.First().Grant.Elevation!,
                 group.Select(read => read.Grant).DistinctBy(grant => grant.ClientId).ToList(),
                 group.Key.Resource,
                 request,
-                group.Key.ReviewJobId))
+                group.Key.ReviewJobId,
+                group.Key.Write,
+                group.Key.Target))
             .ToList();
 
         var service = ctx.RequestServices.GetRequiredService<IPlatformAdminElevationService>();
@@ -147,5 +174,5 @@ public static class PlatformAdminContent
     // every tenant other than the System tenant stays refused.
     private static Guid AdministratorId(HttpContext ctx) => AuthHelpers.GetUserId(ctx) ?? Guid.Empty;
 
-    private sealed record PendingRead(ContentAccessGrant Grant, string Resource, Guid? ReviewJobId);
+    private sealed record PendingRead(ContentAccessGrant Grant, string Resource, Guid? ReviewJobId, bool Write, string? Target = null);
 }

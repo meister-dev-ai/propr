@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { html } from 'diff2html'
 import JobProtocolDiffViewer from '@/features/job-protocol/components/JobProtocolDiffViewer.vue'
 import type { components } from '@/types'
 
@@ -22,9 +23,14 @@ function createDiff(overrides: Partial<FileDiffDto> = {}): FileDiffDto {
     } as FileDiffDto
 }
 
+// The markup that the double of diff2html draws into the container, or null for none.
+let drawnHtml: string | null = null
+
 function createUiDouble() {
     return {
-        draw: vi.fn(),
+        draw: vi.fn(() => {
+            if (drawnHtml !== null && lastContainer) lastContainer.innerHTML = drawnHtml
+        }),
         syntaxHighlight: vi.fn(),
     }
 }
@@ -51,6 +57,7 @@ describe('JobProtocolDiffViewer', () => {
         lastCallOptions = null
         lastContainer = null
         lastDiffContent = null
+        drawnHtml = null
     })
 
     afterEach(() => {
@@ -331,4 +338,187 @@ describe('JobProtocolDiffViewer', () => {
         expect(options?.diffMaxChanges).toBe(5000)
         expect(options?.diffMaxLineLength).toBe(1000)
     })
+
+    it('gives each pair of Split rows the height of the taller row while lines wrap', async () => {
+        // Two sides of two rows each. The rows report the heights in their data attribute, as wrapped lines would.
+        const side = (first: number, second: number) =>
+            `<div class="d2h-file-side-diff"><table class="d2h-diff-table"><tbody><tr data-height="${first}"></tr><tr data-height="${second}"></tr></tbody></table></div>`
+        drawnHtml = side(20, 60) + side(40, 20)
+        const bounds = vi.spyOn(HTMLTableRowElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLTableRowElement) {
+            return { height: Number(this.dataset.height) } as DOMRect
+        })
+        try {
+            const wrapper = mount(JobProtocolDiffViewer, {
+                props: { fileResultId: 'file-result-1', diff: createDiff(), layout: 'side-by-side', wrap: true },
+                global: { stubs: { ProgressOrb: { template: '<div class="orb-stub" />' } } },
+            })
+            await nextTick()
+            await nextTick()
+            const heights = () => wrapper.findAll('tr').map(row => (row.element as HTMLElement).style.height)
+
+            expect(wrapper.classes()).toContain('diff-wrap')
+            expect(heights()).toEqual(['40px', '60px', '40px', '60px'])
+
+            await wrapper.setProps({ wrap: false })
+            await nextTick()
+            expect(wrapper.classes()).not.toContain('diff-wrap')
+            expect(heights()).toEqual(['', '', '', ''])
+            wrapper.unmount()
+        } finally {
+            bounds.mockRestore()
+        }
+    })
+
+    it('colours the drawn diff by the language of the file and keeps its inline threads', async () => {
+        const unifiedDiff = '--- a/src/cart.ts\n+++ b/src/cart.ts\n@@ -1,2 +1,3 @@\n /* The total\n+   of the cart. */\n const total = 1'
+        drawnHtml = html(unifiedDiff, { outputFormat: 'line-by-line', drawFileList: false, matching: 'lines' })
+        const wrapper = mount(JobProtocolDiffViewer, {
+            props: {
+                fileResultId: 'file-result-1',
+                diff: createDiff({ filePath: 'src/cart.ts', unifiedDiff }),
+                inlineThreads: [{ id: 'thread-1', line: 2, payload: null }],
+            },
+            slots: { thread: '<div class="thread-body">const note = 1</div>' },
+            global: { stubs: { ProgressOrb: { template: '<div class="orb-stub" />' } } },
+        })
+        await nextTick()
+        await nextTick()
+        const line = (text: string) => wrapper.findAll('.d2h-code-line-ctn').find(element => element.element.textContent === text)!
+
+        await vi.waitFor(() => expect(line('const total = 1').find('.hljs-keyword').exists()).toBe(true))
+        expect(line('   of the cart. */').find('.hljs-comment').exists()).toBe(true)
+        expect(wrapper.emitted('update:anchoredIds')?.at(-1)).toEqual([['thread-1']])
+        expect(wrapper.get('.d2h-inline-thread-row .thread-body').html()).toBe('<div class="thread-body">const note = 1</div>')
+        wrapper.unmount()
+    })
+
+    describe('threads on both sides and comments on lines', () => {
+        // Context 38, removed 39, added 39, context 40 on both sides.
+        const unifiedDiff = '--- a/src/cart.ts\n+++ b/src/cart.ts\n@@ -38,3 +38,3 @@\n   const subtotal = 1\n-  return subtotal\n+  return subtotal - discount\n }'
+
+        function mountDiff(layout: 'line-by-line' | 'side-by-side', props: Record<string, unknown>) {
+            drawnHtml = html(unifiedDiff, { outputFormat: layout, drawFileList: false, matching: 'lines' })
+            return mount(JobProtocolDiffViewer, {
+                attachTo: document.body,
+                props: { fileResultId: 'file-result-1', diff: createDiff({ filePath: 'src/cart.ts', unifiedDiff }), layout, ...props },
+                slots: { thread: '<template #thread="{ thread }"><div class="thread-body">{{ thread.id }}</div></template>' },
+                global: { stubs: { ProgressOrb: { template: '<div class="orb-stub" />' } } },
+            })
+        }
+
+        async function settle() {
+            await nextTick()
+            await nextTick()
+            await nextTick()
+        }
+
+        /** The text of the row before each inline-thread row of a table, with the id of its thread. */
+        function placements(table: Element): string[] {
+            return [...table.querySelectorAll('.d2h-inline-thread-row:not(.d2h-inline-thread-spacer)')]
+                .map(row => `${row.previousElementSibling?.querySelector('.d2h-code-line-ctn')?.textContent?.trim()} → ${row.textContent?.trim()}`)
+        }
+
+        it('places a thread on the old side below its removed line in the Unified layout', async () => {
+            const wrapper = mountDiff('line-by-line', {
+                inlineThreads: [
+                    { id: 'old-39', line: 39, side: 'old', payload: null },
+                    { id: 'new-39', line: 39, payload: null },
+                ],
+            })
+            await settle()
+
+            expect(placements(wrapper.get('.d2h-diff-tbody').element).sort()).toEqual([
+                'return subtotal - discount → new-39',
+                'return subtotal → old-39',
+            ])
+            expect(wrapper.emitted('update:anchoredIds')?.at(-1)).toEqual([['old-39', 'new-39']])
+            wrapper.unmount()
+        })
+
+        it('places a thread on the old side in the old table of the Split layout with a spacer in the new table', async () => {
+            const wrapper = mountDiff('side-by-side', { inlineThreads: [{ id: 'old-39', line: 39, side: 'old', payload: null }] })
+            await settle()
+            const [oldTable, newTable] = wrapper.findAll('.d2h-diff-tbody')
+
+            expect(placements(oldTable!.element)).toEqual(['return subtotal → old-39'])
+            expect(newTable!.findAll('.d2h-inline-thread-spacer')).toHaveLength(1)
+            wrapper.unmount()
+        })
+
+        it('shows the threads of both sides below the same pair of rows of the Split layout side by side', async () => {
+            const wrapper = mountDiff('side-by-side', {
+                inlineThreads: [
+                    { id: 'new-39', line: 39, payload: null },
+                    { id: 'old-39', line: 39, side: 'old', payload: null },
+                    { id: 'new-40', line: 40, payload: null },
+                ],
+            })
+            await settle()
+            const [oldTable, newTable] = wrapper.findAll('.d2h-diff-tbody')
+            const injected = (table: typeof oldTable) => table!.findAll('tr').flatMap((row, index) =>
+                row.classes('d2h-inline-thread-row') ? [`${index} ${row.classes('d2h-inline-thread-spacer') ? 'spacer' : row.text()}`] : [])
+
+            expect(injected(oldTable)).toEqual(['3 old-39', '5 spacer'])
+            expect(injected(newTable)).toEqual(['3 new-39', '5 new-40'])
+            wrapper.unmount()
+        })
+
+        it('anchors a thread with a text only at a line with that text', async () => {
+            const wrapper = mountDiff('line-by-line', {
+                inlineThreads: [
+                    { id: 'same', line: 39, text: '  return subtotal - discount', payload: null },
+                    { id: 'changed', line: 40, text: '  return subtotal', payload: null },
+                ],
+            })
+            await settle()
+
+            expect(wrapper.emitted('update:anchoredIds')?.at(-1)).toEqual([['same']])
+            wrapper.unmount()
+        })
+
+        it('anchors a thread with the texts of a range only where every line of the range holds its text', async () => {
+            const wrapper = mountDiff('line-by-line', {
+                inlineThreads: [
+                    { id: 'same', line: 39, text: '  return subtotal - discount', rangeTexts: ['  const subtotal = 1', '  return subtotal - discount'], payload: null },
+                    { id: 'first-changed', line: 39, text: '  return subtotal - discount', rangeTexts: ['  const subtotal = 2', '  return subtotal - discount'], payload: null },
+                ],
+            })
+            await settle()
+
+            expect(wrapper.emitted('update:anchoredIds')?.at(-1)).toEqual([['same']])
+            wrapper.unmount()
+        })
+
+        it('offers a button at the line number of the row under the pointer that reports the line', async () => {
+            const wrapper = mountDiff('side-by-side', { lineComments: true })
+            await settle()
+            const oldRows = wrapper.findAll('.d2h-diff-tbody')[0]!.findAll('tr')
+            expect(wrapper.get('[data-testid="diff-line-comment"]').isVisible()).toBe(false)
+
+            // The context line on the old side is posted on the new side with both lines.
+            await oldRows[3]!.find('.d2h-code-line-ctn').trigger('mouseover')
+            const button = oldRows[3]!.find('[data-testid="diff-line-comment"]')
+            expect(button.attributes('aria-label')).toBe('Comment on line 40')
+            await button.trigger('click')
+            expect(wrapper.emitted('comment-line')?.at(-1)).toEqual([{ side: 'new', line: 40, oldLine: 40, text: '}' }])
+
+            await oldRows[2]!.find('.d2h-code-line-ctn').trigger('mouseover')
+            expect(oldRows[2]!.find('[data-testid="diff-line-comment"]').attributes('aria-label')).toBe('Comment on old line 39')
+
+            // A hunk header takes no comment.
+            await oldRows[0]!.find('td:last-child').trigger('mouseover')
+            expect(wrapper.find('[data-testid="diff-line-comment"]').isVisible()).toBe(false)
+            wrapper.unmount()
+        })
+
+        it('offers no button without comments on lines', async () => {
+            const wrapper = mountDiff('line-by-line', {})
+            await settle()
+
+            await wrapper.findAll('.d2h-code-line-ctn')[0]!.trigger('mouseover')
+            expect(wrapper.find('[data-testid="diff-line-comment"]').exists()).toBe(false)
+            wrapper.unmount()
+        })
+    })
 })
+

@@ -79,7 +79,7 @@
 
           <div class="summary-card usage-cost">
             <span class="summary-label">Estimated Cost</span>
-            <span class="summary-value">{{ formatUsd(totalEstimatedCostUsd) }}</span>
+            <span class="summary-value">{{ formatEstimatedUsd(totalEstimatedCostUsd, totalCostIsApproximate) }}</span>
             <i class="fi fi-rr-badge-dollar summary-icon"></i>
           </div>
         </div>
@@ -136,7 +136,7 @@
                   <td>{{ formatNumber(row.inputTokens) }}</td>
                   <td>{{ formatNumber(row.outputTokens) }}</td>
                   <td>{{ formatNumber(row.reasoningTokens) }}</td>
-                  <td>{{ formatUsd(row.estimatedCostUsd) }}</td>
+                  <td>{{ formatEstimatedUsd(row.estimatedCostUsd, row.costIsApproximate) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -304,7 +304,7 @@ import {
   Tooltip,
 } from 'chart.js'
 import ProgressOrb from '@/components/ProgressOrb.vue'
-import { formatNumber, formatUsd } from '@/components/usageDashboardFormatters'
+import { formatEstimatedUsd, formatNumber, formatUsd } from '@/components/usageDashboardFormatters'
 import { useUsageDashboard } from '@/components/useUsageDashboard'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler)
@@ -332,6 +332,7 @@ const {
   totalCacheWriteTokens,
   totalReasoningTokens,
   totalEstimatedCostUsd,
+  totalCostIsApproximate,
   hasReviewSamples,
   reviewUsageByLogicalModel,
   reviewGroupBy,

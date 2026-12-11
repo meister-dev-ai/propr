@@ -72,6 +72,19 @@ public sealed class NoOpThreadMemoryRepository : IThreadMemoryRepository
         return Task.FromResult(new PagedResult<ThreadMemoryDigestDto>([], 0, 1, limit));
     }
 
+    public Task<IReadOnlyList<Guid>> FilterIdsByPullRequestAsync(
+        Guid clientId,
+        string organizationUrl,
+        string projectId,
+        string repositoryId,
+        int pullRequestId,
+        MemorySource source,
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default)
+    {
+        return Task.FromResult<IReadOnlyList<Guid>>([]);
+    }
+
     public Task<IReadOnlyList<ThreadMemoryMatchDto>> FindSimilarAsync(
         Guid clientId,
         float[] queryVector,

@@ -9,6 +9,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Application.Services;
 using MeisterDev.ProPR.Application.ValueObjects;
+using MeisterDev.ProPR.CodeInsights.Contracts;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -36,6 +37,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task PublicationCapturesTheClientBadgeStyleOnce(FindingBadgeStyle style)
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clients = CreateClientRegistry(out var job);
         clients.GetFindingBadgeStyleAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(style);
         var result = new ReviewResult("Review.", [new ReviewComment(WarningFile, 1, CommentSeverity.Warning, "Guard the request.")]);
@@ -54,6 +56,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task SuggestionAutoResolution_LeavesLowRiskConfirmedDefectActive()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clients = CreateClientRegistry(out var job);
         clients.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Suggestion]));
@@ -84,6 +87,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task MinimumSeverity_SuppressesBelowThresholdFromPublication_ButKeepsThemInPersistedResult()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetMinimumSeverityToPostAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(CommentSeverity.Warning));
@@ -123,6 +127,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task AutoResolve_ResolvesSelectedSeverityThreadWithNote_AndLeavesOthersActive()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
@@ -177,6 +182,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         // GitLab names a discussion with a hexadecimal string and GitHub with a node id. Either one must reach
         // the cross-increment index, or the next increment posts the same concern again on those providers.
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         var postedFindingIndex = Substitute.For<IPostedFindingIndex>();
 
@@ -219,6 +225,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task PostedFindingIndex_ProviderNamedNoThread_IndexesNothingForThatFinding()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         var postedFindingIndex = Substitute.For<IPostedFindingIndex>();
 
@@ -253,6 +260,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task DefaultConfiguration_PostsEveryFinding_AndAutoResolvesNothing()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
 
         // Leave min-severity and auto-resolve unconfigured: the substitute defaults to Info / empty — today's behavior.
@@ -295,6 +303,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task AutoResolve_SkipsAnchorWhereAHigherSeverityFindingSharesTheLine()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Suggestion]));
@@ -331,6 +340,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task AutoResolve_ThreadResolutionFailure_DoesNotFailTheJob()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
@@ -362,6 +372,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task AutoResolve_UnsupportedProvider_DegradesWithoutFailingTheJob()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
@@ -389,6 +400,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task AutoResolve_ResolvesEachThreadOnce_EvenWhenAThreadYieldsMultipleCommentRefs()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
@@ -427,6 +439,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         // The auto-resolved note is a comment ProPR authored, so it carries provenance like everything else
         // it posts. Nothing else identifies it once no token identity is resolvable.
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
@@ -469,6 +482,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     public async Task AutoResolve_NotePublisherReportsNoCommentId_ResolvesAndRecordsNothing()
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
         clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
@@ -645,7 +659,9 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         string? autoResolveNoteCommentId = null,
         IPostedFindingIndex? postedFindingIndex = null,
         string? publicUiOrigin = null,
-        IProtocolRecorder? protocolRecorder = null)
+        IProtocolRecorder? protocolRecorder = null,
+        ICodeInsightFindingIngestionService? codeInsightFindingIngestionService = null,
+        ILogger<ReviewOrchestrationService>? logger = null)
     {
         var prFetcher = Substitute.For<IPullRequestFetcher>();
         prFetcher.FetchRefAsync(
@@ -712,13 +728,14 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
             exclusionFetcher,
             instructionEvaluator,
             Substitute.For<IOptions<AiReviewOptions>>(),
-            Substitute.For<ILogger<ReviewOrchestrationService>>(),
+            logger ?? Substitute.For<ILogger<ReviewOrchestrationService>>(),
             AiConnectionTestFactory.CreateChatRuntimeResolver(),
             orchestrator,
             workspaceManager: CreateDefaultWorkspaceManager(),
             postedCommentOriginStore: postedCommentOriginStore,
             postedFindingIndex: postedFindingIndex,
-            publicApplicationOptions: Microsoft.Extensions.Options.Options.Create(new PublicApplicationOptions { UiOrigin = publicUiOrigin }));
+            publicApplicationOptions: Microsoft.Extensions.Options.Options.Create(new PublicApplicationOptions { UiOrigin = publicUiOrigin }),
+            codeInsightFindingIngestionService: codeInsightFindingIngestionService);
 
         return (service, providerRegistry);
     }

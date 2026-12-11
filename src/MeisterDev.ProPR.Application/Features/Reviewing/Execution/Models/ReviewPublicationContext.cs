@@ -35,6 +35,23 @@ public sealed record ReviewPublicationContext(
     public FindingBadgeStyle FindingBadgeStyle { get; init; } = FindingBadgeStyle.ShieldsIo;
 
     /// <summary>
+    ///     The check a provider adapter runs before each write to the provider, or null when no stop applies to the
+    ///     publication. When the stored status of the job records a stop, a supersede, a cancellation, a budget cut, a
+    ///     hold or a refused admission, the check cancels the token the publication runs under and throws an
+    ///     <see cref="OperationCanceledException" />. An adapter that records a failed comment and posts the next one
+    ///     filters on that token, so the exception ends the publication.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforeProviderWrite { get; init; }
+
+    /// <summary>Runs <see cref="BeforeProviderWrite" /> of <paramref name="context" /> when there is one.</summary>
+    /// <param name="context">The publication context, or null when the caller passed none.</param>
+    /// <param name="ct">The token the publication runs under.</param>
+    public static Task BeforeProviderWriteAsync(ReviewPublicationContext? context, CancellationToken ct)
+    {
+        return context?.BeforeProviderWrite?.Invoke(ct) ?? Task.CompletedTask;
+    }
+
+    /// <summary>
     ///     Returns the provider-specific context when it matches the requested type.
     /// </summary>
     public TContext? GetProviderSpecificContext<TContext>()

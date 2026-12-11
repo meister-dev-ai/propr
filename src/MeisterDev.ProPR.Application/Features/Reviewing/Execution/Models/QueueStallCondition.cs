@@ -21,6 +21,9 @@ public enum QueueStallCause
     ///     or declaring the tag makes it routable again, so this is a snapshot rather than a verdict.
     /// </summary>
     NoRunnerMatchesRequiredTags,
+
+    /// <summary>Eligible active runners use a contract that cannot execute grouped file reviews.</summary>
+    NoRunnerSupportsGroupedReviews,
 }
 
 /// <summary>

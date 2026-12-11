@@ -74,6 +74,21 @@ public sealed record ReviewByCoordinatesResponse(
     Guid? JobId,
     string? Reason);
 
+/// <summary>
+///     Response returned with <c>400</c> when the body of a coordinate-addressed request to start or stop reviews cannot
+///     be read, or when it lacks one of its four coordinates or has a coordinate longer than ProPR stores.
+/// </summary>
+/// <param name="Error">What the request has to supply.</param>
+public sealed record ReviewCoordinatesErrorResponse(string Error);
+
+/// <summary>Response returned when the reviews of a pull request were stopped by its coordinates.</summary>
+/// <param name="StoppedJobIds">The review jobs that were running or queued and are stopped now.</param>
+/// <param name="HeadSha">
+///     The head commit at which automatic reviews are paused, or null when ProPR knew none; the next automatic pass then
+///     records the head it reads.
+/// </param>
+public sealed record ReviewsStoppedByCoordinatesResponse(IReadOnlyList<Guid> StoppedJobIds, string? HeadSha);
+
 /// <summary>Response returned when a review job is accepted or a duplicate is found.</summary>
 public sealed record ReviewJobAcceptedResponse(
     Guid JobId,

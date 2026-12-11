@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using MeisterDev.ProPR.Application.DTOs;
+using MeisterDev.ProPR.Application.Features.Chat;
 using MeisterDev.ProPR.Application.Features.ExecutionAuthority;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
@@ -71,7 +72,7 @@ public sealed class ExecutionAdmissionTests
         Assert.Equal(new ExecutionIdentity(ExecutionKind.Review, job.Id, 3), request.Execution);
         Assert.Equal(this._tenantId, request.TenantId);
         Assert.Equal(this._clientId, request.ClientId);
-        Assert.Equal(ScmProviderKind.AzureDevOps, request.Location.Provider);
+        Assert.Equal(ScmProviderKind.AzureDevOps, request.Location!.Provider);
         Assert.Equal(job.PullRequestId, request.Location.PullRequestNumber);
         Assert.Equal(new ScmAuthor("user-7", "dev", "Dev Person", false), request.Author);
         Assert.Equal(
@@ -188,6 +189,31 @@ public sealed class ExecutionAdmissionTests
         await this.Admission(authority).AdmitThreadPassAsync(job);
 
         Assert.Equal(new ExecutionIdentity(ExecutionKind.ThreadPass, job.Id, 2), Assert.Single(authority.Requests).Execution);
+    }
+
+    // A user of ProPR starts a chat turn, so the request carries no author and no provider is asked.
+    [Fact]
+    public async Task AChatTurn_CarriesItsPullRequestAndNoAuthor()
+    {
+        var turnId = Guid.NewGuid();
+        var pullRequest = new ChatIndexedPullRequest(
+            Guid.NewGuid(),
+            new ChatRepository("acme", "shop-project", "17", "acme/shop"),
+            new ChatPullRequest(ScmProvider.GitLab, "https://git.example.test", "17", 7));
+        var authority = new RecordingAuthority(AdmissionDecision.Allow);
+
+        await this.Admission(authority).AdmitChatTurnAsync(turnId, this._clientId, pullRequest);
+        await this.Admission(authority).AdmitChatTurnAsync(turnId, this._clientId, null);
+
+        var request = authority.Requests[0];
+        Assert.Equal(new ExecutionIdentity(ExecutionKind.ChatTurn, turnId, 1), request.Execution);
+        Assert.Equal((this._tenantId, this._clientId), (request.TenantId, request.ClientId));
+        Assert.Equal(
+            new ScmLocation(ScmProviderKind.GitLab, "https://git.example.test", "acme", "shop-project", null, "17", "acme/shop", 7),
+            request.Location);
+        Assert.Null(request.Author);
+        Assert.Null(authority.Requests[1].Location);
+        Assert.Empty(this._providers.ReceivedCalls());
     }
 
     private ExecutionAdmission Admission(IExecutionAuthority authority)

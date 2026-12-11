@@ -6,6 +6,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
+using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 
 namespace MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.RestartReviewJob;
@@ -21,7 +22,8 @@ namespace MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.Restar
 public sealed partial class RestartReviewJobHandler(
     IJobRepository jobs,
     IReviewExecutionQueue executionQueue,
-    ILogger<RestartReviewJobHandler> logger)
+    ILogger<RestartReviewJobHandler> logger,
+    IPullRequestReviewSuppressionStore? suppressionStore = null)
 {
     /// <summary>Creates a new pending review job cloned from the failed job, unless an active duplicate exists.</summary>
     public async Task<RestartReviewJobResult> HandleAsync(
@@ -98,6 +100,7 @@ public sealed partial class RestartReviewJobHandler(
             source.IterationId);
 
         restarted.SetReviewPipelineProfile(source.ReviewPipelineProfileId);
+        restarted.SetFileReviewGrouping(new FileReviewGroupingSettings(source.GroupFileReviews, source.GroupFileReviewMaxInputTokens));
 
         restarted.SetProviderReviewContext(source.CodeReviewReference);
         restarted.SetReviewRevision(source.ReviewRevisionReference);
@@ -137,11 +140,36 @@ public sealed partial class RestartReviewJobHandler(
 
         await executionQueue.EnqueueAsync(restarted.Id, cancellationToken);
         LogRestarted(logger, source.Id, restarted.Id, source.PullRequestId, source.IterationId);
+        await this.ClearSuppressionAsync(source);
 
         return new RestartReviewJobResult(
             RestartReviewJobOutcome.Restarted,
             restarted.Id,
             source.ClientId);
+    }
+
+    // A restart is an explicit start and ends a pause of automatic reviews that a stop recorded. The stop records the
+    // coordinates of its request, which can spell the project of the restarted job differently; the store matches the
+    // spellings that name the same repository (see ClearPullRequestAsync). The restarted job is already queued, so the
+    // removal ignores the request's cancellation, and a failure to remove the pause is logged; the pause then ends with
+    // the next push.
+    private async Task ClearSuppressionAsync(ReviewJob source)
+    {
+        if (suppressionStore is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await suppressionStore.ClearPullRequestAsync(
+                new PullRequestReviewSuppressionKey(source.ClientId, source.OrganizationUrl, source.ProjectId, source.RepositoryId, source.PullRequestId),
+                CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogSuppressionNotCleared(logger, source.Id, source.PullRequestId, ex);
+        }
     }
 
     /// <summary>
@@ -193,6 +221,11 @@ public sealed partial class RestartReviewJobHandler(
         Level = LogLevel.Information,
         Message = "Restarted failed review job {SourceJobId} as new job {NewJobId} for PR #{PrId} iteration {IterationId}.")]
     private static partial void LogRestarted(ILogger logger, Guid sourceJobId, Guid newJobId, int prId, int iterationId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Restarted review job {SourceJobId} for PR #{PrId}, but could not remove the pause of its automatic reviews.")]
+    private static partial void LogSuppressionNotCleared(ILogger logger, Guid sourceJobId, int prId, Exception exception);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

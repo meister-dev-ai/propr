@@ -18,8 +18,8 @@ public enum AiOperation
 ///     The position of the report in ProPR's stored usage sequence. Sequences increase; gaps are possible.
 /// </param>
 /// <param name="Execution">
-///     The execution the call belongs to, or null for a call outside a review, a thread pass or a mention reply,
-///     for example an index update or a connection check.
+///     The execution the call belongs to, or null for a call outside a review, a thread pass, a mention reply or a chat
+///     turn, for example an index update or a connection check.
 /// </param>
 /// <param name="TenantId">The tenant that owns the connection or the execution, when ProPR knows it.</param>
 /// <param name="ClientId">The client that owns the connection or the execution, when ProPR knows it.</param>

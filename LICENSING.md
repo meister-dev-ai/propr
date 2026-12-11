@@ -36,6 +36,9 @@ The commercial-only capability keys (kept in sync with `PremiumCapabilityKey.cs`
 - `budgeting`
 - `code-insights`
 - `multi-tenancy`
+- `pull-request-actions`
+- `ai-chat`
+- `ai-tasks`
 
 An installation runs the built-in System tenant alone unless `multi-tenancy` is effective, which means the
 license names it and no override has disabled it. What each key

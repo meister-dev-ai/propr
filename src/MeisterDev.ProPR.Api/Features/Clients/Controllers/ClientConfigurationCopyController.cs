@@ -107,6 +107,12 @@ public sealed class ClientConfigurationCopyController(
             return new PremiumFeatureUnavailableResult(codeInsights);
         }
 
+        if (request.AiDefinitions && await LicensingCapabilityGuard.GetUnavailableCapabilityAsync(licensing, PremiumCapabilityKey.AiChat, ct) is
+                { } aiChat)
+        {
+            return new PremiumFeatureUnavailableResult(aiChat);
+        }
+
         if (request.ProCursorSettings && !proCursor.IsConfigured)
         {
             return ProCursorNotConfigured.Answer(this);

@@ -58,6 +58,11 @@ public sealed partial class ReviewJobWorker(
     /// </summary>
     private bool _atConcurrencyCeiling;
 
+    /// <summary>
+    ///     How many cycles in a row failed with an exception. Read and written only from the single worker loop.
+    /// </summary>
+    private int _consecutiveFailedCycles;
+
     private TaskCompletionSource _startedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>True while the worker loop is active.</summary>
@@ -92,11 +97,12 @@ public sealed partial class ReviewJobWorker(
 
         try
         {
-            await this.RunCycleAsync(stoppingToken);
-
-            while (await timer.WaitForNextTickAsync(stoppingToken))
+            // After a failed cycle the next cycle starts when the wait after the failure ends, without waiting for a
+            // further tick of the timer.
+            var succeeded = await this.RunCycleKeepingTheWorkerAliveAsync(stoppingToken);
+            while (!succeeded || await timer.WaitForNextTickAsync(stoppingToken))
             {
-                await this.RunCycleAsync(stoppingToken);
+                succeeded = await this.RunCycleKeepingTheWorkerAliveAsync(stoppingToken);
             }
         }
         catch (OperationCanceledException)
@@ -121,6 +127,48 @@ public sealed partial class ReviewJobWorker(
             LogWorkerStopped(logger);
         }
     }
+
+    /// <summary>
+    ///     Runs one cycle and keeps the worker running when the cycle fails. An exception that leaves
+    ///     <see cref="ExecuteAsync" /> stops the host, and with it the API and every other background service. A
+    ///     cycle that fails while the host is not stopping, for example because the database refused a connection or
+    ///     a command timed out, is therefore logged, and the worker waits before the next cycle. The wait doubles with
+    ///     each consecutive failure up to one minute, so a database outage produces one log entry and one connection
+    ///     attempt per wait and not one per poll interval.
+    /// </summary>
+    /// <returns>True when the cycle succeeded; false when it failed and the wait after the failure has ended.</returns>
+    private async Task<bool> RunCycleKeepingTheWorkerAliveAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await this.RunCycleAsync(stoppingToken);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            // The filter also takes an OperationCanceledException that a command timeout raises while the host
+            // keeps running. During shutdown every exception goes on to the loop, which ends on the cancellation.
+            this._consecutiveFailedCycles++;
+            var delay = DelayAfterFailedCycles(this._consecutiveFailedCycles);
+            LogCycleFailed(logger, this._consecutiveFailedCycles, delay, ex);
+            await Task.Delay(delay, timeProvider, stoppingToken);
+            return false;
+        }
+
+        if (this._consecutiveFailedCycles > 0)
+        {
+            LogCyclesRecovered(logger, this._consecutiveFailedCycles);
+            this._consecutiveFailedCycles = 0;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     The wait after the given number of consecutive failed cycles: one second after the first failure, doubled
+    ///     after each further failure, and at most one minute.
+    /// </summary>
+    internal static TimeSpan DelayAfterFailedCycles(int consecutiveFailedCycles) =>
+        TimeSpan.FromSeconds(Math.Min(60, 1 << Math.Clamp(consecutiveFailedCycles - 1, 0, 6)));
 
     private async Task RunCycleAsync(CancellationToken stoppingToken)
     {
@@ -221,9 +269,8 @@ public sealed partial class ReviewJobWorker(
             var stopScanning = false;
             foreach (var job in candidates)
             {
-                // A job a runner could take is left for a runner. There is no in-process fallback,
-                // because an unreported fallback would break the isolation guarantee on the installations
-                // that depend on it. A job no active runner is eligible for is still run here.
+                // Active runner scope determines where a client's jobs execute. Jobs blocked by runner tag
+                // or contract requirements stay in the runner queue to preserve that execution boundary.
                 if (fleet is not null && !fleet.MayExecuteInProcess(job.ClientId))
                 {
                     // One deliberate exception: a publishing pr_wide pass never dispatches to a runner,
@@ -554,7 +601,20 @@ public sealed partial class ReviewJobWorker(
         {
             var orchestrator = scope.ServiceProvider.GetRequiredService<IReviewJobProcessor>();
             await orchestrator.ProcessAsync(job, linkedCts.Token);
-            activity?.SetStatus(ActivityStatusCode.Ok);
+
+            // The pipeline returns normally when one of its status checkpoints, the publication or the completion finds a
+            // stop that another instance stored before the heartbeat reported it. The stored status then records the stop,
+            // and the job is reported as the heartbeat reports a stop: with the stop's outcome and without a successful
+            // activity. Nothing is written, because the stored status already records what happened.
+            if (await this.ReadStoredStopOutcomeAsync(jobRepository, job.Id) is { } stopOutcome)
+            {
+                outcome = stopOutcome;
+                LogJobEndedByStoredStop(logger, job.Id, stopOutcome);
+            }
+            else
+            {
+                activity?.SetStatus(ActivityStatusCode.Ok);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -572,10 +632,11 @@ public sealed partial class ReviewJobWorker(
             }
             else if (jobCancellationToken.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
             {
-                // Manual stop by a client administrator: the endpoint already persisted Stopped. Ensure it
-                // and do NOT reset to Pending — that would resurrect a job the operator explicitly halted.
+                // Manual stop by a user: the endpoint already persisted Stopped. Ensure it and do NOT reset to
+                // Pending, which would resurrect a job the user halted. The store stops only a job whose stored
+                // status is still active, so a stopped job stays stopped and a finished one keeps its outcome.
                 outcome = "stopped";
-                LogJobStoppedByOperator(logger, job.Id);
+                LogJobStoppedByUser(logger, job.Id);
                 await jobRepository.SetStoppedAsync(job.Id, CancellationToken.None);
             }
             else
@@ -636,6 +697,16 @@ public sealed partial class ReviewJobWorker(
             + "and REVIEW_LEASE_HEARTBEAT_INTERVAL_SECONDS instead.")]
     private static partial void LogRetiredStuckJobTimeoutIgnored(ILogger logger, int minutes);
 
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "ReviewJobWorker: cycle failed ({ConsecutiveFailedCycles} in a row); the next cycle starts in {Delay}")]
+    private static partial void LogCycleFailed(ILogger logger, int consecutiveFailedCycles, TimeSpan delay, Exception ex);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "ReviewJobWorker: a cycle succeeded after {ConsecutiveFailedCycles} failed cycles")]
+    private static partial void LogCyclesRecovered(ILogger logger, int consecutiveFailedCycles);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "ReviewJobWorker stopped")]
     private static partial void LogWorkerStopped(ILogger logger);
 
@@ -657,8 +728,8 @@ public sealed partial class ReviewJobWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "ReviewJobWorker: unhandled exception processing job {JobId}")]
     private static partial void LogJobProcessingError(ILogger logger, Guid jobId, Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "ReviewJobWorker: job {JobId} stopped by client administrator")]
-    private static partial void LogJobStoppedByOperator(ILogger logger, Guid jobId);
+    [LoggerMessage(Level = LogLevel.Information, Message = "ReviewJobWorker: job {JobId} stopped by a user")]
+    private static partial void LogJobStoppedByUser(ILogger logger, Guid jobId);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
@@ -686,6 +757,49 @@ public sealed partial class ReviewJobWorker(
             _ => "lease_lost",
         };
     }
+
+    /// <summary>
+    ///     The outcome for a job whose pipeline returned normally although its stored status records a stop or a
+    ///     supersede, or null for any other job. The two statuses map to the outcomes the heartbeat records for them. The
+    ///     pipeline itself writes neither status, so a job that ends with one was halted by a decision made outside the
+    ///     pipeline. A cancelled job keeps the outcome "completed", because the pipeline cancels the job itself when the
+    ///     pull request was abandoned.
+    /// </summary>
+    /// <remarks>
+    ///     A failed read keeps the outcome "completed" and is logged. The pipeline has already ended the job, and an
+    ///     exception from the read would reach the failure handling of the worker, which writes Failed over that end.
+    /// </remarks>
+    private async Task<string?> ReadStoredStopOutcomeAsync(IReviewJobExecutionStore jobRepository, Guid jobId)
+    {
+        JobStatus? status;
+        try
+        {
+            status = await jobRepository.GetStatusAsync(jobId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            LogStoredStatusUnreadable(logger, jobId, ex);
+            return null;
+        }
+
+        return status switch
+        {
+            JobStatus.Stopped => OutcomeFor(ReviewJobStopReason.OperatorStop),
+            JobStatus.Superseded => OutcomeFor(ReviewJobStopReason.Superseded),
+            _ => null,
+        };
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message =
+            "ReviewJobWorker: job {JobId} ended with the outcome {Outcome}: a status checkpoint, the publication or the completion found the stop stored for it")]
+    private static partial void LogJobEndedByStoredStop(ILogger logger, Guid jobId, string outcome);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "ReviewJobWorker: could not read the stored status of job {JobId} after its review ended; its outcome is recorded as completed")]
+    private static partial void LogStoredStatusUnreadable(ILogger logger, Guid jobId, Exception ex);
 
     [LoggerMessage(
         Level = LogLevel.Information,

@@ -1,6 +1,7 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.Features.Chat;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
@@ -12,8 +13,8 @@ using Microsoft.Extensions.Logging;
 namespace MeisterDev.ProPR.Application.Features.ExecutionAuthority;
 
 /// <summary>
-///     Asks the registered execution authority whether a review, a thread pass or a mention reply may start. Without
-///     a registered authority every execution is allowed, and nothing is looked up or stored.
+///     Asks the registered execution authority whether a review, a thread pass, a mention reply or a chat turn may start.
+///     Without a registered authority every execution is allowed, and nothing is looked up or stored.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -24,7 +25,8 @@ namespace MeisterDev.ProPR.Application.Features.ExecutionAuthority;
 ///     The facts in a request come from the job and from the client's configuration. The pull request author comes
 ///     from the review job when an earlier attempt recorded it; otherwise one lightweight review query asks the
 ///     provider for it. A review job keeps the author it learned this way, so a held job does not query the
-///     provider again each time it is asked about.
+///     provider again each time it is asked about. A chat turn starts with a message of a user of ProPR, so its
+///     request carries no author and causes no query of the provider.
 ///     </para>
 /// </remarks>
 public sealed partial class ExecutionAdmission(
@@ -132,10 +134,41 @@ public sealed partial class ExecutionAdmission(
             ct);
     }
 
+    /// <inheritdoc />
+    public async Task<ExecutionAdmissionResult> AdmitChatTurnAsync(
+        Guid turnId,
+        Guid clientId,
+        ChatIndexedPullRequest? pullRequest,
+        CancellationToken ct = default)
+    {
+        if (authority is null)
+        {
+            return ExecutionAdmissionResult.Allowed;
+        }
+
+        // A turn that continues after the loss of an instance keeps its attempt, because it recovers an interrupted lease.
+        return await this.AdmitAsync(
+            new ExecutionIdentity(ExecutionKind.ChatTurn, turnId, 1),
+            clientId,
+            pullRequest is null
+                ? null
+                : new ScmLocation(
+                    ProviderKind(pullRequest.PullRequest.Provider),
+                    pullRequest.PullRequest.HostBaseUrl,
+                    pullRequest.Repository.ProviderScopePath,
+                    pullRequest.Repository.ProviderProjectKey,
+                    null,
+                    pullRequest.PullRequest.RepositoryId,
+                    pullRequest.Repository.DisplayPath,
+                    pullRequest.PullRequest.Number),
+            null,
+            ct);
+    }
+
     private async Task<ExecutionAdmissionResult> AdmitAsync(
         ExecutionIdentity execution,
         Guid clientId,
-        ScmLocation location,
+        ScmLocation? location,
         PullRequestAuthor? author,
         CancellationToken ct)
     {
@@ -228,14 +261,7 @@ public sealed partial class ExecutionAdmission(
         int pullRequestNumber)
     {
         return new ScmLocation(
-            provider switch
-            {
-                ScmProvider.AzureDevOps => ScmProviderKind.AzureDevOps,
-                ScmProvider.GitHub => ScmProviderKind.GitHub,
-                ScmProvider.GitLab => ScmProviderKind.GitLab,
-                ScmProvider.Forgejo => ScmProviderKind.Forgejo,
-                _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "The provider family has no contract value."),
-            },
+            ProviderKind(provider),
             host.HostBaseUrl,
             organizationUrl,
             projectId,
@@ -243,6 +269,18 @@ public sealed partial class ExecutionAdmission(
             repositoryId,
             repositoryPath,
             pullRequestNumber);
+    }
+
+    private static ScmProviderKind ProviderKind(ScmProvider provider)
+    {
+        return provider switch
+        {
+            ScmProvider.AzureDevOps => ScmProviderKind.AzureDevOps,
+            ScmProvider.GitHub => ScmProviderKind.GitHub,
+            ScmProvider.GitLab => ScmProviderKind.GitLab,
+            ScmProvider.Forgejo => ScmProviderKind.Forgejo,
+            _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "The provider family has no contract value."),
+        };
     }
 
     private static T Required<T>(T? service)

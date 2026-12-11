@@ -71,6 +71,8 @@ export interface TokenBreakdownEntry {
 }
 
 export interface JobDetail {
+    /** The client of the job, which the role checks of the page use when the route carries no client. */
+    clientId?: string | null
     aiModel: string | null
     reviewTemperature: number | null
     tokenBreakdown: components['schemas']['TokenBreakdownEntry'][]
@@ -89,6 +91,8 @@ export interface JobDetail {
     heldUntil?: string | null
     /** Why a completed review ended before it had reviewed everything in scope. */
     completionReason?: components['schemas']['ReviewJobCompletionReason'] | null
+    /** Why the job failed, as ProPR recorded it, or null when the job did not fail or has no message. */
+    errorMessage?: string | null
 }
 
 export interface CommentRelevanceEventDetails {
@@ -458,11 +462,12 @@ export interface PassTab {
  * `isPrLevel` with `path === ''`.
  */
 export interface FileGroup {
-    /** File path used as the URL `file` key; '' for the PR-level group. */
+    /** Selector key. File passes use their path, and PR-level passes use the empty string. */
     path: string
-    /** Display label: the file path, or "PR-level" for job-wide passes. */
+    /** Display label for the selected review scope. */
     label: string
     isPrLevel: boolean
+    reviewGroup?: ReviewProtocolPass['reviewGroup']
     /** Folder segment used to group rows in the dropdown. */
     directory: string
     filename: string

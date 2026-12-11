@@ -255,6 +255,11 @@ public sealed class ReviewingDiagnosticsServiceCollectionExtensionsTests
             return null;
         }
 
+        public Task<JobStatus?> GetStatusAsync(Guid id, CancellationToken ct = default)
+        {
+            return Task.FromResult<JobStatus?>(null);
+        }
+
         public IReadOnlyList<ReviewJob> GetPendingJobs()
         {
             return [];
@@ -295,14 +300,14 @@ public sealed class ReviewingDiagnosticsServiceCollectionExtensionsTests
             return Task.CompletedTask;
         }
 
-        public Task DeleteAsync(Guid id, CancellationToken ct = default)
+        public Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
         {
-            return Task.CompletedTask;
+            return Task.FromResult(false);
         }
 
-        public Task SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default)
+        public Task<bool> SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default)
         {
-            return Task.CompletedTask;
+            return Task.FromResult(false);
         }
 
         public Task<bool> TryTransitionAsync(Guid id, JobStatus from, JobStatus to, CancellationToken ct = default)
@@ -373,14 +378,14 @@ public sealed class ReviewingDiagnosticsServiceCollectionExtensionsTests
             return Task.FromResult(false);
         }
 
-        public Task SetStoppedAsync(Guid id, string reason, CancellationToken ct = default)
+        public Task<bool> SetStoppedAsync(Guid id, string reason, CancellationToken ct = default)
         {
-            return Task.CompletedTask;
+            return Task.FromResult(false);
         }
 
-        public Task SetStoppedAsync(Guid id, CancellationToken ct = default)
+        public Task<bool> SetStoppedAsync(Guid id, CancellationToken ct = default)
         {
-            return Task.CompletedTask;
+            return Task.FromResult(false);
         }
 
         public Task SetBudgetExceededAsync(

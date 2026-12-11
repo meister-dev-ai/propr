@@ -30,9 +30,8 @@ public sealed partial class AdoLinkedItemProvider(
     private const string StateField = "System.State";
     private const string WorkItemApiSegment = "/_apis/wit/workItems/";
 
-    // Azure DevOps rejects a GetWorkItemsAsync batch larger than 200 ids; cap so a PR linked to more
-    // than that degrades to the first 200 (then the eager count cap trims further) rather than losing all.
-    private const int MaxWorkItemBatch = 200;
+    /// <summary>The most work item ids that Azure DevOps accepts in one GetWorkItemsAsync batch.</summary>
+    internal const int MaxWorkItemBatch = 200;
 
     public ScmProvider Provider => ScmProvider.AzureDevOps;
 
@@ -45,16 +44,14 @@ public sealed partial class AdoLinkedItemProvider(
         {
             var (gitClient, witClient) = await this.ResolveClientsAsync(clientId, pullRequest.OrganizationUrl, cancellationToken);
 
-            var refs = await gitClient.GetPullRequestWorkItemRefsAsync(
-                pullRequest.ProjectId,
-                pullRequest.RepositoryId,
-                pullRequest.PullRequestId,
-                cancellationToken: cancellationToken);
-
-            var ids = (refs ?? [])
-                .Select(r => int.TryParse(r.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : (int?)null)
-                .OfType<int>()
-                .Distinct()
+            // Discovery reads one batch, so a pull request linked to more work items than one batch accepts degrades to
+            // the first 200, and the eager count cap trims further. A larger batch would fail and lose all of them.
+            var ids = (await ReadLinkedWorkItemIdsAsync(
+                    gitClient,
+                    pullRequest.ProjectId,
+                    pullRequest.RepositoryId,
+                    pullRequest.PullRequestId,
+                    cancellationToken))
                 .Take(MaxWorkItemBatch)
                 .ToList();
 
@@ -187,6 +184,33 @@ public sealed partial class AdoLinkedItemProvider(
         }
     }
 
+    /// <summary>Reads the distinct ids of all work items linked to a pull request.</summary>
+    /// <param name="gitClient">The Git client of the connection.</param>
+    /// <param name="projectId">The project of the repository.</param>
+    /// <param name="repositoryId">The repository.</param>
+    /// <param name="pullRequestId">The number of the pull request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    internal static async Task<IReadOnlyList<int>> ReadLinkedWorkItemIdsAsync(
+        GitHttpClient gitClient,
+        string projectId,
+        string repositoryId,
+        int pullRequestId,
+        CancellationToken cancellationToken)
+    {
+        var refs = await gitClient.GetPullRequestWorkItemRefsAsync(
+            projectId,
+            repositoryId,
+            pullRequestId,
+            cancellationToken: cancellationToken);
+
+        return (refs ?? [])
+            .Select(r => int.TryParse(r.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : (int?)null)
+            .OfType<int>()
+            .Distinct()
+            .ToList()
+            .AsReadOnly();
+    }
+
     private static LinkedItem MapSummary(WorkItem workItem)
     {
         var key = workItem.Id?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
@@ -196,7 +220,8 @@ public sealed partial class AdoLinkedItemProvider(
             GetField(workItem.Fields, TitleField) ?? key,
             GetField(workItem.Fields, DescriptionField),
             workItem.Url,
-            MapRelations(workItem.Relations));
+            MapRelations(workItem.Relations),
+            GetField(workItem.Fields, StateField));
     }
 
     private static IReadOnlyList<LinkedItemRef> MapRelations(IList<WorkItemRelation>? relations)

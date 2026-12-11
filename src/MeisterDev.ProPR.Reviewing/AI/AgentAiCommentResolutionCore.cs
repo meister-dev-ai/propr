@@ -6,6 +6,7 @@ using System.Text.Json;
 using MeisterDev.ProPR.Application.AI;
 using MeisterDev.ProPR.Application.Features.Budgeting;
 using MeisterDev.ProPR.Application.Interfaces;
+using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.AI;
 
@@ -88,14 +89,60 @@ public sealed class AgentAiCommentResolutionCore : IAiCommentResolutionCore
         bool hasNewReplies = false,
         ThreadEvidenceAccess? evidence = null)
     {
+        return await EvaluateWithCodeAsync(
+            thread,
+            pr,
+            chatClient,
+            modelId,
+            (canAskForFiles, finalRound) =>
+                BuildCodeChangeSystemPrompt(hasNewReplies, outputLanguage, canAskForFiles, finalRound),
+            requestedFiles => BuildCodeChangeUserMessage(thread, pr, requestedFiles),
+            evidence,
+            true,
+            hasNewReplies,
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     Evaluates one thread with the code that the caller supplied, and once more with the diffs of the files that
+    ///     the model requested.
+    /// </summary>
+    /// <param name="thread">The thread to evaluate.</param>
+    /// <param name="pr">The pull request with the supplied code and the list of its changed files.</param>
+    /// <param name="chatClient">The client-scoped chat client.</param>
+    /// <param name="modelId">The identifier of the deployed model.</param>
+    /// <param name="buildSystemPrompt">
+    ///     Builds the system prompt. The arguments state whether the model may request files and whether the call is the
+    ///     final one.
+    /// </param>
+    /// <param name="buildUserMessage">Builds the user message with the diffs of the requested files.</param>
+    /// <param name="evidence">The access to the diffs of other files, or <see langword="null" /> for one call only.</param>
+    /// <param name="requireReplyWhenResolved">Whether a verdict that resolves the thread counts only with a reply.</param>
+    /// <param name="answerOwed">
+    ///     Whether a developer waits for an answer. A model that requests files returns no reply with the request. If no
+    ///     requested file can be supplied, a second call without files then produces the answer.
+    /// </param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    private static async Task<ThreadResolutionResult> EvaluateWithCodeAsync(
+        PrCommentThread thread,
+        PullRequest pr,
+        IChatClient chatClient,
+        string modelId,
+        Func<bool, bool, string> buildSystemPrompt,
+        Func<IReadOnlyList<ChangedFile>, string> buildUserMessage,
+        ThreadEvidenceAccess? evidence,
+        bool requireReplyWhenResolved,
+        bool answerOwed,
+        CancellationToken cancellationToken)
+    {
         // The instructions for requesting another file apply only when the manifest lists one that has not
         // already been supplied. Otherwise they describe a list that is absent.
         var canAskForFiles = evidence is not null && HasUnshownChangedFiles(thread, pr);
 
         var messages = new List<ChatMessage>
         {
-            new(ChatRole.System, BuildCodeChangeSystemPrompt(hasNewReplies, outputLanguage, canAskForFiles, false)),
-            new(ChatRole.User, BuildCodeChangeUserMessage(thread, pr, [])),
+            new(ChatRole.System, buildSystemPrompt(canAskForFiles, false)),
+            new(ChatRole.User, buildUserMessage([])),
         };
 
         var response = await chatClient.GetResponseAsync(
@@ -107,28 +154,29 @@ public sealed class AgentAiCommentResolutionCore : IAiCommentResolutionCore
 
         // A verdict that already resolved the thread is complete. Requesting more would spend a second call
         // re-evaluating a settled finding, and could produce a result contradicting the first.
-        var requested = !canAskForFiles || dto is null || dto.Resolved
-            ? []
-            : ResolveRequestedPaths(ReadRequestedPaths(dto.NeedFiles), thread, pr, evidence!.OnRequestRejected);
-        if (requested.Count == 0)
+        var asked = !canAskForFiles || dto is null || dto.Resolved ? [] : ReadRequestedPaths(dto.NeedFiles);
+        if (asked.Count == 0)
         {
-            return BuildResult(dto, calls, true);
+            return BuildResult(dto, calls, requireReplyWhenResolved);
         }
+
+        var requested = ResolveRequestedPaths(asked, thread, pr, evidence!.OnRequestRejected);
+        var answerMissing = answerOwed && NormalizeReplyText(dto!.ReplyText) is null;
 
         // Retrieved after the verdict rather than before it, because most threads issue no request. The
         // extra round is the cost of a cross-file finding; a same-file one still costs one call and one diff.
-        var fetched = await FetchWithinBudgetAsync(requested, evidence!, messages, cancellationToken);
-        if (fetched.Count == 0)
+        var fetched = await FetchWithinBudgetAsync(requested, evidence, messages, cancellationToken);
+        if (fetched.Count == 0 && !answerMissing)
         {
             // Nothing was returned, so a second call would evaluate the same evidence twice and bill for it
             // twice.
-            return BuildResult(dto, calls, true);
+            return BuildResult(dto, calls, requireReplyWhenResolved);
         }
 
         var finalMessages = new List<ChatMessage>
         {
-            new(ChatRole.System, BuildCodeChangeSystemPrompt(hasNewReplies, outputLanguage, true, true)),
-            new(ChatRole.User, BuildCodeChangeUserMessage(thread, pr, fetched)),
+            new(ChatRole.System, buildSystemPrompt(true, true)),
+            new(ChatRole.User, buildUserMessage(fetched)),
         };
 
         ChatResponse finalResponse;
@@ -143,22 +191,26 @@ public sealed class AgentAiCommentResolutionCore : IAiCommentResolutionCore
         {
             // The cap is checked before a call, so no further spend occurred. Returning the first round's
             // result allows its spend to be recorded rather than discarded, and the cap still terminates the
-            // pass at the next call it refuses.
-            return BuildResult(dto, calls, true);
+            // pass: at once when the developer has no answer yet, and otherwise at the next call it refuses.
+            return BuildResult(dto, calls, requireReplyWhenResolved) with { AnswerMissing = answerMissing, StoppedByBudget = true };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The first call was made and is already billable. Propagating this exception would discard both
             // the result it produced and the record of its spend, which is a worse outcome than answering the
             // thread with less evidence.
-            return BuildResult(dto, calls, true);
+            return BuildResult(dto, calls, requireReplyWhenResolved) with { AnswerMissing = answerMissing };
         }
 
         calls.Add(ToCall(AiTokenUsageExtractor.FromResponse(finalResponse)));
 
         // An unparseable second result falls back to the first, which is a valid verdict on valid evidence.
         // Both calls are still counted, because both were spent.
-        return BuildResult(ParseDto(finalResponse.Text ?? "") ?? dto, calls, true);
+        var finalDto = ParseDto(finalResponse.Text ?? "");
+        var result = BuildResult(finalDto ?? dto, calls, requireReplyWhenResolved);
+
+        // The final response can be valid JSON and still hold no answer, for example an empty object.
+        return result with { AnswerMissing = answerMissing && !result.IsResolved && result.ReplyText is null };
     }
 
     /// <summary>
@@ -333,24 +385,25 @@ public sealed class AgentAiCommentResolutionCore : IAiCommentResolutionCore
     /// <inheritdoc />
     public async Task<ThreadResolutionResult> EvaluateConversationalReplyAsync(
         PrCommentThread thread,
+        PullRequest pr,
         IChatClient chatClient,
         string modelId,
         CancellationToken cancellationToken = default,
-        string? outputLanguage = null)
+        string? outputLanguage = null,
+        ThreadEvidenceAccess? evidence = null)
     {
-        var userMessage = BuildConversationalUserMessage(thread);
-        var messages = new List<ChatMessage>
-        {
-            new(ChatRole.System, OutputLanguageDirective.Append(ConversationalSystemPrompt, outputLanguage)),
-            new(ChatRole.User, userMessage),
-        };
-
-        var response = await chatClient.GetResponseAsync(
-            messages,
-            new ChatOptions { ModelId = modelId },
+        var code = BuildConversationCode(thread, pr, evidence);
+        return await EvaluateWithCodeAsync(
+            thread,
+            pr,
+            chatClient,
+            modelId,
+            (canAskForFiles, finalRound) => BuildConversationalSystemPrompt(outputLanguage, canAskForFiles, finalRound),
+            requestedFiles => BuildConversationalUserMessage(thread, pr, code, requestedFiles),
+            evidence,
+            false,
+            true,
             cancellationToken);
-        var usage = AiTokenUsageExtractor.FromResponse(response);
-        return ParseResult(response.Text ?? "", usage);
     }
 
     /// <summary>
@@ -376,6 +429,27 @@ public sealed class AgentAiCommentResolutionCore : IAiCommentResolutionCore
         }
 
         return OutputLanguageDirective.Append(prompt, outputLanguage);
+    }
+
+    /// <summary>
+    ///     Assembles the system prompt for the answer to a reply with the code at hand: the rules of the conversation,
+    ///     the rule for checking a statement against the code, and the rules for requesting code in another file when
+    ///     the caller permits it.
+    /// </summary>
+    private static string BuildConversationalSystemPrompt(string? outputLanguage, bool canAskForFiles, bool finalRound)
+    {
+        string[] parts = canAskForFiles
+            ?
+            [
+                ConversationalSystemPrompt,
+                PromptTemplateRuntime.RenderReplyWithCode(),
+                PromptTemplateRuntime.RenderCrossFileEvidence(finalRound),
+            ]
+            : [ConversationalSystemPrompt, PromptTemplateRuntime.RenderReplyWithCode()];
+
+        return OutputLanguageDirective.Append(
+            string.Join(Environment.NewLine + Environment.NewLine, parts),
+            outputLanguage);
     }
 
     /// <summary>
@@ -432,17 +506,7 @@ public sealed class AgentAiCommentResolutionCore : IAiCommentResolutionCore
             }
         }
 
-        if (requestedFiles.Count > 0)
-        {
-            sb.AppendLine();
-            sb.AppendLine("## Further File Changes You Asked For");
-            foreach (var file in requestedFiles)
-            {
-                sb.AppendLine($"=== {file.Path} [{file.ChangeType}] ===");
-                sb.AppendLine("--- DIFF ---");
-                sb.AppendLine(file.UnifiedDiff);
-            }
-        }
+        AppendRequestedFiles(sb, requestedFiles);
 
         return sb.ToString();
     }
@@ -515,12 +579,95 @@ public sealed class AgentAiCommentResolutionCore : IAiCommentResolutionCore
         return path.Trim().Replace('\\', '/').TrimStart('/');
     }
 
-    private static string BuildConversationalUserMessage(PrCommentThread thread)
+    private static string BuildConversationalUserMessage(
+        PrCommentThread thread,
+        PullRequest pr,
+        string code,
+        IReadOnlyList<ChangedFile> requestedFiles)
     {
         var sb = new StringBuilder();
+        sb.AppendLine($"Pull Request: {pr.Title}");
+        sb.AppendLine($"{pr.SourceBranch} → {pr.TargetBranch}");
+        sb.AppendLine();
         sb.AppendLine("## Thread History");
         AppendThread(sb, thread);
+        sb.AppendLine();
+
+        // An empty list also results from a provider that could not list the changed files, so it is left out.
+        if (pr.AllPrFileSummaries.Count > 0)
+        {
+            AppendChangedFileManifest(sb, pr, thread);
+        }
+
+        sb.Append(code);
+        AppendRequestedFiles(sb, requestedFiles);
         return sb.ToString();
+    }
+
+    /// <summary>
+    ///     Renders the diff and the current content of the file that the thread is on. Each of the two is left out when
+    ///     it does not fit the context window of the model, so that a large file never prevents the answer. The diff of an
+    ///     added file already contains every line, so its content is rendered only when the diff is not.
+    /// </summary>
+    private static string BuildConversationCode(PrCommentThread thread, PullRequest pr, ThreadEvidenceAccess? evidence)
+    {
+        var file = FindAnchorFile(thread, pr);
+        if (file is null || file.IsBinary)
+        {
+            return string.Empty;
+        }
+
+        var remaining = ReviewContextBudget.ComputeInputBudget(
+                            ReviewContextBudget.ResolveMaxContextTokens(evidence?.MaxContextTokens),
+                            0)
+                        - ReviewContextBudget.EstimateTokens(
+                            evidence?.TokenizerName,
+                            BuildConversationalSystemPrompt(null, true, false)
+                            + BuildConversationalUserMessage(thread, pr, string.Empty, []));
+        var code = new StringBuilder();
+        var hasDiff = AppendWithinBudget(
+            file.UnifiedDiff,
+            $"## Change of the File in This Pull Request\n=== {file.Path} [{file.ChangeType}] ===");
+        if (file.ChangeType != ChangeType.Add || !hasDiff)
+        {
+            AppendWithinBudget(file.FullContent, $"## Current Content of the File\n=== {file.Path} ===");
+        }
+
+        return code.ToString();
+
+        bool AppendWithinBudget(string? text, string heading)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return false;
+            }
+
+            var section = $"{heading}\n{text}\n";
+            var cost = ReviewContextBudget.EstimateTokens(evidence?.TokenizerName, section);
+            if (cost > remaining)
+            {
+                return false;
+            }
+
+            remaining -= cost;
+            code.AppendLine(section);
+            return true;
+        }
+    }
+
+    private static void AppendRequestedFiles(StringBuilder sb, IReadOnlyList<ChangedFile> requestedFiles)
+    {
+        if (requestedFiles.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("## Further File Changes You Asked For");
+            foreach (var file in requestedFiles)
+            {
+                sb.AppendLine($"=== {file.Path} [{file.ChangeType}] ===");
+                sb.AppendLine("--- DIFF ---");
+                sb.AppendLine(file.UnifiedDiff);
+            }
+        }
     }
 
     private static void AppendThread(StringBuilder sb, PrCommentThread thread)
@@ -544,14 +691,6 @@ public sealed class AgentAiCommentResolutionCore : IAiCommentResolutionCore
         return thread.LineNumber.HasValue
             ? $"{thread.FilePath}:L{thread.LineNumber}"
             : thread.FilePath;
-    }
-
-    private static ThreadResolutionResult ParseResult(
-        string json,
-        AiTokenUsage usage,
-        bool requireReplyWhenResolved = false)
-    {
-        return BuildResult(ParseDto(json), [ToCall(usage)], requireReplyWhenResolved);
     }
 
     private static ResolutionDto? ParseDto(string json)

@@ -7,6 +7,7 @@ using MeisterDev.Ai.Providers.Drivers;
 using MeisterDev.Ai.Providers.Enums;
 using MeisterDev.ProPR.Application.AI;
 using MeisterDev.ProPR.Application.DTOs;
+using MeisterDev.ProPR.Application.Features.Chat;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Licensing.Models;
 using MeisterDev.ProPR.Application.Features.Licensing.Ports;
@@ -27,14 +28,20 @@ public sealed class TenantAdminService(
     IHttpContextAccessor? httpContextAccessor = null,
     ILicensingCapabilityService? licensingCapabilityService = null,
     IAiProviderDriverRegistry? providerDrivers = null,
-    IOptions<AiReviewOptions>? aiReviewOptions = null) : ITenantAdminService
+    IOptions<AiReviewOptions>? aiReviewOptions = null,
+    IOptions<ChatInstallationOptions>? chatOptions = null) : ITenantAdminService
 {
+    // The length of the detail column of the tenant audit history.
+    private const int MaxAuditDetailLength = 2048;
+
     // A composition always supplies the registry. The fallback is for a caller that constructs this without one:
     // no family is loaded, so every stored allow-list entry reads as one nothing claims and the tenant permits
     // nothing, which is the fail-closed side of the same rule.
     private static readonly IAiProviderDriverRegistry NoFamilies = new AiProviderRegistry([]);
 
     private static readonly bool DefaultCapturesReasoning = new AiReviewOptions().CaptureReasoningInProtocol;
+
+    private static readonly ChatInstallationOptions DefaultChatOptions = new();
 
     public async Task<IReadOnlyList<TenantDto>> GetAllAsync(CancellationToken ct = default)
     {
@@ -121,6 +128,9 @@ public sealed class TenantAdminService(
         ReasoningCapturePolicy? reasoningCapturePolicy = null,
         TenantBudgetConfigDto? budget = null,
         TenantReviewLimitsDto? reviewLimits = null,
+        bool? personalScmTokensEnabled = null,
+        ChatPolicy? chatPolicy = null,
+        int? chatRetentionDays = null,
         CancellationToken ct = default)
     {
         var multiTenancyAvailable = await this.IsMultiTenancyAvailableAsync(ct);
@@ -153,6 +163,11 @@ public sealed class TenantAdminService(
         if (localLoginEnabled.HasValue)
         {
             tenant.LocalLoginEnabled = localLoginEnabled.Value;
+        }
+
+        if (personalScmTokensEnabled.HasValue)
+        {
+            tenant.PersonalScmTokensEnabled = personalScmTokensEnabled.Value;
         }
 
         if (allowedAiProviderKinds is not null || removedUnresolvedAiProviderKinds is { Count: > 0 })
@@ -218,24 +233,122 @@ public sealed class TenantAdminService(
             tenant.AiMaxStructuralParseBytes = reviewLimits.MaxStructuralParseBytes;
         }
 
+        // The chat settings get their own audit entries, so the audit history shows when chat was switched on or off and
+        // when the retention period changed. An entry is written only for a value that changed.
+        var chatPolicyChanged = chatPolicy.HasValue && chatPolicy.Value != tenant.ChatPolicy;
+        if (chatPolicyChanged)
+        {
+            tenant.ChatPolicy = chatPolicy!.Value;
+        }
+
+        // Zero returns the tenant to the installation value, so a tenant can drop its own period without knowing the
+        // installation value.
+        var requestedRetention = chatRetentionDays is 0 ? null : chatRetentionDays;
+        var chatRetentionChanged = chatRetentionDays.HasValue && requestedRetention != tenant.ChatRetentionDays;
+        if (chatRetentionChanged)
+        {
+            tenant.ChatRetentionDays = requestedRetention;
+        }
+
+        // The update of the tenant and its audit entries are saved together, so the audit history never misses a change
+        // of the chat policy or the retention period, and a failed audit write leaves the tenant unchanged.
         tenant.UpdatedAt = DateTimeOffset.UtcNow;
+        if (chatPolicyChanged)
+        {
+            this.AddAuditEntry(
+                tenant.Id,
+                "tenant.chat_policy.updated",
+                $"Set the chat policy of tenant '{tenant.DisplayName}' to {tenant.ChatPolicy}.",
+                $"chatPolicy={tenant.ChatPolicy}; installationDefaultAllowsChat={this.ChatDefaults.AllowedByDefault}");
+        }
+
+        if (chatRetentionChanged)
+        {
+            this.AddAuditEntry(
+                tenant.Id,
+                "tenant.chat_retention.updated",
+                tenant.ChatRetentionDays is { } days
+                    ? $"Set the chat retention of tenant '{tenant.DisplayName}' to {days.ToString(System.Globalization.CultureInfo.InvariantCulture)} days."
+                    : "Returned the chat retention to the installation value.",
+                $"chatRetentionDays={tenant.ChatRetentionDays?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(installation value)"}; "
+                + $"installationChatRetentionDays={this.ChatDefaults.RetentionDays.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        }
+
+        this.AddAuditEntry(tenant.Id, "tenant.policy.updated", $"Updated tenant '{tenant.DisplayName}' policy.", PolicyAuditDetail(tenant));
         await dbContext.SaveChangesAsync(ct);
-        await this.AddAuditEntryAsync(
-            tenant.Id,
-            "tenant.policy.updated",
-            $"Updated tenant '{tenant.DisplayName}' policy.",
-            $"displayName={tenant.DisplayName}; isActive={tenant.IsActive}; localLoginEnabled={tenant.LocalLoginEnabled}; "
-            + $"allowedAiProviderKinds={(tenant.AllowedAiProviderKinds.Length == 0 ? "(unrestricted)" : string.Join(",", tenant.AllowedAiProviderKinds))}; "
-            + $"allowedAiEndpointHosts={(tenant.AllowedAiEndpointHosts.Length == 0 ? "(unrestricted)" : string.Join(",", tenant.AllowedAiEndpointHosts))}; "
-            + $"reasoningCapturePolicy={tenant.ReasoningCapturePolicy}; "
-            + $"monthlyBudgetSoftCapUsd={FormatCap(tenant.MonthlyBudgetSoftCapUsd)}; "
-            + $"monthlyBudgetHardCapUsd={FormatCap(tenant.MonthlyBudgetHardCapUsd)}; "
-            + $"aiMaxFileSizeBytes={tenant.AiMaxFileSizeBytes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(installation value)"}; "
-            + $"aiMaxStructuralParseBytes={tenant.AiMaxStructuralParseBytes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(installation value)"}",
-            ct);
 
         return this.ToDto(tenant);
     }
+
+    // The detail column of the audit history holds 2048 characters, and the validator limits neither the number nor the
+    // length of the allowed provider families and endpoint hosts. A detail that would be longer states the count of each
+    // list and as many entries as fit, followed by the number of entries left out, so the audit entry never fails the save
+    // of the patch.
+    private static string PolicyAuditDetail(TenantRecord tenant)
+    {
+        var kinds = AuditList(tenant.AllowedAiProviderKinds);
+        var hosts = AuditList(tenant.AllowedAiEndpointHosts);
+        var detail = PolicyAuditDetail(tenant, kinds, hosts);
+        if (detail.Length <= MaxAuditDetailLength)
+        {
+            return detail;
+        }
+
+        // The two lists share the space that the other fields leave. A list that needs less than its half leaves the rest
+        // to the other list.
+        var available = Math.Max(0, MaxAuditDetailLength - (detail.Length - kinds.Length - hosts.Length));
+        var half = available / 2;
+        var kindsBudget = kinds.Length <= half ? kinds.Length
+            : hosts.Length <= available - half ? available - hosts.Length
+            : half;
+        kinds = BoundedAuditList(tenant.AllowedAiProviderKinds, kindsBudget);
+        hosts = BoundedAuditList(tenant.AllowedAiEndpointHosts, available - kinds.Length);
+        detail = PolicyAuditDetail(tenant, kinds, hosts);
+        return detail.Length <= MaxAuditDetailLength ? detail : detail[..(MaxAuditDetailLength - 1)] + "…";
+    }
+
+    private static string AuditList(string[] values) => values.Length == 0 ? "(unrestricted)" : string.Join(",", values);
+
+    // Lists the count and as many entries as fit into the budget, followed by the number of entries left out.
+    private static string BoundedAuditList(string[] values, int budget)
+    {
+        var full = AuditList(values);
+        if (full.Length <= budget)
+        {
+            return full;
+        }
+
+        static string Marker(int omitted) => $"… (+{omitted.ToString(System.Globalization.CultureInfo.InvariantCulture)} more)";
+        var prefix = $"{values.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)}: ";
+        var shown = 0;
+        var listedLength = 0;
+        while (shown < values.Length)
+        {
+            var nextLength = listedLength + (shown > 0 ? 1 : 0) + values[shown].Length;
+            if (prefix.Length + nextLength + 1 + Marker(values.Length - shown - 1).Length > budget)
+            {
+                break;
+            }
+
+            listedLength = nextLength;
+            shown++;
+        }
+
+        return prefix + string.Join(",", values.Take(shown)) + (shown > 0 ? "," : string.Empty) + Marker(values.Length - shown);
+    }
+
+    private static string PolicyAuditDetail(TenantRecord tenant, string kinds, string hosts) =>
+        $"displayName={tenant.DisplayName}; isActive={tenant.IsActive}; localLoginEnabled={tenant.LocalLoginEnabled}; "
+        + $"allowedAiProviderKinds={kinds}; "
+        + $"allowedAiEndpointHosts={hosts}; "
+        + $"reasoningCapturePolicy={tenant.ReasoningCapturePolicy}; "
+        + $"monthlyBudgetSoftCapUsd={FormatCap(tenant.MonthlyBudgetSoftCapUsd)}; "
+        + $"monthlyBudgetHardCapUsd={FormatCap(tenant.MonthlyBudgetHardCapUsd)}; "
+        + $"aiMaxFileSizeBytes={tenant.AiMaxFileSizeBytes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(installation value)"}; "
+        + $"aiMaxStructuralParseBytes={tenant.AiMaxStructuralParseBytes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(installation value)"}; "
+        + $"personalScmTokensEnabled={tenant.PersonalScmTokensEnabled}; "
+        + $"chatPolicy={tenant.ChatPolicy}; "
+        + $"chatRetentionDays={tenant.ChatRetentionDays?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(installation value)"}";
 
     public Task<bool> ExistsAsync(Guid tenantId, CancellationToken ct = default)
     {
@@ -256,6 +369,13 @@ public sealed class TenantAdminService(
         string? detail,
         CancellationToken ct)
     {
+        this.AddAuditEntry(tenantId, eventType, summary, detail);
+        await dbContext.SaveChangesAsync(ct);
+    }
+
+    // Adds the entry to the pending changes; the caller saves it together with the change it records.
+    private void AddAuditEntry(Guid tenantId, string eventType, string summary, string? detail)
+    {
         dbContext.TenantAuditEntries.Add(
             new TenantAuditEntryRecord
             {
@@ -267,8 +387,6 @@ public sealed class TenantAdminService(
                 Detail = detail,
                 OccurredAt = DateTimeOffset.UtcNow,
             });
-
-        await dbContext.SaveChangesAsync(ct);
     }
 
     private static Guid? ResolveActorUserId(IHttpContextAccessor? httpContextAccessor)
@@ -304,8 +422,16 @@ public sealed class TenantAdminService(
             tenant.ReasoningCapturePolicy,
             new TenantBudgetConfigDto(tenant.MonthlyBudgetSoftCapUsd, tenant.MonthlyBudgetHardCapUsd),
             new TenantReviewLimitsDto(tenant.AiMaxFileSizeBytes, tenant.AiMaxStructuralParseBytes),
-            new TenantReviewExecutionLimits(tenant.MaxConcurrentReviews, tenant.MaxReviewDurationSeconds));
+            new TenantReviewExecutionLimits(tenant.MaxConcurrentReviews, tenant.MaxReviewDurationSeconds),
+            tenant.PersonalScmTokensEnabled,
+            tenant.ChatPolicy,
+            tenant.ChatRetentionDays,
+            this.ChatDefaults.AllowedByDefault,
+            this.ChatDefaults.RetentionDays);
     }
+
+    // A caller that composes this without the chat options sees the shipped defaults: chat off and 30 days.
+    private ChatInstallationOptions ChatDefaults => chatOptions?.Value ?? DefaultChatOptions;
 
     private static string FormatCap(decimal? capUsd) =>
         capUsd?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(no limit)";

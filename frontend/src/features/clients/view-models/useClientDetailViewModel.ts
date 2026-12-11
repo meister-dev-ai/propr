@@ -24,6 +24,8 @@ const detailTabs = [
   'providers',
   'procursor',
   'ai',
+  'chat',
+  'chat-agents',
   'budget',
   'code-insights',
   'history',
@@ -38,6 +40,9 @@ export type DetailTab = (typeof detailTabs)[number]
 
 /** The language tag a client falls back to when none is stored. Mirrors the backend default. */
 export const DEFAULT_OUTPUT_LANGUAGE = 'en'
+const DEFAULT_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS = 80_000
+export const MIN_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS = 1_000
+export const MAX_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS = 100_000
 export type ReviewPassEntry = components['schemas']['ReviewPassEntry']
 export type CommentResolutionBehavior = components['schemas']['CommentResolutionBehavior']
 export type BudgetConfig = components['schemas']['BudgetConfigDto']
@@ -61,6 +66,8 @@ export interface ClientDetailDto {
   defaultReviewPipelineProfileUpdatedAtUtc?: string | null
   scmCommentPostingEnabled: boolean
   enableMultiPassUnion: boolean
+  groupFileReviews?: boolean
+  groupFileReviewMaxInputTokens?: number
   reviewEveryIncrementEnabled: boolean
   commentResolutionBehavior?: CommentResolutionBehavior | null
   includeLinkedItemsInContext: boolean
@@ -113,6 +120,7 @@ export interface ClientDetailViewModel {
   loadError: Ref<boolean>
   saving: Ref<boolean>
   saveError: Ref<string>
+  reviewPassesSaveError: Ref<string>
   admissionSaveError: Ref<string>
   showDeleteDialog: Ref<boolean>
   /** Seconds until the deletion is requested again while ProPR stops the work of the client, or null. */
@@ -122,6 +130,9 @@ export interface ClientDetailViewModel {
   editedDefaultReviewPipelineProfileId: Ref<string>
   editedScmCommentPostingEnabled: Ref<boolean>
   editedEnableMultiPassUnion: Ref<boolean>
+  editedGroupFileReviews: Ref<boolean>
+  editedGroupFileReviewMaxInputTokens: Ref<number | string>
+  groupFileReviewMaxInputTokensError: ComputedRef<string>
   editedReviewEveryIncrementEnabled: Ref<boolean>
   editedCommentResolutionBehavior: Ref<CommentResolutionBehavior>
   editedIncludeLinkedItemsInContext: Ref<boolean>
@@ -173,12 +184,14 @@ export interface ClientDetailViewModel {
   saveDisplayName: () => Promise<void>
   toggleStatus: () => Promise<void>
   saveAdvancedSettings: () => Promise<void>
+  saveReviewPasses: () => Promise<void>
   saveReviewProfile: () => Promise<void>
   saveBudgetConfig: () => Promise<void>
   saveAdmissionPolicy: () => Promise<void>
   savePostConfiguration: () => Promise<void>
   saveCodeInsightsCollection: () => Promise<void>
   isAdvancedSettingsButtonEnabled: () => boolean
+  isReviewPassesButtonEnabled: () => boolean
   isBudgetButtonEnabled: () => boolean
   isAdmissionButtonEnabled: () => boolean
   admissionPolicyError: ComputedRef<string>
@@ -487,6 +500,7 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
   const loadError = ref(false)
   const saving = ref(false)
   const saveError = ref('')
+  const reviewPassesSaveError = ref('')
   // The admission save has its own error because saveError is written by every other save on this page, and
   // reporting that shared value beside the admission fields attributes those failures to the review limits.
   const admissionSaveError = ref('')
@@ -499,6 +513,16 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
   const editedDefaultReviewPipelineProfileId = ref('file-by-file-balanced')
   const editedScmCommentPostingEnabled = ref(true)
   const editedEnableMultiPassUnion = ref(false)
+  const editedGroupFileReviews = ref(false)
+  const editedGroupFileReviewMaxInputTokens = ref<number | string>(DEFAULT_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS)
+  const groupFileReviewMaxInputTokensError = computed(() => {
+    const limit = Number(editedGroupFileReviewMaxInputTokens.value)
+    return Number.isInteger(limit)
+      && limit >= MIN_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS
+      && limit <= MAX_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS
+      ? ''
+      : 'Enter a whole number from 1,000 to 100,000.'
+  })
   const editedReviewEveryIncrementEnabled = ref(false)
   const editedCommentResolutionBehavior = ref<CommentResolutionBehavior>('silent')
   const editedIncludeLinkedItemsInContext = ref(true)
@@ -567,7 +591,11 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
   )
   const activeTab = ref<DetailTab>(defaultDetailTab.value)
 
-  function applyClient(nextClient: ClientDetailDto | null | undefined, copied?: CopiedClientSettings): void {
+  function applyClient(
+    nextClient: ClientDetailDto | null | undefined,
+    copied?: CopiedClientSettings,
+    compareWith?: ClientDetailDto,
+  ): void {
     // A failed save (e.g. a 400) resolves with `data === undefined` under openapi-fetch. Never assign a
     // falsy client: doing so corrupts `client.value` and the next render dereferences `client.value.…`,
     // blanking the whole page. Callers that see no data surface an error and skip this apply.
@@ -575,43 +603,78 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
       return
     }
 
+    // A save compares drafts with the values already stored or sent in that request.
+    // Drafts that differ represent edits that this response should preserve.
+    const applyDraft = <T>(
+      edited: Ref<T>,
+      read: (source: ClientDetailDto) => T,
+      equal: (left: T, right: T) => boolean = Object.is,
+    ): void => {
+      if (!compareWith || equal(edited.value, read(compareWith))) {
+        edited.value = read(nextClient)
+      }
+    }
+
     client.value = nextClient
     if (!copied) {
-      editedDisplayName.value = nextClient.displayName
+      applyDraft(editedDisplayName, source => source.displayName)
     }
     if (!copied || copied.clientSettings) {
-      editedDefaultReviewPipelineProfileId.value = nextClient.defaultReviewPipelineProfileId ?? 'file-by-file-balanced'
-      editedScmCommentPostingEnabled.value = Boolean(nextClient.scmCommentPostingEnabled)
-      editedEnableMultiPassUnion.value = Boolean(nextClient.enableMultiPassUnion)
-      editedReviewEveryIncrementEnabled.value = Boolean(nextClient.reviewEveryIncrementEnabled)
-      editedCommentResolutionBehavior.value = nextClient.commentResolutionBehavior ?? 'silent'
-      editedIncludeLinkedItemsInContext.value = Boolean(nextClient.includeLinkedItemsInContext)
-      editedOutputLanguage.value = nextClient.outputLanguage || DEFAULT_OUTPUT_LANGUAGE
-      editedReviewPasses.value = normalizeReviewPasses(nextClient.reviewPasses)
-      editedBaselineReasoningLevel.value = nextClient.baselineReasoningLevel ?? null
-      editedFindingBadgeStyle.value = nextClient.findingBadgeStyle ?? 'shieldsIo'
-      editedMinimumSeverityToPost.value = nextClient.minimumSeverityToPost ?? 'info'
-      editedAutoResolveSeverities.value = [...(nextClient.autoResolveSeverities ?? [])]
-      editedWithholdOutOfScopeFindings.value = Boolean(nextClient.withholdOutOfScopeFindings)
-      editedMinimumRiskSeverityToPost.value = nextClient.minimumRiskSeverityToPost ?? 'low'
-      editedFindingTypeDestinations.value = rowDestinations(nextClient.findingTypeDestinations)
-      editedMaximumFindingsToPost.value = capToInput(nextClient.maximumFindingsToPost)
-      editedAdmissionMaxChangedFiles.value = capToInput(nextClient.admissionPolicy?.maxChangedFiles)
-      editedAdmissionMaxChangedLines.value = capToInput(nextClient.admissionPolicy?.maxChangedLines)
-      editedAdmissionMaxDiffBytes.value = capToInput(nextClient.admissionPolicy?.maxDiffBytes)
-      editedAdmissionMaxReviewsPerPullRequestPerHour.value = capToInput(nextClient.admissionPolicy?.maxReviewsPerPullRequestPerHour)
-      editedAdmissionMaxRepositoryMegabytes.value = capToInput(nextClient.admissionPolicy?.maxRepositoryMegabytes)
+      if (!compareWith) {
+        editedDefaultReviewPipelineProfileId.value = nextClient.defaultReviewPipelineProfileId ?? 'file-by-file-balanced'
+      }
+      applyDraft(editedScmCommentPostingEnabled, source => Boolean(source.scmCommentPostingEnabled))
+      applyDraft(editedEnableMultiPassUnion, source => Boolean(source.enableMultiPassUnion))
+      applyDraft(editedGroupFileReviews, source => Boolean(source.groupFileReviews))
+      applyDraft(
+        editedGroupFileReviewMaxInputTokens,
+        source => source.groupFileReviewMaxInputTokens ?? DEFAULT_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS,
+        (edited, expected) => Number(edited) === expected,
+      )
+      applyDraft(editedReviewEveryIncrementEnabled, source => Boolean(source.reviewEveryIncrementEnabled))
+      applyDraft(editedCommentResolutionBehavior, source => source.commentResolutionBehavior ?? 'silent')
+      applyDraft(editedIncludeLinkedItemsInContext, source => Boolean(source.includeLinkedItemsInContext))
+      applyDraft(
+        editedOutputLanguage,
+        source => source.outputLanguage || DEFAULT_OUTPUT_LANGUAGE,
+        (edited, expected) => {
+          const language = edited.trim()
+          return language === expected || (language === '' && compareWith?.outputLanguage === '')
+        },
+      )
+      applyDraft(editedBaselineReasoningLevel, source => source.baselineReasoningLevel || null)
+      applyDraft(
+        editedReviewPasses,
+        source => normalizeReviewPasses(source.reviewPasses),
+        (edited, expected) => reviewPassesEqual(normalizeReviewPasses(edited), expected),
+      )
+      applyDraft(editedFindingBadgeStyle, source => source.findingBadgeStyle ?? 'shieldsIo')
+      applyDraft(editedMinimumSeverityToPost, source => source.minimumSeverityToPost ?? 'info')
+      applyDraft(editedAutoResolveSeverities, source => [...(source.autoResolveSeverities ?? [])], severitySetsEqual)
+      applyDraft(editedWithholdOutOfScopeFindings, source => Boolean(source.withholdOutOfScopeFindings))
+      applyDraft(editedMinimumRiskSeverityToPost, source => source.minimumRiskSeverityToPost ?? 'low')
+      applyDraft(
+        editedFindingTypeDestinations,
+        source => rowDestinations(source.findingTypeDestinations),
+        (edited, expected) => !rowDestinationsChanged(expected, edited),
+      )
+      applyDraft(editedMaximumFindingsToPost, source => capToInput(source.maximumFindingsToPost))
+      applyDraft(editedAdmissionMaxChangedFiles, source => capToInput(source.admissionPolicy?.maxChangedFiles))
+      applyDraft(editedAdmissionMaxChangedLines, source => capToInput(source.admissionPolicy?.maxChangedLines))
+      applyDraft(editedAdmissionMaxDiffBytes, source => capToInput(source.admissionPolicy?.maxDiffBytes))
+      applyDraft(editedAdmissionMaxReviewsPerPullRequestPerHour, source => capToInput(source.admissionPolicy?.maxReviewsPerPullRequestPerHour))
+      applyDraft(editedAdmissionMaxRepositoryMegabytes, source => capToInput(source.admissionPolicy?.maxRepositoryMegabytes))
     }
     if (!copied || copied.budgetSettings) {
-      editedMonthlyBudgetSoftCapUsd.value = capToInput(nextClient.budgetConfig?.monthlySoftCapUsd)
-      editedMonthlyBudgetHardCapUsd.value = capToInput(nextClient.budgetConfig?.monthlyHardCapUsd)
-      editedPullRequestBudgetSoftCapUsd.value = capToInput(nextClient.budgetConfig?.pullRequestSoftCapUsd)
-      editedPullRequestBudgetHardCapUsd.value = capToInput(nextClient.budgetConfig?.pullRequestHardCapUsd)
-      editedIncrementBudgetSoftCapUsd.value = capToInput(nextClient.budgetConfig?.incrementSoftCapUsd)
-      editedIncrementBudgetHardCapUsd.value = capToInput(nextClient.budgetConfig?.incrementHardCapUsd)
+      applyDraft(editedMonthlyBudgetSoftCapUsd, source => capToInput(source.budgetConfig?.monthlySoftCapUsd))
+      applyDraft(editedMonthlyBudgetHardCapUsd, source => capToInput(source.budgetConfig?.monthlyHardCapUsd))
+      applyDraft(editedPullRequestBudgetSoftCapUsd, source => capToInput(source.budgetConfig?.pullRequestSoftCapUsd))
+      applyDraft(editedPullRequestBudgetHardCapUsd, source => capToInput(source.budgetConfig?.pullRequestHardCapUsd))
+      applyDraft(editedIncrementBudgetSoftCapUsd, source => capToInput(source.budgetConfig?.incrementSoftCapUsd))
+      applyDraft(editedIncrementBudgetHardCapUsd, source => capToInput(source.budgetConfig?.incrementHardCapUsd))
     }
     if (!copied || copied.codeInsightsSettings) {
-      editedCodeInsightsCollectionEnabled.value = Boolean(nextClient.codeInsightsCollectionEnabled)
+      applyDraft(editedCodeInsightsCollectionEnabled, source => Boolean(source.codeInsightsCollectionEnabled))
     }
   }
 
@@ -782,57 +845,70 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
     }
   }
 
-  // One save serves the System tab's advanced settings and the AI tab's review-pass list, so the message names
-  // neither: it used to say "review publication setting", which was wrong on both screens and sent whoever hit
-  // it looking at the SCM-posting toggle.
-  const advancedSettingsSaveFailed = 'Failed to save the client settings.'
-
-  async function saveAdvancedSettings() {
-    if (!canManageClient.value || !client.value) return
+  async function saveReviewSettings(
+    previousClient: ClientDetailDto,
+    patchBody: Partial<ClientDetailDto>,
+    settingsError: Ref<string>,
+  ): Promise<void> {
+    const saveFailed = 'Failed to save the client settings.'
+    const compareWith = { ...previousClient, ...patchBody }
     saving.value = true
-    saveError.value = ''
+    settingsError.value = ''
     try {
-      const patchBody: Record<string, unknown> = {
-        scmCommentPostingEnabled: editedScmCommentPostingEnabled.value,
-        enableMultiPassUnion: editedEnableMultiPassUnion.value,
-        reviewEveryIncrementEnabled: editedReviewEveryIncrementEnabled.value,
-        commentResolutionBehavior: editedCommentResolutionBehavior.value,
-        includeLinkedItemsInContext: editedIncludeLinkedItemsInContext.value,
-        outputLanguage: editedOutputLanguage.value.trim(),
-      }
-
-      const baselineReasoningLevel = baselineReasoningLevelPatch(
-        editedBaselineReasoningLevel.value,
-        client.value.baselineReasoningLevel,
-      )
-      if (baselineReasoningLevel !== undefined) {
-        patchBody.baselineReasoningLevel = baselineReasoningLevel
-      }
-
-      // The review-pass list is edited on the AI Connections tab but shares this save path with the System tab.
-      // Send it only when it actually changed, so saving an unrelated System-tab toggle can never clobber a
-      // concurrently-edited (or still-loading) pass list with a stale value.
-      const normalizedReviewPasses = normalizeReviewPasses(editedReviewPasses.value)
-      if (!reviewPassesEqual(normalizedReviewPasses, normalizeReviewPasses(client.value.reviewPasses))) {
-        patchBody.reviewPasses = normalizedReviewPasses
-      }
-
-      const result = await patchClientFn(clientId, patchBody)
+      const result = await patchClientFn(clientId, { ...patchBody })
       if (isFailedPatch(result)) {
-        // Surface the server's validation message (e.g. a duplicate configured-model rejection) so the user
-        // sees why the save was refused instead of a blank page.
-        saveError.value = extractValidationMessage(result.error, advancedSettingsSaveFailed)
+        settingsError.value = extractValidationMessage(result.error, saveFailed)
         return
       }
-      applyClient(result.data as ClientDetailDto | null | undefined)
+
+      applyClient(result.data as ClientDetailDto, undefined, compareWith)
     } catch (error) {
-      // This path is reached before any server answer — a network failure, or a bug on the way to the request.
-      // It used to be swallowed whole, so the only evidence was a message naming the wrong setting.
       console.error('Saving the client settings failed before the request completed.', error)
-      saveError.value = advancedSettingsSaveFailed
+      settingsError.value = saveFailed
     } finally {
       saving.value = false
     }
+  }
+
+  async function saveAdvancedSettings() {
+    if (!canManageClient.value || !client.value || saving.value || groupFileReviewMaxInputTokensError.value) return
+
+    const patchBody: Partial<ClientDetailDto> = {
+      scmCommentPostingEnabled: editedScmCommentPostingEnabled.value,
+      enableMultiPassUnion: editedEnableMultiPassUnion.value,
+      reviewEveryIncrementEnabled: editedReviewEveryIncrementEnabled.value,
+      commentResolutionBehavior: editedCommentResolutionBehavior.value,
+      includeLinkedItemsInContext: editedIncludeLinkedItemsInContext.value,
+      outputLanguage: editedOutputLanguage.value.trim(),
+    }
+
+    if (editedGroupFileReviews.value !== Boolean(client.value.groupFileReviews)) {
+      patchBody.groupFileReviews = editedGroupFileReviews.value
+    }
+
+    const groupFileReviewMaxInputTokens = Number(editedGroupFileReviewMaxInputTokens.value)
+    if (groupFileReviewMaxInputTokens !== (client.value.groupFileReviewMaxInputTokens ?? DEFAULT_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS)) {
+      patchBody.groupFileReviewMaxInputTokens = groupFileReviewMaxInputTokens
+    }
+
+    const baselineReasoningLevel = baselineReasoningLevelPatch(
+      editedBaselineReasoningLevel.value,
+      client.value.baselineReasoningLevel,
+    )
+    if (baselineReasoningLevel !== undefined) {
+      patchBody.baselineReasoningLevel = baselineReasoningLevel
+    }
+
+    await saveReviewSettings(client.value, patchBody, saveError)
+  }
+
+  async function saveReviewPasses() {
+    if (!canManageClient.value || !client.value || saving.value) return
+
+    const reviewPasses = normalizeReviewPasses(editedReviewPasses.value)
+    if (reviewPassesEqual(reviewPasses, normalizeReviewPasses(client.value.reviewPasses))) return
+
+    await saveReviewSettings(client.value, { reviewPasses }, reviewPassesSaveError)
   }
 
   function currentEditedBudgetConfig(): BudgetConfig {
@@ -1004,17 +1080,27 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
     return (
       !saving.value &&
       client.value !== null &&
+      !groupFileReviewMaxInputTokensError.value &&
       (
         editedScmCommentPostingEnabled.value !== Boolean(client.value.scmCommentPostingEnabled) ||
         editedEnableMultiPassUnion.value !== Boolean(client.value.enableMultiPassUnion) ||
+        editedGroupFileReviews.value !== Boolean(client.value.groupFileReviews) ||
+        Number(editedGroupFileReviewMaxInputTokens.value) !== (client.value.groupFileReviewMaxInputTokens ?? DEFAULT_GROUP_FILE_REVIEW_MAX_INPUT_TOKENS) ||
         editedReviewEveryIncrementEnabled.value !== Boolean(client.value.reviewEveryIncrementEnabled) ||
         editedCommentResolutionBehavior.value !== (client.value.commentResolutionBehavior ?? 'silent') ||
         editedIncludeLinkedItemsInContext.value !== Boolean(client.value.includeLinkedItemsInContext) ||
         editedOutputLanguage.value.trim() !== (client.value.outputLanguage || DEFAULT_OUTPUT_LANGUAGE) ||
-        editedBaselineReasoningLevel.value !== (client.value.baselineReasoningLevel ?? null) ||
-        !reviewPassesEqual(editedReviewPasses.value, normalizeReviewPasses(client.value.reviewPasses))
+        editedBaselineReasoningLevel.value !== (client.value.baselineReasoningLevel ?? null)
       )
     )
+  }
+
+  function isReviewPassesButtonEnabled(): boolean {
+    return !saving.value && client.value !== null
+      && !reviewPassesEqual(
+        normalizeReviewPasses(editedReviewPasses.value),
+        normalizeReviewPasses(client.value.reviewPasses),
+      )
   }
 
   function isBudgetButtonEnabled(): boolean {
@@ -1107,6 +1193,7 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
     loadError,
     saving,
     saveError,
+    reviewPassesSaveError,
     admissionSaveError,
     showDeleteDialog,
     deletionWaitSeconds,
@@ -1115,6 +1202,9 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
     editedDefaultReviewPipelineProfileId,
     editedScmCommentPostingEnabled,
     editedEnableMultiPassUnion,
+    editedGroupFileReviews,
+    editedGroupFileReviewMaxInputTokens,
+    groupFileReviewMaxInputTokensError,
     editedReviewEveryIncrementEnabled,
     editedCommentResolutionBehavior,
     editedIncludeLinkedItemsInContext,
@@ -1162,12 +1252,14 @@ export function useClientDetailViewModel(options: UseClientDetailViewModelOption
     saveDisplayName,
     toggleStatus,
     saveAdvancedSettings,
+    saveReviewPasses,
     saveReviewProfile,
     saveBudgetConfig,
     saveAdmissionPolicy,
     savePostConfiguration,
     saveCodeInsightsCollection,
     isAdvancedSettingsButtonEnabled,
+    isReviewPassesButtonEnabled,
     isBudgetButtonEnabled,
     isAdmissionButtonEnabled,
     admissionPolicyError,

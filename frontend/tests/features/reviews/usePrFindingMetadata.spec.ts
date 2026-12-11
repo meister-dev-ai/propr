@@ -159,4 +159,42 @@ describe('PR finding metadata', () => {
     expect(metadata.error.value).toBe('Refresh unavailable')
     scope.stop()
   })
+  // The Browser tab read the metadata while the review was running, before the review stored its findings. The status
+  // of the review changes to completed while its submission time stays the same, and the metadata is read again.
+  it('reads the metadata again when the latest review finishes', async () => {
+    fetchMock.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'stored' }])
+    const state = ref('job-1|processing')
+    const scope = effectScope()
+    const metadata = scope.run(() => usePrFindingMetadata(
+      () => ({ clientId: 'client-1', repositoryId: 'repo-1', pullRequestId: 42 }),
+      () => true, () => ['2025-01-01T10:00:00Z'], state,
+    ))!
+    await flushPromises()
+    expect(metadata.findings.value).toEqual([])
+
+    state.value = 'job-1|completed'
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(metadata.findings.value).toEqual([{ id: 'stored' }])
+    scope.stop()
+  })
+
+  it('keeps the metadata while the latest review keeps its status', async () => {
+    fetchMock.mockResolvedValue([{ id: 'known' }])
+    const enabled = ref(true)
+    const scope = effectScope()
+    scope.run(() => usePrFindingMetadata(
+      () => ({ clientId: 'client-1', repositoryId: 'repo-1', pullRequestId: 42 }),
+      enabled, () => ['2025-01-01T10:00:00Z'], () => 'job-1|completed',
+    ))
+    await flushPromises()
+    enabled.value = false
+    await flushPromises()
+    enabled.value = true
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    scope.stop()
+  })
 })

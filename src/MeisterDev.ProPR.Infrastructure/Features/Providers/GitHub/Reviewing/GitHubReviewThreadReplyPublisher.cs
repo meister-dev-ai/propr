@@ -32,9 +32,6 @@ internal sealed partial class GitHubReviewThreadReplyPublisher(
     IPostedCommentComposer composer,
     ILogger<GitHubReviewThreadReplyPublisher>? logger = null) : IReviewThreadReplyPublisher
 {
-    private const string ReplyMutation =
-        "mutation AddReviewThreadReply($threadId: ID!, $body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) { comment { id databaseId } } }";
-
     // Writing into a pull request conversation is a pull request write and nothing more; unlike resolving a
     // thread it does not additionally need repository contents. Naming the narrower permission keeps an
     // operator from widening the token further than the failure calls for.
@@ -76,22 +73,13 @@ internal sealed partial class GitHubReviewThreadReplyPublisher(
 
         var context = await connectionVerifier.VerifyAsync(clientId, host, ct);
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, GitHubConnectionVerifier.BuildGraphQlUri(host))
-        {
-            Content = JsonContent.Create(
-                new
-                {
-                    query = ReplyMutation,
-                    variables = new
-                    {
-                        threadId,
-                        body = FormatReplyText(replyText, composer),
-                    },
-                }),
-        };
-        await context.AuthorizeRequestAsync(request, ct);
-
-        using var response = await httpClientFactory.CreateClient("GitHubProvider").SendAsync(request, ct);
+        using var response = await GitHubCommentTransport.SendThreadReplyAsync(
+            httpClientFactory,
+            context,
+            host,
+            threadId,
+            FormatReplyText(replyText, composer),
+            ct);
         var commentId = await ReadCreatedCommentIdAsync(response, threadId, ct);
 
         LogReplied(this._logger, threadId, thread.Review.Number, commentId ?? "unknown");
@@ -133,25 +121,22 @@ internal sealed partial class GitHubReviewThreadReplyPublisher(
         // Resolved from the repository's own identifier rather than taken from the project path. A mention
         // configuration stores the repository the way guided selection recorded it, which is the numeric id,
         // and a path assembled around that id is shaped like one while addressing nothing.
-        var repositoryPath = await this.ResolveRepositoryPathAsync(
+        var repositoryPath = await GitHubCommentTransport.ResolveRepositoryPathAsync(
+            httpClientFactory,
             context,
             host,
             thread.Review.Repository.ExternalRepositoryId,
             ct);
 
-        using var request = await context.CreateAuthenticatedRequestAsync(
-            GitHubConnectionVerifier.BuildApiUri(
-                host,
-                $"/repos/{repositoryPath}/issues/{thread.Review.Number.ToString(CultureInfo.InvariantCulture)}/comments"),
-            HttpMethod.Post,
+        using var response = await GitHubCommentTransport.PostIssueCommentAsync(
+            httpClientFactory,
+            context,
+            host,
+            repositoryPath,
+            thread.Review.Number,
+            FormatReplyText(ReviewCommentQuoting.BuildQuotedReply(quotedComment, replyText), composer),
             ct);
-        request.Content = JsonContent.Create(
-            new
-            {
-                body = FormatReplyText(ReviewCommentQuoting.BuildQuotedReply(quotedComment, replyText), composer),
-            });
 
-        using var response = await httpClientFactory.CreateClient("GitHubProvider").SendAsync(request, ct);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             throw new InvalidOperationException(
@@ -169,40 +154,6 @@ internal sealed partial class GitHubReviewThreadReplyPublisher(
         LogRepliedInConversation(this._logger, thread.Review.Number, commentId ?? "unknown");
 
         return commentId;
-    }
-
-    /// <summary>
-    ///     Turns the stored repository identifier into the <c>owner/name</c> pair the REST API is addressed
-    ///     by, looking it up when what was stored is the provider's own id.
-    /// </summary>
-    private async Task<string> ResolveRepositoryPathAsync(
-        GitHubConnectionVerifier.GitHubConnectionContext context,
-        ProviderHostRef host,
-        string repositoryId,
-        CancellationToken ct)
-    {
-        if (ProviderRepositoryPath.LooksLikeOwnerAndName(repositoryId))
-        {
-            return repositoryId.Trim();
-        }
-
-        using var request = await context.CreateAuthenticatedRequestAsync(
-            GitHubConnectionVerifier.BuildApiUri(host, $"/repositories/{Uri.EscapeDataString(repositoryId)}"),
-            ct: ct);
-        using var response = await httpClientFactory.CreateClient("GitHubProvider").SendAsync(request, ct);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new InvalidOperationException($"GitHub repository lookup for {repositoryId} failed with status {(int)response.StatusCode}.");
-        }
-
-        var payload = await response.Content.ReadFromJsonAsync<GitHubRepositoryLookupResponse>(ct);
-        if (string.IsNullOrWhiteSpace(payload?.FullName))
-        {
-            throw new InvalidOperationException($"GitHub repository lookup for {repositoryId} returned no repository name.");
-        }
-
-        return payload.FullName.Trim();
     }
 
     private static async Task<string?> ReadCreatedCommentIdAsync(
@@ -324,8 +275,4 @@ internal sealed partial class GitHubReviewThreadReplyPublisher(
         string? Message);
 
     private sealed record GitHubCreatedIssueCommentResponse([property: JsonPropertyName("id")] long? Id);
-
-    private sealed record GitHubRepositoryLookupResponse(
-        [property: JsonPropertyName("full_name")]
-        string? FullName);
 }

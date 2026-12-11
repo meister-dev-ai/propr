@@ -63,7 +63,16 @@ public sealed class ReviewWorkspaceOptions : IValidatableObject
     public int RetentionMinutes { get; set; } = 180;
 
     /// <summary>
-    ///     Gets or sets the maximum cache size for the workspace root in megabytes.
+    ///     Gets or sets how long a checkout that the chat reads stays on the disk after its last use. The next cleanup
+    ///     sweep removes an older one, and the next turn that reads the commit writes it again from the mirror. The sweep
+    ///     removes a checkout earlier when the total size exceeds <see cref="MaxCacheSizeMegabytes" />.
+    /// </summary>
+    [Range(1, 7 * 24 * 60)]
+    public int CheckoutRetentionMinutes { get; set; } = 60;
+
+    /// <summary>
+    ///     Gets or sets the size in megabytes that the cleanup sweep works towards for the mirrors and the checkouts of the
+    ///     chat together. The sweep keeps what a reader holds, so the total can exceed the value meanwhile.
     /// </summary>
     [Range(128, 1024 * 1024)]
     public int MaxCacheSizeMegabytes { get; set; } = 4096;
@@ -80,6 +89,20 @@ public sealed class ReviewWorkspaceOptions : IValidatableObject
     /// </remarks>
     [Range(1, 365)]
     public int MirrorRetentionDays { get; set; } = 7;
+
+    /// <summary>
+    ///     Gets or sets how many minutes pass between two cleanup sweeps that the host runs on its own. The
+    ///     sweep also runs before each workspace preparation.
+    /// </summary>
+    /// <remarks>
+    ///     A sweep that ran only before a preparation left the mirrors of an installation that prepares no
+    ///     workspace in place after their retention period, for example the mirrors of a deleted tenant. While the
+    ///     host runs hosted services, the periodic sweep removes a mirror that no review holds at most this long
+    ///     after its retention period ended. A mirror that a running review holds stays until that review ends,
+    ///     and a mirror whose removal fails stays until a later sweep removes it; the sweep logs that failure.
+    /// </remarks>
+    [Range(1, 24 * 60)]
+    public int CleanupIntervalMinutes { get; set; } = 60;
 
     /// <summary>
     ///     Gets or sets the maximum number of concurrent workspace preparation operations. Each preparation

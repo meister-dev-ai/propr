@@ -14,6 +14,9 @@ public enum ExecutionKind
 
     /// <summary>An answer to a comment that mentions the reviewer.</summary>
     MentionReply = 2,
+
+    /// <summary>An answer to a message of a user in the chat.</summary>
+    ChatTurn = 3,
 }
 
 /// <summary>Identifies one attempt at one unit of work.</summary>

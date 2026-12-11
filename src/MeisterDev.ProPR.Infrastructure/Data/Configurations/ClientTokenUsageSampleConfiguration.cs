@@ -69,6 +69,11 @@ internal sealed class ClientTokenUsageSampleConfiguration : IEntityTypeConfigura
             .HasColumnName("estimated_cost_usd")
             .HasPrecision(18, 6);
 
+        builder.Property(s => s.CostIsApproximate)
+            .HasColumnName("cost_is_approximate")
+            .IsRequired()
+            .HasDefaultValue(false);
+
         // Unique index on (client_id, model_id, logical_model_name, provider_kind, date) — enables the PostgreSQL
         // upsert via ON CONFLICT. logical_model_name and provider_kind are non-null (empty when unattributed) so
         // the conflict target matches every row.

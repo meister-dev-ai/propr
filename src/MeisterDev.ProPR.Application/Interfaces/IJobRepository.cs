@@ -137,6 +137,15 @@ public interface IJobRepository : IReviewFileResultStore
     /// <summary>Gets a job by id, or null if not found.</summary>
     ReviewJob? GetById(Guid id);
 
+    /// <summary>
+    ///     Reads the stored status of a job past the change tracker, or null when the job does not exist.
+    /// </summary>
+    /// <remarks>
+    ///     <see cref="GetById" /> returns the tracked instance once the scope has loaded the job, so it keeps showing the
+    ///     status of that load when another scope stops, completes or fails the job later.
+    /// </remarks>
+    Task<JobStatus?> GetStatusAsync(Guid id, CancellationToken ct = default);
+
     /// <summary>Returns all jobs with Status == Pending, oldest first.</summary>
     IReadOnlyList<ReviewJob> GetPendingJobs();
 
@@ -176,14 +185,38 @@ public interface IJobRepository : IReviewFileResultStore
     /// </summary>
     Task<int> CountReviewedFilesAsync(Guid jobId, CancellationToken ct = default);
 
-    /// <summary>Marks the job as failed with an error message.</summary>
+    /// <summary>
+    ///     Marks the job as failed with an error message, unless its stored status is completed, stopped, cancelled,
+    ///     superseded or refused admission.
+    /// </summary>
+    /// <remarks>
+    ///     The stored status decides, not the status of a tracked instance: a user can stop the job in another scope while
+    ///     its review ends with an error, and the late failure must not replace the stop. A completed job has its result
+    ///     stored and its comments posted, so an error in a step after the completion does not make it a failed job.
+    /// </remarks>
     Task SetFailedAsync(Guid id, string errorMessage, CancellationToken ct = default);
 
-    /// <summary>Deletes a job by id. No-op if the job does not exist.</summary>
-    Task DeleteAsync(Guid id, CancellationToken ct = default);
+    /// <summary>
+    ///     Deletes a job that ended without a review, unless its stored status is stopped, cancelled, superseded or
+    ///     refused admission. Returns whether the job was deleted.
+    /// </summary>
+    /// <remarks>
+    ///     The repository compares the stored status, not the status of a tracked instance: a user can stop the job in
+    ///     another scope while its execution finds that there is nothing to review, and the stopped job must stay in the
+    ///     job's history.
+    /// </remarks>
+    Task<bool> DeleteAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>Sets the review result for a completed job.</summary>
-    Task SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default);
+    /// <summary>
+    ///     Stores the review result and marks the job completed, unless its stored status is stopped, cancelled,
+    ///     superseded or refused admission. Returns whether the job was completed.
+    /// </summary>
+    /// <remarks>
+    ///     The repository compares the stored status, not the status of a tracked instance: a user can stop the job in
+    ///     another scope while its review is published, and the late completion must not replace the stop. The method
+    ///     also returns false when the job does not exist.
+    /// </remarks>
+    Task<bool> SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default);
 
     /// <summary>
     ///     Atomic compare-and-swap on Status.
@@ -255,17 +288,21 @@ public interface IJobRepository : IReviewFileResultStore
         CancellationToken ct = default);
 
     /// <summary>
-    ///     Marks the job as stopped because a client administrator halted it manually through the control
-    ///     panel. No-op if the job does not exist or is already in a terminal state.
+    ///     Marks the job as stopped because a user stopped it, and reports whether this call stopped it.
     /// </summary>
-    Task SetStoppedAsync(Guid id, CancellationToken ct = default);
+    /// <remarks>
+    ///     Only a job whose stored status is still active moves: queued, processing, held for budget, stopped at a budget
+    ///     cap or held for admission. A job that completed, failed or ended otherwise keeps its status, also when the
+    ///     caller read it as active before another scope finished it.
+    /// </remarks>
+    Task<bool> SetStoppedAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
     ///     Marks the job as stopped because the registered execution authority stopped it, recording the
-    ///     authority's text as the job's error message. No-op if the job does not exist or is already in a
-    ///     terminal state.
+    ///     authority's text as the job's error message, and reports whether this call stopped it. Only a job whose
+    ///     stored status is still active moves, as for <see cref="SetStoppedAsync(Guid, CancellationToken)" />.
     /// </summary>
-    Task SetStoppedAsync(Guid id, string reason, CancellationToken ct = default);
+    Task<bool> SetStoppedAsync(Guid id, string reason, CancellationToken ct = default);
 
     /// <summary>
     ///     Marks the job budget-exceeded because a hard cap was reached mid-review, recording the binding scope,
@@ -391,7 +428,10 @@ public interface IJobRepository : IReviewFileResultStore
         Guid excludeJobId,
         CancellationToken ct = default);
 
-    /// <summary>Returns all Pending or Processing jobs for the given provider scope/project combination.</summary>
+    /// <summary>
+    ///     Returns the unfinished jobs for the given provider scope/project combination: Pending, Processing,
+    ///     BudgetHeld, BudgetExceeded and AdmissionHeld.
+    /// </summary>
     Task<IReadOnlyList<ReviewJob>> GetActiveJobsForConfigAsync(
         Guid clientId,
         string organizationUrl,
@@ -489,9 +529,11 @@ public interface IJobRepository : IReviewFileResultStore
     /// </summary>
     /// <remarks>
     ///     A job in any status counts, including a still-running one, because a first review in flight is engagement.
-    ///     The exceptions are <see cref="JobStatus.BudgetHeld" /> and <see cref="JobStatus.BudgetExceeded" />: a job
-    ///     blocked at a budget cap is resumed by restarting it once budget frees, so counting it would leave the pull
-    ///     request permanently at a revision no review was completed for.
+    ///     The exceptions are <see cref="JobStatus.BudgetHeld" />, <see cref="JobStatus.BudgetExceeded" /> and
+    ///     <see cref="JobStatus.Stopped" />. A job blocked at a budget cap is resumed by restarting it once budget frees,
+    ///     so counting it would leave the pull request permanently at a revision no review was completed for. A stopped
+    ///     job reviewed nothing, so counting it would let a stop take the place of the first review, and a client that
+    ///     reviews only the first increment would review no later push of the pull request.
     /// </remarks>
     Task<EngagedReviewRevision?> GetLatestEngagedRevisionAsync(
         Guid clientId,

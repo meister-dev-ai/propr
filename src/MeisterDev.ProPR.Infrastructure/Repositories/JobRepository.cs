@@ -84,7 +84,10 @@ public sealed partial class JobRepository(
             j.Status == JobStatus.Completed && j.BudgetBlockCapKind == BudgetCapKind.Soft,
             j.Provider,
             j.HostBaseUrl,
-            j.RepositoryProjectPath);
+            j.RepositoryProjectPath,
+            // Whether the job recorded protocol rows of its own. WithInheritedProtocolsAsync adds the jobs whose job page
+            // shows the protocol of files that they took over from an earlier attempt.
+            j.Protocols.Any());
 
     // Jobs still live for a pull request — not yet terminal — so a newer push supersedes them, a closed PR
     // cancels them, and intake treats them as an existing job rather than creating a duplicate. Budget-held and
@@ -135,6 +138,47 @@ public sealed partial class JobRepository(
 
     private static readonly string[] HoldReleaseStatementProperties =
         [nameof(ReviewJob.Status), nameof(ReviewJob.HeldUntil)];
+
+    private static readonly string[] StopStatementProperties =
+    [
+        nameof(ReviewJob.Status),
+        nameof(ReviewJob.CompletedAt),
+        nameof(ReviewJob.ErrorMessage),
+        nameof(ReviewJob.LeaseOwner),
+        nameof(ReviewJob.LeaseExpiresAt),
+        nameof(ReviewJob.LastHeartbeatAt),
+    ];
+
+    // An execution ends its job with a failure, a completion or the deletion of a skipped job. None of these replaces a
+    // stop, a cancellation, a supersede or a refused admission: another request or another host can store one of these
+    // decisions while the execution still runs, and the execution learns of it only at its next status read.
+    private static readonly JobStatus[] ExecutionEndKeepsStatuses =
+        [JobStatus.Cancelled, JobStatus.Superseded, JobStatus.Stopped, JobStatus.AdmissionRefused];
+
+    // A failure also keeps a completed job. The completion stores the result after the provider posted the comments, so
+    // an error in a step that follows it, such as a protocol write, must not turn the review into a failed one.
+    private static readonly JobStatus[] FailureKeepsStatuses = [.. ExecutionEndKeepsStatuses, JobStatus.Completed];
+
+    private static readonly string[] CompletionStatementProperties =
+    [
+        nameof(ReviewJob.Status),
+        nameof(ReviewJob.CompletedAt),
+        nameof(ReviewJob.Result),
+        nameof(ReviewJob.ResultSummary),
+        nameof(ReviewJob.CompletionReason),
+        nameof(ReviewJob.LeaseOwner),
+        nameof(ReviewJob.LeaseExpiresAt),
+        nameof(ReviewJob.LastHeartbeatAt),
+    ];
+
+    private static readonly string[] SoftCappedCompletionStatementProperties =
+    [
+        .. CompletionStatementProperties,
+        nameof(ReviewJob.BudgetBlockScope),
+        nameof(ReviewJob.BudgetBlockCapKind),
+        nameof(ReviewJob.BudgetBlockThresholdUsd),
+        nameof(ReviewJob.BudgetBlockSpentUsd),
+    ];
 
     private static readonly string[] SupersedeStatementProperties =
     [
@@ -344,6 +388,16 @@ public sealed partial class JobRepository(
     }
 
     /// <inheritdoc />
+    public async Task<JobStatus?> GetStatusAsync(Guid id, CancellationToken ct = default)
+    {
+        return await dbContext.ReviewJobs.AsNoTracking()
+            .Where(job => job.Id == id)
+            .Select(job => (JobStatus?)job.Status)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<(int total, IReadOnlyList<ReviewJob> items)> GetAllJobsAsync(
         int limit,
         int offset,
@@ -437,7 +491,22 @@ public sealed partial class JobRepository(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return (total, items);
+        return (total, await this.WithInheritedProtocolsAsync(items, ct).ConfigureAwait(false));
+    }
+
+    // The job page shows the protocol rows of a job and the protocol that it selects for the files that the job took over
+    // from an earlier attempt, as EfReviewDiagnosticsReader.GetJobProtocolAsync reads them. The projection reads the
+    // first part, and InheritedReviewProtocol decides the second one for the jobs without protocol rows of their own.
+    private async Task<List<JobListPageItemDto>> WithInheritedProtocolsAsync(List<JobListPageItemDto> items, CancellationToken ct)
+    {
+        var withoutOwnProtocol = items.Where(item => !item.HasProtocol).Select(item => item.Id).ToArray();
+        if (withoutOwnProtocol.Length == 0)
+        {
+            return items;
+        }
+
+        var inherited = await InheritedReviewProtocol.FindJobsWithInheritedProtocolAsync(dbContext, withoutOwnProtocol, ct).ConfigureAwait(false);
+        return items.Select(item => inherited.Contains(item.Id) ? item with { HasProtocol = true } : item).ToList();
     }
 
     /// <inheritdoc />
@@ -503,10 +572,13 @@ public sealed partial class JobRepository(
         // identity index serve the lookup; a page holds a handful of pull requests, so this stays small.
         var keyFilter = BuildPullRequestKeyFilter(page.Select(p => (p.Key.OrganizationUrl, p.Key.ProjectId, p.Key.RepositoryId, p.Key.PullRequestId)).ToList());
 
-        var jobs = await query
-            .Where(keyFilter)
-            .Select(ListItemProjection)
-            .ToListAsync(ct)
+        var jobs = await this.WithInheritedProtocolsAsync(
+                await query
+                    .Where(keyFilter)
+                    .Select(ListItemProjection)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false),
+                ct)
             .ConfigureAwait(false);
 
         var jobsByKey = jobs
@@ -745,104 +817,272 @@ public sealed partial class JobRepository(
     /// <inheritdoc />
     public async Task SetFailedAsync(Guid id, string errorMessage, CancellationToken ct = default)
     {
-        var job = await dbContext.ReviewJobs.FindAsync([id], ct);
-        if (job is null || job.Status is JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped or JobStatus.AdmissionRefused)
+        if (!dbContext.Database.IsRelational())
         {
-            // Never overwrite a deliberate terminal decision (a manual stop, a PR-abandoned cancel, or a
-            // supersede) with a late failure from an execution that had already passed its status checkpoints.
+            // The in-memory provider of the controller tests has no statement form and no second writer.
+            var tracked = await dbContext.ReviewJobs.FindAsync([id], ct);
+            if (tracked is null || FailureKeepsStatuses.Contains(tracked.Status))
+            {
+                return;
+            }
+
+            tracked.ErrorMessage = errorMessage;
+            tracked.Status = JobStatus.Failed;
+            tracked.CompletedAt = DateTimeOffset.UtcNow;
+            await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+            await this.ClearLeaseAsync(tracked, ct).ConfigureAwait(false);
+            await this.CloseOpenProtocolsAsync(id).ConfigureAwait(false);
             return;
         }
 
-        job.ErrorMessage = errorMessage;
-        job.Status = JobStatus.Failed;
-        job.CompletedAt = DateTimeOffset.UtcNow;
-        await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
-        await this.ClearLeaseAsync(job, ct).ConfigureAwait(false);
+        // The statement compares the stored status. A tracked instance of this scope can still show the status of an
+        // earlier load while another scope has stopped or completed the job since, and a failure written from that
+        // instance would replace the stop or the completion.
+        var completedAt = DateTimeOffset.UtcNow;
+        var affected = await dbContext.ReviewJobs
+            .Where(j => j.Id == id && !FailureKeepsStatuses.Contains(j.Status))
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(j => j.Status, JobStatus.Failed)
+                    .SetProperty(j => j.ErrorMessage, errorMessage)
+                    .SetProperty(j => j.CompletedAt, completedAt)
+                    .SetProperty(j => j.LeaseOwner, (string?)null)
+                    .SetProperty(j => j.LeaseExpiresAt, (DateTimeOffset?)null)
+                    .SetProperty(j => j.LastHeartbeatAt, (DateTimeOffset?)null),
+                ct)
+            .ConfigureAwait(false);
+        if (affected != 1)
+        {
+            return;
+        }
+
+        await this.CompleteStatementTransitionAsync(id, StopStatementProperties, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
+    {
+        if (!dbContext.Database.IsRelational())
+        {
+            // The in-memory provider of the controller tests has no statement form and no second writer.
+            var tracked = await dbContext.ReviewJobs.FindAsync([id], ct);
+            if (tracked is null || ExecutionEndKeepsStatuses.Contains(tracked.Status))
+            {
+                return false;
+            }
+
+            dbContext.ReviewJobs.Remove(tracked);
+            await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+            return true;
+        }
+
+        // The statement compares the stored status. A job that a user stopped through another request or on another
+        // host after this execution read it is kept, so the stop stays in the job's history.
+        var affected = await dbContext.ReviewJobs
+            .Where(j => j.Id == id && !ExecutionEndKeepsStatuses.Contains(j.Status))
+            .ExecuteDeleteAsync(ct)
+            .ConfigureAwait(false);
+        if (affected == 0)
+        {
+            return false;
+        }
+
+        // The database removed the protocols and the file results of the job through their cascading foreign keys. The
+        // entries this context tracks for the job and for those rows describe rows that no longer exist, and a later
+        // save on this context would try to update them.
+        foreach (var entry in dbContext.ChangeTracker.Entries().ToList())
+        {
+            if (entry.Entity is ReviewJob job && job.Id == id
+                || entry.Entity is ReviewFileResult fileResult && fileResult.JobId == id
+                || entry.Entity is ReviewJobProtocol protocol && protocol.JobId == id)
+            {
+                entry.State = EntityState.Detached;
+            }
+        }
+
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default)
+    {
+        var (completed, job) = dbContext.Database.IsRelational()
+            ? await this.CompleteWithStatementAsync(id, result, ct).ConfigureAwait(false)
+            : await this.CompleteTrackedAsync(id, result, ct).ConfigureAwait(false);
+        if (!completed)
+        {
+            return false;
+        }
+
+        try
+        {
+            // An in-process review and a runner's submission both reach this method through the same publication
+            // step, so one hook covers either. A job that could not be read after the completion is left out of the
+            // rollup, as a failed rollup write leaves it out.
+            if (job is not null)
+            {
+                await this.RecordAuthorActivityAsync(job, ct).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            // The completion is durable at this point, and its lease and its protocols are already closed. Metering is
+            // optional, so a cancellation while it is being recorded still finalizes the usage.
+            try
+            {
+                if (!await dbContext.ReviewJobProtocols.AnyAsync(p => p.JobId == id && p.CompletedAt == null, CancellationToken.None)
+                        .ConfigureAwait(false))
+                {
+                    if (dbContext.Database.IsRelational())
+                    {
+                        await dbContext.ReviewJobs.Where(j => j.Id == id && j.Status == JobStatus.Completed)
+                            .ExecuteUpdateAsync(s => s.SetProperty(j => j.UsageFinalizedAt, DateTimeOffset.UtcNow), CancellationToken.None)
+                            .ConfigureAwait(false);
+                    }
+                    else if (job is not null)
+                    {
+                        job.UsageFinalizedAt = DateTimeOffset.UtcNow;
+                        await dbContext.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "Failed to finalize usage for completed review job {JobId}; reconciliation will retry.", id);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Completes the job with one conditional statement. Returns whether the statement completed the job, and the
+    ///     completed job when it could be read afterwards.
+    /// </summary>
+    /// <remarks>
+    ///     The statement compares the stored status. A tracked instance of this scope can still show the status of an
+    ///     earlier load while another scope has stopped the job since, and a completion saved from that instance would
+    ///     replace the stop with Completed. The statement writes the status, the result and the cleared lease together.
+    ///     <para>
+    ///         The statement, the refresh of the tracked job and the save of edits that a caller sharing this context made
+    ///         to the tracked job run in one transaction, as the tracked completion saved those edits with the completion.
+    ///         A failure in any of them rolls the completion back. The job is then still executing with its lease expiry
+    ///         recorded, so the expiry sweep can take it back, and the error reaches the caller. After the commit, the
+    ///         steps that follow do not throw: closing the open protocols logs its own failure, and a failed read of the
+    ///         completed job is logged and skips only the rollup of its author.
+    ///     </para>
+    /// </remarks>
+    private async Task<(bool Completed, ReviewJob? Job)> CompleteWithStatementAsync(Guid id, ReviewResult result, CancellationToken ct)
+    {
+        var completedAt = DateTimeOffset.UtcNow;
+        var completionReason = result.TimeLimitReached
+            ? ReviewJobCompletionReason.TimeLimitReached
+            : ReviewJobCompletionReason.None;
+        var softCap = SoftCapBlock(result);
+
+        // A transaction that the caller opened decides the commit itself.
+        await using (var transaction = dbContext.Database.CurrentTransaction is null
+                         ? await dbContext.Database.BeginTransactionAsync(ct).ConfigureAwait(false)
+                         : null)
+        {
+            var affected = await dbContext.ReviewJobs
+                .Where(j => j.Id == id && !ExecutionEndKeepsStatuses.Contains(j.Status))
+                .ExecuteUpdateAsync(
+                    setters =>
+                    {
+                        setters
+                            .SetProperty(j => j.Status, JobStatus.Completed)
+                            .SetProperty(j => j.CompletedAt, completedAt)
+                            .SetProperty(j => j.Result, result)
+                            .SetProperty(j => j.ResultSummary, result.Summary)
+                            .SetProperty(j => j.CompletionReason, completionReason)
+                            .SetProperty(j => j.LeaseOwner, (string?)null)
+                            .SetProperty(j => j.LeaseExpiresAt, (DateTimeOffset?)null)
+                            .SetProperty(j => j.LastHeartbeatAt, (DateTimeOffset?)null);
+                        if (softCap is { } block)
+                        {
+                            setters
+                                .SetProperty(j => j.BudgetBlockScope, BudgetScopeKind.Increment)
+                                .SetProperty(j => j.BudgetBlockCapKind, BudgetCapKind.Soft)
+                                .SetProperty(j => j.BudgetBlockThresholdUsd, block.ThresholdUsd)
+                                .SetProperty(j => j.BudgetBlockSpentUsd, block.SpentUsd);
+                        }
+                    },
+                    ct)
+                .ConfigureAwait(false);
+            if (affected != 1)
+            {
+                return (false, null);
+            }
+
+            // Once the statement matched the job, the transaction is finished without the caller's token: a cancellation
+            // at this point would roll back a completion whose comments the provider already posted.
+            await this.ReloadTrackedAsync(
+                    id,
+                    softCap is null ? CompletionStatementProperties : SoftCappedCompletionStatementProperties,
+                    CancellationToken.None)
+                .ConfigureAwait(false);
+            if (dbContext.ChangeTracker.HasChanges())
+            {
+                await dbContext.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+
         await this.CloseOpenProtocolsAsync(id).ConfigureAwait(false);
-    }
-
-    /// <inheritdoc />
-    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
-    {
-        var job = await dbContext.ReviewJobs.FindAsync([id], ct);
-        if (job is null)
+        try
         {
-            return;
+            return (true, await dbContext.ReviewJobs.FindAsync([id], CancellationToken.None).ConfigureAwait(false));
         }
-
-        dbContext.ReviewJobs.Remove(job);
-        await dbContext.SaveChangesAsync(ct);
+        catch (Exception exception)
+        {
+            this.LogCompletedJobUnreadable(exception, id);
+            return (true, null);
+        }
     }
 
-    /// <inheritdoc />
-    public async Task SetResultAsync(Guid id, ReviewResult result, CancellationToken ct = default)
+    /// <summary>
+    ///     The completion through the change tracker, for the in-memory provider of the controller tests, which has no
+    ///     statement form and no second writer.
+    /// </summary>
+    private async Task<(bool Completed, ReviewJob? Job)> CompleteTrackedAsync(Guid id, ReviewResult result, CancellationToken ct)
     {
         var job = await dbContext.ReviewJobs.FindAsync([id], ct);
-        if (job is null || job.Status is JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped or JobStatus.AdmissionRefused)
+        if (job is null || ExecutionEndKeepsStatuses.Contains(job.Status))
         {
-            // Never overwrite a deliberate terminal decision (a manual stop, a PR-abandoned cancel, or a
-            // supersede) with a late completion — in a multi-instance deployment the running instance may not
-            // receive the stop signal and could otherwise clobber Stopped with Completed after the fact.
-            return;
+            return (false, null);
         }
 
         job.ApplyResult(result);
         job.Status = JobStatus.Completed;
         job.CompletedAt = DateTimeOffset.UtcNow;
-
-        // A per-increment soft cap stops a running job from scanning further files but lets it finish with a
-        // synthesis, so the job completes normally. Record the breach on the completed job so the UI can mark the
-        // review soft-capped; the Completed status distinguishes it from a hard budget cut (BudgetExceeded).
-        if (result.BudgetSoftCapped
-            && result.BudgetSoftCapThresholdUsd is { } softCapThreshold
-            && result.BudgetSoftCapSpentUsd is { } softCapSpent)
+        if (SoftCapBlock(result) is { } block)
         {
-            job.SetBudgetBlock(BudgetScopeKind.Increment, BudgetCapKind.Soft, softCapThreshold, softCapSpent);
+            job.SetBudgetBlock(BudgetScopeKind.Increment, BudgetCapKind.Soft, block.ThresholdUsd, block.SpentUsd);
         }
 
         await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+        await this.ClearLeaseAsync(job, CancellationToken.None).ConfigureAwait(false);
+        await this.CloseOpenProtocolsAsync(id).ConfigureAwait(false);
+        return (true, job);
+    }
 
-        try
-        {
-            // An in-process review and a runner's submission both reach this method through the same publication
-            // step, so one hook covers either.
-            await this.RecordAuthorActivityAsync(job, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            // The completion is durable at this point. Metering is optional, so cancellation while it is being
-            // recorded must not leave a terminal job holding an execution lease or an open protocol.
-            try
-            {
-                await this.ClearLeaseAsync(job, CancellationToken.None).ConfigureAwait(false);
-            }
-            finally
-            {
-                await this.CloseOpenProtocolsAsync(id).ConfigureAwait(false);
-                try
-                {
-                    if (!await dbContext.ReviewJobProtocols.AnyAsync(p => p.JobId == id && p.CompletedAt == null, CancellationToken.None)
-                            .ConfigureAwait(false))
-                    {
-                        if (dbContext.Database.IsRelational())
-                        {
-                            await dbContext.ReviewJobs.Where(j => j.Id == id && j.Status == JobStatus.Completed)
-                                .ExecuteUpdateAsync(s => s.SetProperty(j => j.UsageFinalizedAt, DateTimeOffset.UtcNow), CancellationToken.None)
-                                .ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            job.UsageFinalizedAt = DateTimeOffset.UtcNow;
-                            await dbContext.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
-                        }
-                    }
-                }
-                catch (Exception exception)
-                {
-                    logger.LogWarning(exception, "Failed to finalize usage for completed review job {JobId}; reconciliation will retry.", id);
-                }
-            }
-        }
+    /// <summary>
+    ///     The budget block a completed job records when a per-increment soft cap stopped it from scanning further files.
+    ///     Such a job finishes with a synthesis and completes normally. The block lets the UI mark the review soft-capped,
+    ///     and the Completed status tells it apart from a hard budget cut, which ends as BudgetExceeded.
+    /// </summary>
+    private static (decimal ThresholdUsd, decimal SpentUsd)? SoftCapBlock(ReviewResult result)
+    {
+        return result.BudgetSoftCapped
+               && result.BudgetSoftCapThresholdUsd is { } threshold
+               && result.BudgetSoftCapSpentUsd is { } spent
+            ? (threshold, spent)
+            : null;
     }
 
     /// <summary>
@@ -1261,36 +1501,78 @@ public sealed partial class JobRepository(
     }
 
     /// <inheritdoc />
-    public Task SetStoppedAsync(Guid id, CancellationToken ct = default)
+    public Task<bool> SetStoppedAsync(Guid id, CancellationToken ct = default)
     {
         return this.StopAsync(id, null, ct);
     }
 
     /// <inheritdoc />
-    public Task SetStoppedAsync(Guid id, string reason, CancellationToken ct = default)
+    public Task<bool> SetStoppedAsync(Guid id, string reason, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         return this.StopAsync(id, reason, ct);
     }
 
-    private async Task StopAsync(Guid id, string? reason, CancellationToken ct)
+    private async Task<bool> StopAsync(Guid id, string? reason, CancellationToken ct)
     {
-        var job = await dbContext.ReviewJobs.FindAsync([id], ct);
-        if (job is null || job.Status is JobStatus.Completed or JobStatus.Failed or JobStatus.Cancelled or JobStatus.Superseded or JobStatus.Stopped
-                or JobStatus.AdmissionRefused)
+        if (!dbContext.Database.IsRelational())
         {
-            return;
+            // The in-memory provider of the controller tests has no statement form and no second writer.
+            var tracked = await dbContext.ReviewJobs.FindAsync([id], ct);
+            if (tracked is null || !ActiveJobStatuses.Contains(tracked.Status))
+            {
+                return false;
+            }
+
+            tracked.Status = JobStatus.Stopped;
+            tracked.CompletedAt = DateTimeOffset.UtcNow;
+            if (reason is not null)
+            {
+                tracked.ErrorMessage = reason;
+            }
+
+            await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+            await this.ClearLeaseAsync(tracked, ct).ConfigureAwait(false);
+            await this.CloseOpenProtocolsAsync(id).ConfigureAwait(false);
+            return true;
         }
 
-        job.Status = JobStatus.Stopped;
-        job.CompletedAt = DateTimeOffset.UtcNow;
-        if (reason is not null)
+        // Only a job whose stored status is still active stops. A stop that read the job as active before another
+        // worker completed or failed it leaves that outcome in place, because the statement compares the stored status
+        // and not the status of a tracked instance.
+        var completedAt = DateTimeOffset.UtcNow;
+        var affected = await dbContext.ReviewJobs
+            .Where(j => j.Id == id && ActiveJobStatuses.Contains(j.Status))
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(j => j.Status, JobStatus.Stopped)
+                    .SetProperty(j => j.CompletedAt, completedAt)
+                    .SetProperty(j => j.ErrorMessage, j => reason ?? j.ErrorMessage)
+                    .SetProperty(j => j.LeaseOwner, (string?)null)
+                    .SetProperty(j => j.LeaseExpiresAt, (DateTimeOffset?)null)
+                    .SetProperty(j => j.LastHeartbeatAt, (DateTimeOffset?)null),
+                ct)
+            .ConfigureAwait(false);
+        if (affected != 1)
         {
-            job.ErrorMessage = reason;
+            return false;
         }
 
-        await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
-        await this.ClearLeaseAsync(job, ct).ConfigureAwait(false);
+        await this.CompleteStatementTransitionAsync(id, StopStatementProperties, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    // After a terminal statement: the tracked instance takes the columns the statement decided, other edits pending on
+    // the context are saved as the tracked write of these transitions saved them before, and the protocols that the job
+    // still has open are closed.
+    private async Task CompleteStatementTransitionAsync(Guid id, IReadOnlyCollection<string> statementProperties, CancellationToken ct)
+    {
+        await this.ReloadTrackedAsync(id, statementProperties, ct).ConfigureAwait(false);
+        if (dbContext.ChangeTracker.HasChanges())
+        {
+            await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
         await this.CloseOpenProtocolsAsync(id).ConfigureAwait(false);
     }
 
@@ -1703,7 +1985,8 @@ public sealed partial class JobRepository(
                         j.RepositoryId == repositoryId &&
                         j.PullRequestId == pullRequestId &&
                         j.Status != JobStatus.BudgetHeld &&
-                        j.Status != JobStatus.BudgetExceeded)
+                        j.Status != JobStatus.BudgetExceeded &&
+                        j.Status != JobStatus.Stopped)
             .OrderByDescending(j => j.SubmittedAt)
             .ThenByDescending(j => j.IterationId)
             .Select(j => new
@@ -2243,6 +2526,12 @@ public sealed partial class JobRepository(
         Level = LogLevel.Warning,
         Message = "Failed to close orphaned protocols for job {JobId}; the next terminal or reset pass will retry.")]
     private partial void LogCloseOrphanedProtocolsFailed(Exception exception, Guid jobId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message =
+            "Could not read review job {JobId} after its completion was committed; the job stays completed and its author is not added to the monthly rollup.")]
+    private partial void LogCompletedJobUnreadable(Exception exception, Guid jobId);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

@@ -29,6 +29,16 @@ export default defineConfig(({ mode }) => {
       vuetify({ autoImport: true }),
     ],
     base: '/',
+    optimizeDeps: {
+      // vite-plugin-vuetify adds the import of a Vuetify component while it compiles the template that uses the
+      // component, so the dependency scan at the start of the dev server does not find these imports. Every view is
+      // loaded lazily, so without this list Vite finds such an import only when a view uses the component for the first
+      // time. Vite then optimizes the dependencies again and reloads every open page, and the import of that view fails,
+      // so a navigation into it ends on the page where it started. The dev server therefore optimizes every Vuetify
+      // component at the start. The two libraries of the skill import are listed for the same reason: The editor loads
+      // them with the first import, and a reload would drop the text of the editor.
+      include: ['vuetify/components/*', 'fflate', 'yaml'],
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

@@ -57,9 +57,13 @@ internal static class ReviewDiscoveryPaging
         return total;
     }
 
+    /// <summary>
+    ///     Returns the continuation after a page: from the next link or the next-page header when the provider sends one,
+    ///     otherwise from the total count, otherwise a full page of <paramref name="pageSize" /> items continues.
+    /// </summary>
     internal static string? Next(
         HttpResponseMessage response, Uri requestedUri, int page, int rawCount,
-        bool numberedHeader = false, int? total = null, string? continuation = null)
+        bool numberedHeader = false, int? total = null, string? continuation = null, int pageSize = 100)
     {
         int? next = null;
         bool? hasMore = null;
@@ -119,7 +123,7 @@ internal static class ReviewDiscoveryPaging
             throw InvalidContinuation();
         }
 
-        var more = hasMore ?? (total.HasValue ? observed < total : rawCount == 100);
+        var more = hasMore ?? (total.HasValue ? observed < total : rawCount == pageSize);
         if (!more)
         {
             return null;

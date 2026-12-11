@@ -167,6 +167,210 @@ public sealed class ReviewWorkspaceCleanupServiceTests
         }
     }
 
+    /// <summary>
+    ///     A preparation holds its mirror before its lease does. A sweep during the preparation keeps the expired
+    ///     mirror, and the sweep after the hold ended removes it.
+    /// </summary>
+    [Fact]
+    public async Task RunCleanupAsync_KeepsAnExpiredMirrorWhileAPreparationHoldsIt()
+    {
+        var root = CreateRoot();
+        var mirror = CreateMirror(root, "preparing", DateTime.UtcNow.AddDays(-9));
+        var sut = CreateService(root, mirrorRetentionDays: 7);
+
+        try
+        {
+            using (sut.HoldForPreparation(mirror))
+            {
+                await sut.RunCleanupAsync(CancellationToken.None);
+                Assert.True(Directory.Exists(mirror));
+            }
+
+            await sut.RunCleanupAsync(CancellationToken.None);
+            Assert.False(Directory.Exists(mirror));
+        }
+        finally
+        {
+            TryDeleteRoot(root);
+        }
+    }
+
+    /// <summary>
+    ///     A preparation holds its workspace before it creates the checkout. A checkout that takes longer than the
+    ///     retention of released workspaces stays while the preparation holds it.
+    /// </summary>
+    [Fact]
+    public async Task RunCleanupAsync_KeepsAnExpiredWorkspaceWhileAPreparationHoldsIt()
+    {
+        var root = CreateRoot();
+        var workspace = Path.Combine(root, "workspaces", "preparing");
+        Directory.CreateDirectory(Path.Combine(workspace, "source"));
+        Directory.SetLastWriteTimeUtc(workspace, DateTime.UtcNow.AddHours(-1));
+        var sut = CreateService(root, mirrorRetentionDays: 7);
+
+        try
+        {
+            using (sut.HoldForPreparation(workspace))
+            {
+                await sut.RunCleanupAsync(CancellationToken.None);
+                Assert.True(Directory.Exists(workspace));
+            }
+
+            await sut.RunCleanupAsync(CancellationToken.None);
+            Assert.False(Directory.Exists(workspace));
+        }
+        finally
+        {
+            TryDeleteRoot(root);
+        }
+    }
+
+    /// <summary>A relative workspace root names the same mirror for the hold and for the sweep.</summary>
+    [Fact]
+    public async Task RunCleanupAsync_UnderARelativeRoot_KeepsAHeldMirror()
+    {
+        var root = CreateRoot();
+        var relativeRoot = Path.GetRelativePath(Environment.CurrentDirectory, root);
+        CreateMirror(root, "preparing", DateTime.UtcNow.AddDays(-9));
+        var sut = CreateService(relativeRoot, mirrorRetentionDays: 7);
+
+        try
+        {
+            using (sut.HoldForPreparation(Path.Combine(relativeRoot, "mirrors", "preparing")))
+            {
+                await sut.RunCleanupAsync(CancellationToken.None);
+                Assert.True(Directory.Exists(Path.Combine(root, "mirrors", "preparing")));
+            }
+        }
+        finally
+        {
+            TryDeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task RunCleanupAsync_DeletesTheExpiredMirrorItMovedOutOfTheMirrorsDirectory()
+    {
+        var root = CreateRoot();
+        var mirror = CreateMirror(root, "stale", DateTime.UtcNow.AddDays(-9));
+        var sut = CreateService(root, mirrorRetentionDays: 7);
+
+        try
+        {
+            await sut.RunCleanupAsync(CancellationToken.None);
+
+            Assert.False(Directory.Exists(mirror));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, ReviewWorkspaceCleanupService.RemovedDirectoryName)));
+        }
+        finally
+        {
+            TryDeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task RunCleanupAsync_DeletesARemovedMirrorThatAnEarlierSweepLeft()
+    {
+        var root = CreateRoot();
+        var leftover = Path.Combine(root, ReviewWorkspaceCleanupService.RemovedDirectoryName, "leftover");
+        Directory.CreateDirectory(Path.Combine(leftover, "objects"));
+        await File.WriteAllTextAsync(Path.Combine(leftover, "objects", "pack-1.pack"), "x");
+        var sut = CreateService(root, mirrorRetentionDays: 7);
+
+        try
+        {
+            await sut.RunCleanupAsync(CancellationToken.None);
+
+            Assert.False(Directory.Exists(leftover));
+        }
+        finally
+        {
+            TryDeleteRoot(root);
+        }
+    }
+
+    // Git writes the files of a checkout in place, which leaves the write time of their directory as it was.
+    [Fact]
+    public async Task RunCleanupAsync_AfterAPreparation_MeasuresTheFilesThatGrewDuringIt()
+    {
+        const int megabyte = 1024 * 1024;
+        var root = CreateRoot();
+        var checkout = CreateCheckout(root, "prepared", megabyte, DateTime.UtcNow.AddMinutes(-20));
+        var sut = new ReviewWorkspaceCleanupService(
+            Microsoft.Extensions.Options.Options.Create(new ReviewWorkspaceOptions { RootPath = root, MaxCacheSizeMegabytes = 128 }),
+            NullLogger<ReviewWorkspaceCleanupService>.Instance);
+
+        try
+        {
+            using (sut.HoldForPreparation(checkout))
+            {
+                await sut.RunCleanupAsync(CancellationToken.None);
+                SetLength(Assert.Single(Directory.EnumerateFiles(checkout, "*", SearchOption.AllDirectories)), 200 * megabyte);
+            }
+
+            await sut.RunCleanupAsync(CancellationToken.None);
+
+            Assert.False(Directory.Exists(checkout));
+        }
+        finally
+        {
+            TryDeleteRoot(root);
+        }
+    }
+
+    // The mirror has 60 MB and the checkouts have 40, 40, 20 and 1 MB, which exceeds the budget of 128 MB.
+    [Fact]
+    public async Task RunCleanupAsync_AboveTheBudget_RemovesTheLeastRecentlyUsedIdleCheckoutsBeforeAMirror()
+    {
+        const int megabyte = 1024 * 1024;
+        var root = CreateRoot();
+        var mirror = CreateMirror(root, "mirror", DateTime.UtcNow.AddDays(-3));
+        SetLength(Path.Combine(mirror, "objects", "pack", "pack-1.pack"), 60 * megabyte);
+        Directory.SetLastWriteTimeUtc(mirror, DateTime.UtcNow.AddDays(-3));
+        var oldest = CreateCheckout(root, "oldest", 40 * megabyte, DateTime.UtcNow.AddMinutes(-40));
+        var held = CreateCheckout(root, "held", 40 * megabyte, DateTime.UtcNow.AddMinutes(-30));
+        var prepared = CreateCheckout(root, "prepared", 20 * megabyte, DateTime.UtcNow.AddMinutes(-20));
+        var recent = CreateCheckout(root, "recent", 1 * megabyte, DateTime.UtcNow.AddMinutes(-10));
+        Directory.CreateSymbolicLink(Path.Combine(recent, "source", "link"), root);
+        Directory.SetLastWriteTimeUtc(recent, DateTime.UtcNow.AddMinutes(-10));
+        var sut = new ReviewWorkspaceCleanupService(
+            Microsoft.Extensions.Options.Options.Create(new ReviewWorkspaceOptions { RootPath = root, MaxCacheSizeMegabytes = 128 }),
+            NullLogger<ReviewWorkspaceCleanupService>.Instance);
+        var lease = new ReviewRepositoryWorkspaceLease(
+            Guid.Empty, "held", mirror, Path.Combine(held, "source"), "head", "head", "head", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Active");
+
+        try
+        {
+            sut.RegisterLease(lease);
+            using (sut.HoldForPreparation(prepared))
+            {
+                await sut.RunCleanupAsync(CancellationToken.None);
+            }
+
+            Assert.Equal(
+                (false, true, true, true, true),
+                (Directory.Exists(oldest), Directory.Exists(held), Directory.Exists(prepared), Directory.Exists(recent), Directory.Exists(mirror)));
+
+            // The checkout of the reader grew, so the total exceeds the budget with the other checkouts removed.
+            SetLength(Path.Combine(held, "source", "more.dat"), 60 * megabyte);
+            await sut.RunCleanupAsync(CancellationToken.None);
+
+            Assert.Equal(
+                (true, false, false, true),
+                (Directory.Exists(held), Directory.Exists(prepared), Directory.Exists(recent), Directory.Exists(mirror)));
+
+            // Without a reader, the checkout goes before the mirror, although the mirror was used earlier.
+            sut.ReleaseLease(lease);
+            await sut.RunCleanupAsync(CancellationToken.None);
+
+            Assert.Equal((false, true), (Directory.Exists(held), Directory.Exists(mirror)));
+        }
+        finally
+        {
+            TryDeleteRoot(root);
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(366)]
@@ -280,6 +484,22 @@ public sealed class ReviewWorkspaceCleanupServiceTests
         File.WriteAllText(Path.Combine(packDirectory, "pack-1.pack"), new string('x', 512));
         Directory.SetLastWriteTimeUtc(mirror, lastWriteTimeUtc);
         return mirror;
+    }
+
+    private static string CreateCheckout(string root, string name, int bytes, DateTime lastUseUtc)
+    {
+        var checkout = Path.Combine(root, ReviewWorkspaceCleanupService.CheckoutsDirectoryName, name);
+        Directory.CreateDirectory(Path.Combine(checkout, "source"));
+        SetLength(Path.Combine(checkout, "source", "bulk.dat"), bytes);
+        Directory.SetLastWriteTimeUtc(checkout, lastUseUtc);
+        return checkout;
+    }
+
+    /// <summary>Writes a sparse file, which has the size and occupies no space on the disk.</summary>
+    private static void SetLength(string path, int bytes)
+    {
+        using var file = File.OpenWrite(path);
+        file.SetLength(bytes);
     }
 
     private static ReviewWorkspaceCleanupService CreateService(string root, int mirrorRetentionDays)
