@@ -22,9 +22,11 @@ RUN npm run build
 # fix available) that the full alpine tag carries.
 FROM docker.io/library/nginx:alpine-slim@sha256:a97e53d8e908053968e414bc3ab19760710ece8bd5a509a93ba522ad22c6d81e
 # Apply available security fixes to the TLS, regular-expression and compression
-# libraries used by nginx. The zlib minimum prevents a failed repository refresh
-# from retaining a vulnerable installed version.
-RUN apk add --no-cache --upgrade libssl3 libcrypto3 pcre2 'zlib>=1.3.2-r1'
+# libraries used by nginx and to BusyBox, which provides the shell and ssl_client.
+# The minimum versions prevent a failed repository refresh from retaining a
+# vulnerable installed version.
+RUN apk add --no-cache --upgrade libssl3 libcrypto3 pcre2 'zlib>=1.3.2-r1' \
+    'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32'
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 # Run as the unprivileged nginx user (uid 101, already present in the base image)
