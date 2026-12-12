@@ -1,4 +1,4 @@
-// Copyright (c) Andreas Rain.
+// Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 // Mock state of the review actions in the pull request list: the reviews that the mock UI starts and stops, and the

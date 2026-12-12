@@ -1,4 +1,4 @@
-// Copyright (c) Andreas Rain.
+// Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 // Single source of truth for the pass taxonomy shown in the trace selector,

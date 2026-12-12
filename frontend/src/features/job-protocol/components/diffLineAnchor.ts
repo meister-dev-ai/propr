@@ -1,4 +1,4 @@
-// Copyright (c) Andreas Rain.
+// Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 /** The side of a diff line: `new` for the file at the head, `old` for the file at the base. */

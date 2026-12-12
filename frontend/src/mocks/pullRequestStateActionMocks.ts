@@ -1,4 +1,4 @@
-// Copyright (c) Andreas Rain.
+// Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 // Mock close, reopening, publishing and conversion to a draft of the PR view. Each action follows the checks of ProPR in

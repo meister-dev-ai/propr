@@ -1,4 +1,4 @@
-<!-- Copyright (c) Andreas Rain. -->
+<!-- Copyright (c) Meister DEV UG (haftungsbeschränkt). -->
 <!-- Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms. -->
 <!-- A field the family computes rather than asks for. It is shown at the height of the inputs beside it, with
      the refusal in place of the value when the host could not compute one. -->

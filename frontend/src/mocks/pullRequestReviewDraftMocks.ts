@@ -1,4 +1,4 @@
-// Copyright (c) Andreas Rain.
+// Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 // Mock data of the review of a user in the PR view: the drafts per pull request and client, which stay in the local

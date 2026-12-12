@@ -1,4 +1,4 @@
-<!-- Copyright (c) Andreas Rain. -->
+<!-- Copyright (c) Meister DEV UG (haftungsbeschränkt). -->
 <!-- Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms. -->
 <!-- One input for one field a provider family declared. The connection form and an action's form both render
      the family's fields, and both have to render them by the declared shape: a choice is a select and a

@@ -1,4 +1,4 @@
-<!-- Copyright (c) Andreas Rain. -->
+<!-- Copyright (c) Meister DEV UG (haftungsbeschränkt). -->
 <!-- Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms. -->
 <!-- The credential the selected authentication mode collects. A mode declaring one field renders one box; a
      mode declaring none says so, because an empty area reads as a form that has not loaded. -->

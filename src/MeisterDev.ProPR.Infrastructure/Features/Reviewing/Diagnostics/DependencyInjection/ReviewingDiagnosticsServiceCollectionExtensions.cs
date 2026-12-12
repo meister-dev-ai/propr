@@ -1,4 +1,4 @@
-// Copyright (c) Andreas Rain.
+// Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license information.
 
 using MeisterDev.ProPR.Application.Features.Reviewing.Diagnostics.Ports;

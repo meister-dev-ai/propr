@@ -10,7 +10,7 @@ Great you are here! We welcome contributions from the community to help us build
 To keep the IP (Intellectual Property) clean for both our community and commercial users, we use a DCO process. By adding a `Signed-off-by` line to your commit messages, you certify that:
 
 1. You created the contribution or have the right to submit it under the project's license (ELv2).
-2. You grant **Andreas Rain** a non-exclusive, perpetual, worldwide, sublicensable license to use, modify, and distribute your contribution, including the right to sell it under a commercial license.
+2. You grant **Meister DEV UG (haftungsbeschränkt)** a non-exclusive, perpetual, worldwide, sublicensable license to use, modify, and distribute your contribution, including the right to sell it under a commercial license.
 
 **How to sign your work:**
 Use the `-s` flag when committing:

@@ -1,4 +1,4 @@
-<!-- Copyright (c) Andreas Rain. -->
+<!-- Copyright (c) Meister DEV UG (haftungsbeschränkt). -->
 <!-- Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms. -->
 <!-- This file implements commercial-only functionality. A commercial license is required to activate or use that functionality. -->
 <!-- This tenant's clients, in the same table the global directory uses: one shape for "a list of clients"

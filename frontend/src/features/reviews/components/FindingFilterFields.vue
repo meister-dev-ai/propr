@@ -1,4 +1,4 @@
-<!-- Copyright (c) Andreas Rain. -->
+<!-- Copyright (c) Meister DEV UG (haftungsbeschränkt). -->
 <!-- Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms. -->
 
 <!-- The filters on the finding metadata of Code Insights, for the filter row of a tab: the kind, the classification,

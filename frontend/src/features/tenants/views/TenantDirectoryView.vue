@@ -1,4 +1,4 @@
-<!-- Copyright (c) Andreas Rain. -->
+<!-- Copyright (c) Meister DEV UG (haftungsbeschränkt). -->
 <!-- Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms. -->
 <!-- This file implements commercial-only functionality. A commercial license is required to activate or use that functionality. -->
 <!-- A directory to walk into, the same shape the client directory has: rows that open a workspace, rather than a
