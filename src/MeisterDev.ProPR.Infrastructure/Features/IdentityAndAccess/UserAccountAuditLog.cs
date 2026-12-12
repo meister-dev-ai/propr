@@ -244,8 +244,8 @@ public sealed class UserAccountAuditLog(ILogger<UserAccountAuditLog> logger) : I
             audit.HostBaseUrl,
             audit.RepositoryId,
             audit.Number,
-            vote,
-            headSha,
+            ForLog(vote),
+            ForLog(headSha),
             "voted");
     }
 
@@ -263,8 +263,8 @@ public sealed class UserAccountAuditLog(ILogger<UserAccountAuditLog> logger) : I
             audit.HostBaseUrl,
             audit.RepositoryId,
             audit.Number,
-            merge.HeadSha,
-            merge.Strategy,
+            ForLog(merge.HeadSha),
+            ForLog(merge.Strategy),
             merge.Squash,
             merge.DeleteSourceBranch,
             merge.TransitionWorkItems,
@@ -368,4 +368,9 @@ public sealed class UserAccountAuditLog(ILogger<UserAccountAuditLog> logger) : I
             status,
             "written");
     }
+
+    // The head commit, the vote and the merge strategy come from the request of the user. Line breaks are removed so that
+    // such a value cannot start a forged entry in a text sink.
+    private static string? ForLog(string? value) =>
+        value?.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
 }

@@ -100,6 +100,24 @@ public sealed class UserAccountAuditLogTests
         Assert.Equal("revision_changed", refused.Properties["Refusal"]);
     }
 
+    [Fact]
+    public void PullRequestVotedAndMerged_RemoveLineBreaksFromTheValuesOfTheRequest()
+    {
+        var audit = new PullRequestActionAudit(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Forgejo", "https://git.example.com", "acme/shop", 42);
+        var logger = new CapturingLogger();
+        var auditLog = new UserAccountAuditLog(logger);
+
+        auditLog.PullRequestVoted(audit, "approve\r\nforged", "2222\nuser.disabled");
+        auditLog.PullRequestMerged(audit, new PullRequestMergeAudit("3333\r\nuser.disabled", "squash\nforged", true, false, false, false), "merged");
+
+        Assert.Equal("approveforged", logger.Entries[0].Properties["Vote"]);
+        Assert.Equal("2222user.disabled", logger.Entries[0].Properties["HeadSha"]);
+        Assert.Equal("3333user.disabled", logger.Entries[1].Properties["HeadSha"]);
+        Assert.Equal("squashforged", logger.Entries[1].Properties["Strategy"]);
+        Assert.DoesNotContain(
+            logger.Entries, entry => entry.Message.Contains('\n', StringComparison.Ordinal) || entry.Message.Contains('\r', StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("close", "user.scm_pull_request_closed", "closed")]
     [InlineData("reopen", "user.scm_pull_request_reopened", "reopened")]

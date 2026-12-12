@@ -1,11 +1,11 @@
 // Copyright (c) Andreas Rain.
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { mount, type Stubs, type VueWrapper } from '@vue/test-utils'
 import { createVuetify } from 'vuetify'
 import * as vuetifyComponents from 'vuetify/components'
 import * as vuetifyDirectives from 'vuetify/directives'
-import type { Component } from 'vue'
+import type { Component, Plugin } from 'vue'
 import type { Router } from 'vue-router'
 import { createTestRouter, type CreateTestRouterOptions } from './createTestRouter'
 
@@ -18,9 +18,9 @@ export interface RenderWithAppOptions {
   router?: Router
   routerOptions?: CreateTestRouterOptions
   /** Extra Vue plugins to install. */
-  plugins?: unknown[]
+  plugins?: Plugin[]
   /** Component stubs (forwarded to @vue/test-utils). */
-  stubs?: Record<string, unknown>
+  stubs?: Stubs
 }
 
 export interface RenderResult<TComponent extends Component> {
@@ -43,14 +43,15 @@ export async function renderWithApp<TComponent extends Component>(
     directives: vuetifyDirectives,
   })
 
-  const wrapper = mount(component, {
+  // The options are built for any component, so the component is mounted as a plain Component.
+  const wrapper = mount(component as Component, {
     props: options.props,
     slots: options.slots,
     global: {
       plugins: [router, vuetify, ...(options.plugins ?? [])],
       stubs: options.stubs,
     },
-  } as Parameters<typeof mount>[1]) as unknown as RenderResult<TComponent>['wrapper']
+  }) as unknown as RenderResult<TComponent>['wrapper']
 
   return { wrapper, router }
 }

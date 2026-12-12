@@ -56,7 +56,7 @@ test('a user asks in a general chat and sees the tool steps, the streamed answer
   const errors: string[] = []
   const images: string[] = []
   page.on('pageerror', error => errors.push(error.message))
-  page.on('request', sent => { if (sent.url().includes('images.example.com')) images.push(sent.url()) })
+  page.on('request', sent => { if (new URL(sent.url()).hostname === 'images.example.com') images.push(sent.url()) })
   await signIn(page)
   await openGeneralChat(page)
   await expect(page.getByTestId('chat-context')).toHaveText(/^Pull requests and repositories of /)
