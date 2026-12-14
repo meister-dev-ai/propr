@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using MeisterDev.ProPR.Application.Features.Reviewing.Threads;
+using MeisterDev.ProPR.Domain.Services;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Reviewing.Threads;
 

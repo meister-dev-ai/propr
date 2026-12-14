@@ -321,7 +321,7 @@ public sealed class ChatTurnServiceTests
         Assert.NotNull(accepted.Value);
         Assert.Empty(this._conversations.ReceivedCalls());
         await this._admission.DidNotReceive()
-            .AdmitChatTurnAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ChatIndexedPullRequest?>(), Arg.Any<CancellationToken>());
+            .AdmitChatTurnAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ExecutionPullRequest?>(), Arg.Any<CancellationToken>());
     }
 
     // The authority learns the identifier under which the turn is stored and later reports its usage, and the pull request
@@ -344,7 +344,11 @@ public sealed class ChatTurnServiceTests
         Assert.NotNull(accepted.Value);
         var stored = (ChatTurnCreate)this._turns.ReceivedCalls().Single().GetArguments()[0]!;
         Assert.Equal(stored.TurnId, accepted.Value.TurnId);
-        await this._admission.Received(1).AdmitChatTurnAsync(stored.TurnId, ClientId, listed, Arg.Any<CancellationToken>());
+        await this._admission.Received(1).AdmitChatTurnAsync(
+            stored.TurnId,
+            ClientId,
+            new ExecutionPullRequest(pullRequest.Provider, pullRequest.HostBaseUrl, "acme", "acme", pullRequest.RepositoryId, "acme/shop", pullRequest.Number),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -392,7 +396,7 @@ public sealed class ChatTurnServiceTests
 
         Assert.Equal(code, refused.Refusal!.Code);
         await this._admission.DidNotReceive()
-            .AdmitChatTurnAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ChatIndexedPullRequest?>(), Arg.Any<CancellationToken>());
+            .AdmitChatTurnAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ExecutionPullRequest?>(), Arg.Any<CancellationToken>());
     }
 
     private ChatTurnCreate Created() =>
@@ -401,7 +405,7 @@ public sealed class ChatTurnServiceTests
     private void GivenAdmission(ExecutionAdmissionResult result)
     {
         this._admission.IsActive.Returns(true);
-        this._admission.AdmitChatTurnAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ChatIndexedPullRequest?>(), Arg.Any<CancellationToken>()).Returns(result);
+        this._admission.AdmitChatTurnAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ExecutionPullRequest?>(), Arg.Any<CancellationToken>()).Returns(result);
     }
 
     private void GivenConversation(ChatPullRequest? pullRequest, ChatActiveTurn? running, bool acceptsTurn = true) =>

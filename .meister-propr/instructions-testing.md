@@ -11,6 +11,11 @@ when-to-use: When test files change in tests/ or frontend/, or when production c
 - Frontend unit/component tests use Vitest 3 with `@vue/test-utils`.
 - Browser-level frontend flows use Playwright under `frontend/tests/e2e/`.
 
+## Coverage Of Changed Lines
+
+- CI fails a pull request when the lines it adds or modifies reach less than 80 % line coverage or 70 % branch coverage. `scripts/diff_coverage.py` compares the Cobertura reports of the backend and the frontend with the diff against the target branch and lists the changed lines no test executes.
+- Only lines that a coverage report lists as coverable count, so comments, declarations and test code do not lower the share.
+
 ## API Host Tests
 
 - API integration tests usually boot `WebApplicationFactory<Program>` in the `Testing` environment with `MEISTER_DISABLE_HOSTED_SERVICES=true` plus fake AI settings.

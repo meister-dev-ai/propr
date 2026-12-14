@@ -35,18 +35,18 @@ internal sealed partial class FileReviewer(
     IReviewFileResultStore jobRepository,
     AiReviewOptions options,
     ILogger<FileByFileReviewOrchestrator> logger,
-    IReviewPipeline<PerFileReviewContext>? perFilePipeline,
-    IThreadMemoryService? memoryService,
-    IAiRuntimeResolver? aiRuntimeResolver,
-    CommentRelevanceFilterExecutor? commentRelevanceFilterExecutor,
-    IEnumerable<IReviewInvariantFactProvider>? reviewInvariantFactProviders,
-    LocalReviewVerificationExecutor? localReviewVerificationExecutor,
-    IReviewPipelineProfileProvider? pipelineProfileProvider,
-    IProRVPrefilter? proRvPrefilter = null,
-    IReviewComplexityClassifier? complexityClassifier = null,
-    ILogicalModelResolver? logicalModelResolver = null,
-    IStructuralCodeAnalyzer? structuralAnalyzer = null,
-    ICodeInsightReviewExposureCollector? exposureCollector = null)
+    IReviewPipeline<PerFileReviewContext> perFilePipeline,
+    IThreadMemoryService memoryService,
+    IAiRuntimeResolver aiRuntimeResolver,
+    CommentRelevanceFilterExecutor commentRelevanceFilterExecutor,
+    IEnumerable<IReviewInvariantFactProvider> reviewInvariantFactProviders,
+    LocalReviewVerificationExecutor localReviewVerificationExecutor,
+    IReviewPipelineProfileProvider pipelineProfileProvider,
+    IProRVPrefilter proRvPrefilter,
+    IReviewComplexityClassifier complexityClassifier,
+    ILogicalModelResolver? logicalModelResolver,
+    IStructuralCodeAnalyzer structuralAnalyzer,
+    ICodeInsightReviewExposureCollector? exposureCollector)
 {
     private readonly IScmProviderRegistry? _sourcePolicies = exposureCollector is null
         ? providerRegistry
@@ -71,7 +71,7 @@ internal sealed partial class FileReviewer(
     ///     Whether this reviewer runs local verification with a claim extractor and a verifier, so the evidence judge
     ///     decides every finding it persists unless the run skips local verification.
     /// </summary>
-    internal bool VerifiesFindings => localReviewVerificationExecutor?.IsEnabled == true;
+    internal bool VerifiesFindings => localReviewVerificationExecutor.IsEnabled;
 
     private readonly ConcurrentDictionary<string, TriageVerdict> _triageCache = new(StringComparer.Ordinal);
 
@@ -92,17 +92,9 @@ internal sealed partial class FileReviewer(
             return cached;
         }
 
-        TriageVerdict verdict;
-        if (complexityClassifier is null)
-        {
-            verdict = new TriageVerdict(ReviewDiffProcessor.ClassifyTier(file), false, "size-heuristic (no classifier configured)");
-        }
-        else
-        {
-            var fanOut = context.PerFileHint?.FanOut ?? FanOutSignal.Unavailable;
-            var paths = context.PerFileHint?.AllChangedFileSummaries.Select(s => s.Path).ToList() ?? (IReadOnlyList<string>)[];
-            verdict = await complexityClassifier.ClassifyAsync(job.ClientId, file, fanOut, paths, ct).ConfigureAwait(false);
-        }
+        var fanOut = context.PerFileHint?.FanOut ?? FanOutSignal.Unavailable;
+        var paths = context.PerFileHint?.AllChangedFileSummaries.Select(s => s.Path).ToList() ?? (IReadOnlyList<string>)[];
+        var verdict = await complexityClassifier.ClassifyAsync(job.ClientId, file, fanOut, paths, ct).ConfigureAwait(false);
 
         this._triageCache[file.Path] = verdict;
         return verdict;
@@ -263,7 +255,7 @@ internal sealed partial class FileReviewer(
 
         var pipelineState = new ReviewResultPipelineState(
             job, file, baseline.PullRequest, baseline.Checkpoint, context, context.ActiveProtocolId,
-            reviewInvariantFactProviders?.SelectMany(provider => provider.GetFacts()).ToList() ?? [])
+            reviewInvariantFactProviders.SelectMany(provider => provider.GetFacts()).ToList())
         {
             LinkedItems = pr.LinkedItems,
         };
@@ -411,8 +403,7 @@ internal sealed partial class FileReviewer(
         // planning when any is in scope. The per-pass gate in the planners then drops the passes that are out of
         // scope, so a file that qualifies for none is byte-identical to today. A pr_wide-scope pass never runs per
         // file, so it is excluded here. A pass list of only pr_wide entries does not require a per-file fan-out.
-        var hasEligibleProRvPass = proRvPrefilter is not null
-                                   && IsProRvEligible(inputs.File)
+        var hasEligibleProRvPass = IsProRvEligible(inputs.File)
                                    && inputs.FileContext.ReviewPasses.Any(pass =>
                                        pass.Lens == ReviewPassLens.ProRV && pass.Scope != ReviewPassScope.PrWide);
         // An inventory-lens pass shares the deterministic text-diff eligibility with ProRV but needs no prefilter:
@@ -615,7 +606,7 @@ internal sealed partial class FileReviewer(
             }
             else if (pass.Lens == ReviewPassLens.ProRV)
             {
-                inScope = proRvPrefilter is not null && IsProRvEligible(inputs.File);
+                inScope = IsProRvEligible(inputs.File);
             }
             else if (pass.Lens == ReviewPassLens.Inventory)
             {
@@ -734,8 +725,7 @@ internal sealed partial class FileReviewer(
         var path = state.File.Path;
         var content = state.File.FullContent;
 
-        if (structuralAnalyzer is null
-            || result.Comments.Count == 0
+        if (result.Comments.Count == 0
             || string.IsNullOrEmpty(content)
             || !structuralAnalyzer.CanAnalyze(path)
             || LanguagePaths.TryResolve(path) is not { } language)
@@ -1005,7 +995,7 @@ internal sealed partial class FileReviewer(
                 transientFileResult,
                 passContext,
                 protocolId,
-                reviewInvariantFactProviders?.SelectMany(provider => provider.GetFacts()).ToList() ?? [])
+                reviewInvariantFactProviders.SelectMany(provider => provider.GetFacts()).ToList())
             {
                 VerificationFileContext = inputs.FileContext,
                 LinkedItems = inputs.Pr.LinkedItems,
@@ -1160,12 +1150,6 @@ internal sealed partial class FileReviewer(
             }
         }
 
-        if (aiRuntimeResolver is null)
-        {
-            LogMultiPassUnionPassModelUnresolved(logger, job.Id, filePath, pass.ConfiguredModelId, passIndex, ResolverUnavailableFailure, null);
-            return PreparedReviewPassRuntime.Failed(ResolverUnavailableFailure);
-        }
-
         try
         {
             var runtime = await aiRuntimeResolver.ResolveChatRuntimeForModelAsync(job.ClientId, pass.ConfiguredModelId, ct)
@@ -1312,25 +1296,18 @@ internal sealed partial class FileReviewer(
         ReviewPipelineProfile pipelineProfile,
         CancellationToken ct)
     {
-        if (perFilePipeline is not null)
-        {
-            var pipelineContext = await perFilePipeline.ExecuteAsync(
-                new PerFileReviewContext(
-                    state.Job,
-                    state.File,
-                    state.FileResult,
-                    state.FileContext,
-                    state.ProtocolId,
-                    null,
-                    result),
-                pipelineProfile.PerFileStageIds,
-                ct);
-            result = pipelineContext.ReviewResult ?? result;
-        }
-        else
-        {
-            result = this.ApplyReviewFilters(state.Job, state.File, result, state.FileContext);
-        }
+        var pipelineContext = await perFilePipeline.ExecuteAsync(
+            new PerFileReviewContext(
+                state.Job,
+                state.File,
+                state.FileResult,
+                state.FileContext,
+                state.ProtocolId,
+                null,
+                result),
+            pipelineProfile.PerFileStageIds,
+            ct);
+        result = pipelineContext.ReviewResult ?? result;
 
         result = await this.ApplyCommentRelevanceFilterStageAsync(state, result, ct);
         result = await this.ApplyMemoryReconsiderationStageAsync(state, result, ct);
@@ -1376,7 +1353,7 @@ internal sealed partial class FileReviewer(
         ReviewPipelineProfile pipelineProfile,
         CancellationToken ct)
     {
-        if (perFilePipeline is null || pipelineProfile.DispatchStageIds.Count == 0)
+        if (pipelineProfile.DispatchStageIds.Count == 0)
         {
             return fileContext;
         }
@@ -1398,26 +1375,8 @@ internal sealed partial class FileReviewer(
 
     internal static ReviewPipelineProfile ResolvePipelineProfile(
         ReviewJob job,
-        IReviewPipelineProfileProvider? pipelineProfileProvider)
+        IReviewPipelineProfileProvider pipelineProfileProvider)
     {
-        if (pipelineProfileProvider is null)
-        {
-            return new ReviewPipelineProfile(
-                ReviewPipelineProfileCatalog.FileByFileBalancedProfileId,
-                "Balanced",
-                [
-                    FileByFileContextPrefetchStage.StageIdConstant,
-                    FileByFileRiskMarkerStage.StageIdConstant,
-                ],
-                [
-                    FileByFileConfidenceFloorStage.StageIdConstant,
-                ],
-                [ReviewPipelineProfileProvider.FinalizeStageFamilyId],
-                true,
-                ReviewAggressiveness.Balanced,
-                10);
-        }
-
         var profiles = pipelineProfileProvider.GetProfiles();
         if (!string.IsNullOrWhiteSpace(job.ReviewPipelineProfileId))
         {
@@ -1529,11 +1488,6 @@ internal sealed partial class FileReviewer(
             return result;
         }
 
-        if (commentRelevanceFilterExecutor is null)
-        {
-            return result;
-        }
-
         var request = new CommentRelevanceFilterRequest(
             state.Job.Id,
             state.FileResult.Id,
@@ -1562,11 +1516,6 @@ internal sealed partial class FileReviewer(
             return result;
         }
 
-        if (memoryService is null)
-        {
-            return result;
-        }
-
         return await memoryService.RetrieveAndReconsiderAsync(
             state.Job.ClientId,
             state.Job,
@@ -1585,11 +1534,6 @@ internal sealed partial class FileReviewer(
         CancellationToken ct)
     {
         if (await this.TryRecordSkippedStepAsync(state, FileByFileReviewStepIds.LocalVerification, ct))
-        {
-            return ReviewFindingConfidence.ClearUnverified(result);
-        }
-
-        if (localReviewVerificationExecutor is null)
         {
             return ReviewFindingConfidence.ClearUnverified(result);
         }
@@ -1627,25 +1571,6 @@ internal sealed partial class FileReviewer(
             state.InvariantFacts,
             verificationContext,
             ct);
-    }
-
-    private ReviewResult ApplyReviewFilters(
-        ReviewJob job,
-        ChangedFile file,
-        ReviewResult result,
-        ReviewSystemContext fileContext)
-    {
-        var commentsBeforeConfidenceFloor = result.Comments;
-        result = ReviewCommentProcessing.ApplyConfidenceFloor(result, fileContext.LoopMetrics?.FinalConfidence, options);
-        var confidenceDroppedCount = CountSeverityDowngrades(commentsBeforeConfidenceFloor, result.Comments);
-        if (confidenceDroppedCount > 0)
-        {
-            LogSeverityDowngraded(logger, confidenceDroppedCount, file.Path, job.Id);
-        }
-
-        // Info comments are no longer stripped in-pipeline: the client's minimum-severity-to-post setting
-        // is the single control point for what gets published (ReviewPublicationPolicy applies it at posting).
-        return result;
     }
 
     private async Task CompleteReviewAsync(
@@ -1899,9 +1824,7 @@ internal sealed partial class FileReviewer(
     {
         try
         {
-            var runtime = aiRuntimeResolver is null
-                ? null
-                : await aiRuntimeResolver.ResolveChatRuntimeAsync(job.ClientId, GetTierPurpose(tier), ct);
+            var runtime = await aiRuntimeResolver.ResolveChatRuntimeAsync(job.ClientId, GetTierPurpose(tier), ct);
             return runtime?.Model is null ? null : runtime;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -1965,23 +1888,6 @@ internal sealed partial class FileReviewer(
         return normalizedLineNumber == comment.LineNumber
             ? comment
             : comment.WithAnchorAndSeverity(comment.FilePath, normalizedLineNumber, comment.Severity);
-    }
-
-    private static int CountSeverityDowngrades(
-        IReadOnlyList<ReviewComment> before,
-        IReadOnlyList<ReviewComment> after)
-    {
-        var downgradedCount = 0;
-
-        for (var i = 0; i < before.Count && i < after.Count; i++)
-        {
-            if (before[i].Severity != after[i].Severity)
-            {
-                downgradedCount++;
-            }
-        }
-
-        return downgradedCount;
     }
 
     private sealed record PreparedBaselineFile(

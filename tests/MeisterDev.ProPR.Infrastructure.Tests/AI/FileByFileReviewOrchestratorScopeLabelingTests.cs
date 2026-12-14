@@ -14,6 +14,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.ReviewFinding
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -121,7 +122,7 @@ public sealed class FileByFileReviewOrchestratorScopeLabelingTests
         IJobRepository jobRepo,
         IChatClient chatClient)
     {
-        return new FileByFileReviewOrchestrator(
+        return TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,

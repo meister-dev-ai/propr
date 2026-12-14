@@ -475,26 +475,94 @@ export async function resolvePullRequestView(coordinates: LegacyPullRequestCoord
   }
 }
 
-function toOverview(overview: GeneratedOverview): PullRequestViewOverview {
+type GeneratedPerson = NonNullable<GeneratedOverview['author']>
+type GeneratedReviewer = NonNullable<GeneratedOverview['reviewers']>[number]
+type GeneratedLatestReview = NonNullable<GeneratedOverview['latestReview']>
+type GeneratedPendingReview = NonNullable<GeneratedOverview['pendingReview']>
+type GeneratedBlockedCoordinates = NonNullable<GeneratedOverview['blockedCoordinates']>[number]
+type GeneratedLinkedItem = NonNullable<GeneratedOverview['linkedItems']>[number]
+
+function toPerson(person: GeneratedPerson | null | undefined): PullRequestPerson {
+  const login = person?.login ?? ''
+  return { login, displayName: person?.displayName ?? login }
+}
+
+function toReviewer(reviewer: GeneratedReviewer): PullRequestReviewer {
   return {
-    identity: {
-      provider: overview.provider ?? 'github',
-      host: overview.hostBaseUrl ?? '',
-      repository: overview.repositoryId ?? '',
-      number: overview.number ?? 0,
-    },
+    person: toPerson(reviewer.person),
+    vote: reviewer.vote ?? 'none',
+    isRequired: reviewer.isRequired ?? false,
+  }
+}
+
+function toLatestReview(review: GeneratedLatestReview | null | undefined): PullRequestLatestReview | null {
+  if (!review) return null
+  return {
+    jobId: review.jobId ?? '',
+    clientId: review.clientId ?? '',
+    status: review.status ?? 'pending',
+    submittedAt: review.submittedAt ?? '',
+    headSha: review.headSha ?? null,
+  }
+}
+
+function toPendingReview(pending: GeneratedPendingReview | null | undefined): PendingReviewDto | null {
+  if (!pending) return null
+  return {
+    revisionKey: pending.revisionKey ?? '',
+    reviewedRevisionKey: pending.reviewedRevisionKey ?? null,
+    detectedAt: pending.detectedAt ?? null,
+  }
+}
+
+function toBlockedCoordinates(coordinates: GeneratedBlockedCoordinates): PullRequestViewCoordinates {
+  return {
+    providerScopePath: coordinates.providerScopePath ?? '',
+    providerProjectKey: coordinates.providerProjectKey ?? '',
+    repositoryId: coordinates.repositoryId ?? '',
+  }
+}
+
+function toLinkedItem(item: GeneratedLinkedItem): PullRequestViewLinkedItem {
+  return {
+    key: item.key ?? '',
+    type: item.type ?? '',
+    title: item.title ?? '',
+    state: item.state ?? null,
+    url: item.url ?? null,
+  }
+}
+
+function toOverviewIdentity(overview: GeneratedOverview): PullRequestViewIdentity {
+  return {
+    provider: overview.provider ?? 'github',
+    host: overview.hostBaseUrl ?? '',
+    repository: overview.repositoryId ?? '',
+    number: overview.number ?? 0,
+  }
+}
+
+// The location of the pull request in the client and in the provider.
+function toOverviewLocation(overview: GeneratedOverview) {
+  return {
     clientId: overview.clientId ?? '',
     clientName: overview.clientName ?? '',
     providerScopePath: overview.providerScopePath ?? '',
     providerProjectKey: overview.providerProjectKey ?? '',
     clientRepositoryId: overview.clientRepositoryId ?? '',
-    source: overview.source === 'reviewJob' ? 'reviewJob' : 'index',
+    source: overview.source === 'reviewJob' ? ('reviewJob' as const) : ('index' as const),
     owner: overview.owner ?? null,
     repositoryPath: overview.repositoryPath ?? '',
     repositoryName: overview.repositoryName ?? null,
+  }
+}
+
+// The pull request as the provider describes it.
+function toOverviewDetails(overview: GeneratedOverview) {
+  return {
     title: overview.title ?? null,
     state: overview.state ?? null,
-    author: overview.author ? { login: overview.author.login ?? '', displayName: overview.author.displayName ?? overview.author.login ?? '' } : null,
+    author: overview.author ? toPerson(overview.author) : null,
     createdAt: overview.createdAt ?? null,
     updatedAt: overview.updatedAt ?? null,
     closedAt: overview.closedAt ?? null,
@@ -503,51 +571,38 @@ function toOverview(overview: GeneratedOverview): PullRequestViewOverview {
     headSha: overview.headSha ?? null,
     webUrl: overview.webUrl ?? null,
     buildStatus: overview.buildStatus ?? 'none',
-    reviewers: (overview.reviewers ?? []).map((reviewer) => ({
-      person: { login: reviewer.person?.login ?? '', displayName: reviewer.person?.displayName ?? reviewer.person?.login ?? '' },
-      vote: reviewer.vote ?? 'none',
-      isRequired: reviewer.isRequired ?? false,
-    })),
+    reviewers: (overview.reviewers ?? []).map(toReviewer),
     votes: overview.votes ?? 'none',
-    latestReview: overview.latestReview
-      ? {
-          jobId: overview.latestReview.jobId ?? '',
-          clientId: overview.latestReview.clientId ?? '',
-          status: overview.latestReview.status ?? 'pending',
-          submittedAt: overview.latestReview.submittedAt ?? '',
-          headSha: overview.latestReview.headSha ?? null,
-        }
-      : null,
-    blocked: overview.blocked ?? false,
-    blockedCoordinates: (overview.blockedCoordinates ?? []).map((coordinates) => ({
-      providerScopePath: coordinates.providerScopePath ?? '',
-      providerProjectKey: coordinates.providerProjectKey ?? '',
-      repositoryId: coordinates.repositoryId ?? '',
-    })),
-    automaticReviewsSuppressed: overview.automaticReviewsSuppressed ?? false,
-    pendingReview: overview.pendingReview
-      ? {
-          revisionKey: overview.pendingReview.revisionKey ?? '',
-          reviewedRevisionKey: overview.pendingReview.reviewedRevisionKey ?? null,
-          detectedAt: overview.pendingReview.detectedAt ?? null,
-        }
-      : null,
-    reviewProviderScopePath: overview.reviewProviderScopePath ?? null,
-    reviewProviderProjectKey: overview.reviewProviderProjectKey ?? null,
-    reviewRepositoryId: overview.reviewRepositoryId ?? null,
     description: overview.description ?? null,
-    linkedItems: (overview.linkedItems ?? []).map((item) => ({
-      key: item.key ?? '',
-      type: item.type ?? '',
-      title: item.title ?? '',
-      state: item.state ?? null,
-      url: item.url ?? null,
-    })),
+    linkedItems: (overview.linkedItems ?? []).map(toLinkedItem),
     contentSource: overview.contentSource ?? 'retained',
     contentReadAt: overview.contentReadAt ?? null,
     liveFailure: overview.liveFailure ?? null,
+  }
+}
+
+// The reviews of ProPR on the pull request and the settings that hold them back.
+function toOverviewReviewState(overview: GeneratedOverview) {
+  return {
+    latestReview: toLatestReview(overview.latestReview),
+    blocked: overview.blocked ?? false,
+    blockedCoordinates: (overview.blockedCoordinates ?? []).map(toBlockedCoordinates),
+    automaticReviewsSuppressed: overview.automaticReviewsSuppressed ?? false,
+    pendingReview: toPendingReview(overview.pendingReview),
+    reviewProviderScopePath: overview.reviewProviderScopePath ?? null,
+    reviewProviderProjectKey: overview.reviewProviderProjectKey ?? null,
+    reviewRepositoryId: overview.reviewRepositoryId ?? null,
     hasActiveReview: overview.hasActiveReview ?? false,
     hasRunningReview: overview.hasRunningReview ?? false,
+  }
+}
+
+function toOverview(overview: GeneratedOverview): PullRequestViewOverview {
+  return {
+    identity: toOverviewIdentity(overview),
+    ...toOverviewLocation(overview),
+    ...toOverviewDetails(overview),
+    ...toOverviewReviewState(overview),
   }
 }
 

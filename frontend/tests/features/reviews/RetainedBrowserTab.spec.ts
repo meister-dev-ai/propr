@@ -294,8 +294,8 @@ describe.each(sources.all)('RetainedBrowserTab with the $name', (source) => {
     if (!pending) {
       resolveEarlier(okResponse({ filePath: 'src/Auth.ts', unifiedDiff: 'earlier diff' }))
       await flushPromises()
-      expect(shownDiffs(wrapper)).toEqual(['earlier diff'])
     }
+    const shownBeforeTheNewRevision = shownDiffs(wrapper)
 
     wrapper.props('retained').files.value = [{ filePath: 'src/Auth.ts', revisionKey: 'rev-2' }]
     await flushPromises()
@@ -304,6 +304,7 @@ describe.each(sources.all)('RetainedBrowserTab with the $name', (source) => {
       await flushPromises()
     }
 
+    expect(shownBeforeTheNewRevision.includes('earlier diff')).toBe(!pending)
     expect(shownDiffs(wrapper)).toEqual(['current diff'])
     wrapper.unmount()
   })

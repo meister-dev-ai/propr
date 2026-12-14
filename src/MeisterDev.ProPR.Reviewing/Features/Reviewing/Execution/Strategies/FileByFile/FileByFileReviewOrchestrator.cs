@@ -32,97 +32,17 @@ using Microsoft.Extensions.Options;
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 
 internal sealed partial class FileByFileReviewOrchestrator(
-    IProtocolRecorder protocolRecorder,
     IReviewFileResultStore jobRepository,
     IChatClient? chatClient,
-    IOptions<AiReviewOptions> options,
     ILogger<FileByFileReviewOrchestrator> logger,
     FileReviewer fileReviewer,
-    FileReviewDispatchPlanner? fileReviewDispatchPlanner = null,
-    ReviewSynthesisExecutor? reviewSynthesisExecutor = null,
-    CandidateFindingFactory? candidateFindingFactory = null,
-    QualityFilterExecutor? qualityFilterExecutor = null,
-    PrLevelReviewVerificationExecutor? prLevelReviewVerificationExecutor = null,
-    IAiRuntimeResolver? aiRuntimeResolver = null,
-    IDeterministicReviewFindingGate? deterministicReviewFindingGate = null,
-    IEnumerable<IReviewInvariantFactProvider>? reviewInvariantFactProviders = null,
-    IReviewClaimExtractor? reviewClaimExtractor = null,
-    ISummaryReconciliationService? summaryReconciliationService = null,
-    Func<IPrWideCandidateGenerator?>? prWideCandidateGeneratorFactory = null,
-    ILogicalModelResolver? logicalModelResolver = null) : IFileByFileReviewOrchestrator
+    FileReviewDispatchPlanner fileReviewDispatchPlanner,
+    ReviewSynthesisExecutor reviewSynthesisExecutor,
+    QualityFilterExecutor qualityFilterExecutor,
+    IAiRuntimeResolver aiRuntimeResolver,
+    Func<IPrWideCandidateGenerator?> prWideCandidateGeneratorFactory,
+    ILogicalModelResolver? logicalModelResolver) : IFileByFileReviewOrchestrator
 {
-    private readonly AiReviewOptions _opts = options.Value;
-
-    public FileByFileReviewOrchestrator(
-        IAiReviewCore aiCore,
-        IProtocolRecorder protocolRecorder,
-        IReviewFileResultStore jobRepository,
-        IChatClient? chatClient,
-        IOptions<AiReviewOptions> options,
-        ILogger<FileByFileReviewOrchestrator> logger,
-        IThreadMemoryService? memoryService = null,
-        IAiRuntimeResolver? aiRuntimeResolver = null,
-        CommentRelevanceFilterRegistry? commentRelevanceFilterRegistry = null,
-        IDeterministicReviewFindingGate? deterministicReviewFindingGate = null,
-        IEnumerable<IReviewInvariantFactProvider>? reviewInvariantFactProviders = null,
-        IReviewClaimExtractor? reviewClaimExtractor = null,
-        IReviewFindingVerifier? reviewFindingVerifier = null,
-        IReviewEvidenceCollector? reviewEvidenceCollector = null,
-        ISummaryReconciliationService? summaryReconciliationService = null,
-        IReviewPipeline<PerFileReviewContext>? perFilePipeline = null,
-        IReviewPipelineProfileProvider? pipelineProfileProvider = null,
-        IProRVPrefilter? proRvPrefilter = null,
-        Func<IPrWideCandidateGenerator?>? prWideCandidateGeneratorFactory = null,
-        ILogicalModelResolver? logicalModelResolver = null,
-        IStructuralCodeAnalyzer? structuralAnalyzer = null)
-        : this(
-            protocolRecorder,
-            jobRepository,
-            chatClient,
-            options,
-            logger,
-            new FileReviewer(
-                null,
-                aiCore,
-                protocolRecorder,
-                jobRepository,
-                options.Value,
-                logger,
-                perFilePipeline ?? CreateDefaultPerFilePipeline(
-                    options.Value,
-                    protocolRecorder,
-                    proRvPrefilter,
-                    aiRuntimeResolver),
-                memoryService,
-                aiRuntimeResolver,
-                new CommentRelevanceFilterExecutor(commentRelevanceFilterRegistry, protocolRecorder),
-                reviewInvariantFactProviders,
-                new LocalReviewVerificationExecutor(reviewClaimExtractor, reviewFindingVerifier, protocolRecorder),
-                pipelineProfileProvider,
-                proRvPrefilter,
-                logicalModelResolver: logicalModelResolver,
-                structuralAnalyzer: structuralAnalyzer),
-            null,
-            null,
-            null,
-            null,
-            new PrLevelReviewVerificationExecutor(
-                reviewClaimExtractor,
-                reviewEvidenceCollector,
-                protocolRecorder,
-                options.Value,
-                reviewFindingVerifier,
-                reviewInvariantFactProviders),
-            aiRuntimeResolver,
-            deterministicReviewFindingGate,
-            reviewInvariantFactProviders,
-            reviewClaimExtractor,
-            summaryReconciliationService,
-            prWideCandidateGeneratorFactory,
-            logicalModelResolver)
-    {
-    }
-
     public async Task<ReviewResult> ReviewAsync(
         ReviewJob job,
         PullRequest pr,
@@ -133,7 +53,7 @@ internal sealed partial class FileByFileReviewOrchestrator(
         var effectiveClient = overrideClient ?? chatClient
             ?? throw new InvalidOperationException("No chat client available for file review orchestration.");
         await this.RecordReviewProfileSelectedEventAsync(job, baseContext, ct);
-        var dispatchResult = await this.GetDispatchPlanner().ExecuteAsync(job, pr, baseContext, effectiveClient, ct);
+        var dispatchResult = await fileReviewDispatchPlanner.ExecuteAsync(job, pr, baseContext, effectiveClient, ct);
         var budgetSoftCap = dispatchResult.BudgetSoftCap;
 
         // When no file was reviewed, there is nothing to synthesize. A synthesis over no file still writes a summary
@@ -218,12 +138,12 @@ internal sealed partial class FileByFileReviewOrchestrator(
             return [];
         }
 
-        // The factory-null case goes through the same log as a factory that answers null: a pass list
-        // carrying pr_wide entries a composition cannot run is a skip worth a line, wherever the null is.
-        var generator = prWideCandidateGeneratorFactory?.Invoke();
-        if (generator is null || aiRuntimeResolver is null)
+        // A composition without a PR-wide generator answers null. A pass list with pr_wide entries that the
+        // composition cannot run is skipped with a log line.
+        var generator = prWideCandidateGeneratorFactory();
+        if (generator is null)
         {
-            LogPrWideScopeUnavailable(logger, job.Id, generator is null, aiRuntimeResolver is null);
+            LogPrWideScopeUnavailable(logger, job.Id);
             return [];
         }
 
@@ -294,21 +214,6 @@ internal sealed partial class FileByFileReviewOrchestrator(
         return collected;
     }
 
-    private static IReviewPipeline<PerFileReviewContext> CreateDefaultPerFilePipeline(
-        AiReviewOptions options,
-        IProtocolRecorder protocolRecorder,
-        IProRVPrefilter? proRvPrefilter,
-        IAiRuntimeResolver? aiRuntimeResolver)
-    {
-        return new ReviewPipelineRunner<PerFileReviewContext>(
-        [
-            new FileByFileContextPrefetchStage(options, protocolRecorder),
-            new FileByFileRiskMarkerStage(),
-            new FileByFileConfidenceFloorStage(options, protocolRecorder),
-            new FileByFileInfoCommentStripStage(protocolRecorder),
-        ]);
-    }
-
     private async Task<ReviewResult> SynthesizeResultsAsync(
         ReviewJob job,
         PullRequest pr,
@@ -321,7 +226,7 @@ internal sealed partial class FileByFileReviewOrchestrator(
     {
         // The quality filter runs only on findings that the evidence judge did not decide.
         var fileFindingsJudged = fileReviewer.VerifiesFindings && !baseContext.SkippedSteps.Contains(FileByFileReviewStepIds.LocalVerification);
-        var result = await this.GetSynthesisExecutor()
+        var result = await reviewSynthesisExecutor
             .SynthesizeAsync(job, pr, baseContext, effectiveClient, prWideCandidates, budgetSoftCap, ct, fileFindingsJudged);
 
         // A scan the tenant's maximum review duration cut short carries the files and passes it left out, so the
@@ -461,42 +366,7 @@ internal sealed partial class FileByFileReviewOrchestrator(
         IChatClient effectiveClient,
         CancellationToken ct)
     {
-        return await this.GetQualityFilterExecutor().ApplyAsync(jobId, comments, baseContext, effectiveClient, ct);
-    }
-
-    private FileReviewDispatchPlanner GetDispatchPlanner()
-    {
-        return fileReviewDispatchPlanner ??= new FileReviewDispatchPlanner(jobRepository, protocolRecorder, fileReviewer, this._opts, logger);
-    }
-
-    private ReviewSynthesisExecutor GetSynthesisExecutor()
-    {
-        return reviewSynthesisExecutor ??= new ReviewSynthesisExecutor(
-            jobRepository,
-            protocolRecorder,
-            logger,
-            this._opts,
-            this.GetCandidateFindingFactory(),
-            this.GetQualityFilterExecutor(),
-            prLevelReviewVerificationExecutor,
-            deterministicReviewFindingGate,
-            reviewInvariantFactProviders,
-            summaryReconciliationService,
-            aiRuntimeResolver,
-            chatClient,
-            new SemanticFindingDeduplicator(new AiFindingMergeJudge(aiRuntimeResolver)),
-            new ReviewFindingFinalizationPipeline([new RereadFinalizationCheck()], protocolRecorder),
-            findingRootCauseGrouper: new AiFindingRootCauseGrouper(aiRuntimeResolver));
-    }
-
-    private CandidateFindingFactory GetCandidateFindingFactory()
-    {
-        return candidateFindingFactory ??= new CandidateFindingFactory(reviewClaimExtractor);
-    }
-
-    private QualityFilterExecutor GetQualityFilterExecutor()
-    {
-        return qualityFilterExecutor ??= new QualityFilterExecutor(this._opts, logger);
+        return await qualityFilterExecutor.ApplyAsync(jobId, comments, baseContext, effectiveClient, ct);
     }
 
     /// <summary>

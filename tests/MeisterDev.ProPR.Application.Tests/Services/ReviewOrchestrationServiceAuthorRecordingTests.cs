@@ -15,6 +15,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -149,23 +150,23 @@ public sealed class ReviewOrchestrationServiceAuthorRecordingTests
                     Arg.Any<IChatClient?>())
                 .Returns(new ReviewResult("Summary", new List<ReviewComment>().AsReadOnly()));
 
-
-            this._sut = new ReviewOrchestrationService(
-                this.Jobs,
-                prFetcher,
-                CreateProviderRegistry(),
-                clientRegistry,
-                prScanRepository,
-                Substitute.For<IProtocolRecorder>(),
-                CreateReviewContextToolsFactory(),
-                CreateInstructionFetcher(),
-                CreateExclusionFetcher(),
-                CreateInstructionEvaluator(),
-                Substitute.For<IOptions<AiReviewOptions>>(),
-                NullLogger<ReviewOrchestrationService>.Instance,
-                AiConnectionTestFactory.CreateChatRuntimeResolver(),
-                fileByFileReviewOrchestrator,
-                workspaceManager: CreateWorkspaceManager());
+            this._sut = new ReviewOrchestrationServiceBuilder
+            {
+                Jobs = this.Jobs,
+                PrFetcher = prFetcher,
+                ProviderRegistry = CreateProviderRegistry(),
+                ClientRegistry = clientRegistry,
+                PrScanRepository = prScanRepository,
+                ProtocolRecorder = Substitute.For<IProtocolRecorder>(),
+                ReviewContextToolsFactory = CreateReviewContextToolsFactory(),
+                InstructionFetcher = CreateInstructionFetcher(),
+                ExclusionFetcher = CreateExclusionFetcher(),
+                InstructionEvaluator = CreateInstructionEvaluator(),
+                Options = Substitute.For<IOptions<AiReviewOptions>>(),
+                Logger = NullLogger<ReviewOrchestrationService>.Instance,
+                AiRuntimeResolver = AiConnectionTestFactory.CreateChatRuntimeResolver(),
+                FileByFileReviewOrchestrator = fileByFileReviewOrchestrator,
+            }.Build();
         }
 
         public IReviewJobExecutionStore Jobs { get; }
@@ -263,16 +264,6 @@ public sealed class ReviewOrchestrationServiceAuthorRecordingTests
                     Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(ReviewExclusionRules.Empty));
             return fetcher;
-        }
-
-        private static IReviewRepositoryWorkspaceManager CreateWorkspaceManager()
-        {
-            var workspace = Substitute.For<IReviewRepositoryWorkspace>();
-            workspace.DisposeAsync().Returns(ValueTask.CompletedTask);
-            var manager = Substitute.For<IReviewRepositoryWorkspaceManager>();
-            manager.PrepareAsync(Arg.Any<ReviewRepositoryWorkspaceRequest>(), Arg.Any<CancellationToken>())
-                .Returns(new ReviewRepositoryWorkspacePreparationResult(workspace, null));
-            return manager;
         }
     }
 }

@@ -17,6 +17,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -274,23 +275,25 @@ public sealed class ReviewOrchestrationServicePublicationIdentityTests
             // A single attempt is the last attempt, so the first partial failure publishes the partial result.
             var options = Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { MaxFileReviewRetries = 1 });
 
-            var service = new ReviewOrchestrationService(
-                Substitute.For<IReviewJobExecutionStore>(),
-                prFetcher,
-                registry,
-                clientRegistry,
-                prScanRepository,
-                Substitute.For<IProtocolRecorder>(),
-                reviewContextToolsFactory,
-                instructionFetcher,
-                exclusionFetcher,
-                instructionEvaluator,
-                options,
-                log,
-                AiConnectionTestFactory.CreateChatRuntimeResolver(),
-                orchestrator,
-                workspaceManager: workspaceManager,
-                postedCommentOriginStore: origins);
+            var service = new ReviewOrchestrationServiceBuilder
+            {
+                Jobs = Substitute.For<IReviewJobExecutionStore>(),
+                PrFetcher = prFetcher,
+                ProviderRegistry = registry,
+                ClientRegistry = clientRegistry,
+                PrScanRepository = prScanRepository,
+                ProtocolRecorder = Substitute.For<IProtocolRecorder>(),
+                ReviewContextToolsFactory = reviewContextToolsFactory,
+                InstructionFetcher = instructionFetcher,
+                ExclusionFetcher = exclusionFetcher,
+                InstructionEvaluator = instructionEvaluator,
+                Options = options,
+                Logger = log,
+                AiRuntimeResolver = AiConnectionTestFactory.CreateChatRuntimeResolver(),
+                FileByFileReviewOrchestrator = orchestrator,
+                WorkspaceManager = workspaceManager,
+                PostedCommentOriginStore = origins,
+            }.Build();
 
             return new Harness(service, publication, origins, log, postedComments);
         }

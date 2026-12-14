@@ -3,7 +3,7 @@
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
 import { createAdminClient } from '@/services/api'
-import type { components } from '@/services/generated/openapi'
+import type { components } from '@/types'
 
 export type TenantBudgetOverview = components['schemas']['TenantBudgetOverviewDto']
 export type TenantBudgetOverviewClient = components['schemas']['TenantBudgetOverviewClientDto']

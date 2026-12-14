@@ -1,6 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Infrastructure.Tests.AI;
 using System.Data;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Ports;
@@ -40,6 +41,7 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Providers.Identity;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
 using MeisterDev.ProPR.Infrastructure.AI;
 using MeisterDev.ProPR.Infrastructure.Repositories;
@@ -93,14 +95,15 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
             resolver.ResolveChatRuntimeAsync(job.ClientId, Arg.Any<AiPurpose>(), Arg.Any<CancellationToken>()).Returns(runtime);
         }
 
-        var core = new ToolAwareAiReviewCore(chat, Options.Create(new AiReviewOptions { MaxIterations = 1 }), NullLogger<ToolAwareAiReviewCore>.Instance);
+        var core = TestToolAwareAiReviewCores.Create(
+            chat, Options.Create(new AiReviewOptions { MaxIterations = 1 }), NullLogger<ToolAwareAiReviewCore>.Instance);
         var captureStore = Substitute.For<IReviewFileResultStore>();
         ReviewFileResult? generated = null;
         captureStore.When(store => store.UpdateFileResultAsync(Arg.Any<ReviewFileResult>(), Arg.Any<CancellationToken>()))
             .Do(call => generated = call.Arg<ReviewFileResult>());
-        var reviewer = new FileReviewer(
+        var reviewer = TestFileReviewers.Create(
             null, core, Substitute.For<IProtocolRecorder>(), captureStore, new AiReviewOptions(),
-            NullLogger<FileByFileReviewOrchestrator>.Instance, null, null, tier ? resolver : null, null, null, null, null);
+            NullLogger<FileByFileReviewOrchestrator>.Instance, null, null, resolver, null, null, null, null);
         var file = new ChangedFile("a.cs", ChangeType.Edit, "one\ntwo\nthree", "@@ -1,3 +1,3 @@\n one\n-two\n+updated\n three");
         var pr = new PullRequest(job.OrganizationUrl, job.ProjectId, job.RepositoryId, "Repository", 42, 1, "Review", null, "feature", "main", [file]);
         var context = new ReviewSystemContext(null, [], null)

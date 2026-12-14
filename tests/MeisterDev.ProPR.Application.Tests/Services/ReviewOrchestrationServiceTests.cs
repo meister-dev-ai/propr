@@ -23,6 +23,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -281,38 +282,30 @@ public partial class ReviewOrchestrationServiceTests
             threadStatusWriter,
             threadReplyPublisher);
 
-        return new ReviewOrchestrationService(
-            jobs,
-            prFetcher,
-            providerRegistry,
-            clientRegistry,
-            prScanRepository,
-            protocolRecorder ?? Substitute.For<IProtocolRecorder>(),
-            reviewContextToolsFactoryResolved,
-            fetcher,
-            exclusionFetcherResolved,
-            evaluator,
-            Substitute.For<IOptions<AiReviewOptions>>(),
-            logger,
-            aiRuntimeResolver ?? AiConnectionTestFactory.CreateChatRuntimeResolver(),
-            orchestrator,
-            providerActivationService: providerActivationService,
-            workspaceManager: workspaceManager ?? CreateDefaultWorkspaceManager(),
-            scmConnectionRepository: scmConnectionRepository,
-            postedCommentOriginStore: postedCommentOriginStore,
-            admissionNotice: admissionNotice,
-            codeInsightFindingIngestionService: codeInsightFindingIngestionService,
-            skippedJobs: skippedJobs);
-    }
-
-    private static IReviewRepositoryWorkspaceManager CreateDefaultWorkspaceManager()
-    {
-        var workspace = Substitute.For<IReviewRepositoryWorkspace>();
-        workspace.DisposeAsync().Returns(ValueTask.CompletedTask);
-        var manager = Substitute.For<IReviewRepositoryWorkspaceManager>();
-        manager.PrepareAsync(Arg.Any<ReviewRepositoryWorkspaceRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new ReviewRepositoryWorkspacePreparationResult(workspace, null));
-        return manager;
+        return new ReviewOrchestrationServiceBuilder
+        {
+            Jobs = jobs,
+            PrFetcher = prFetcher,
+            ProviderRegistry = providerRegistry,
+            ClientRegistry = clientRegistry,
+            PrScanRepository = prScanRepository,
+            ProtocolRecorder = protocolRecorder ?? Substitute.For<IProtocolRecorder>(),
+            ReviewContextToolsFactory = reviewContextToolsFactoryResolved,
+            InstructionFetcher = fetcher,
+            ExclusionFetcher = exclusionFetcherResolved,
+            InstructionEvaluator = evaluator,
+            Options = Substitute.For<IOptions<AiReviewOptions>>(),
+            Logger = logger,
+            AiRuntimeResolver = aiRuntimeResolver ?? AiConnectionTestFactory.CreateChatRuntimeResolver(),
+            FileByFileReviewOrchestrator = orchestrator,
+            ProviderActivationService = providerActivationService,
+            WorkspaceManager = workspaceManager,
+            ScmConnectionRepository = scmConnectionRepository,
+            PostedCommentOriginStore = postedCommentOriginStore,
+            AdmissionNotice = admissionNotice,
+            CodeInsightFindingIngestionService = codeInsightFindingIngestionService,
+            SkippedJobs = skippedJobs,
+        }.Build();
     }
 
     private static Task AssertReviewPublishedAsync(
@@ -533,6 +526,105 @@ public partial class ReviewOrchestrationServiceTests
             Arg.Any<CancellationToken>());
     }
 
+    // Each file stays under the bound of three changed lines, but the pull request as a whole has six. The bound
+    // applies to the sum over all files.
+    [Fact]
+    public async Task ProcessAsync_ChangedLinesOverTheBoundOnlyInSum_RefusesTheReview()
+    {
+        var (jobs, orchestrator) = await ProcessWithAdmissionPolicyAsync(
+            new ReviewAdmissionPolicy(MaxChangedLines: 3),
+            new ChangedFile("a.cs", ChangeType.Edit, "a", "+a1\n+a2"),
+            new ChangedFile("b.cs", ChangeType.Edit, "b", "+b1\n+b2"),
+            new ChangedFile("c.cs", ChangeType.Edit, "c", "+c1\n-c2"));
+
+        await orchestrator.DidNotReceiveWithAnyArgs().ReviewAsync(default!, default!, default!, default, default);
+        await jobs.Received(1).SetAdmissionRefusedAsync(
+            Arg.Any<Guid>(),
+            Arg.Is<string>(reason => reason.Contains("6 changed lines", StringComparison.Ordinal)),
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    // Each diff has ten bytes and stays under the bound of 25 bytes, but the three diffs together have 30.
+    [Fact]
+    public async Task ProcessAsync_DiffBytesOverTheBoundOnlyInSum_RefusesTheReview()
+    {
+        var (jobs, orchestrator) = await ProcessWithAdmissionPolicyAsync(
+            new ReviewAdmissionPolicy(MaxDiffBytes: 25),
+            new ChangedFile("a.cs", ChangeType.Edit, "a", "+aaaaaaaaa"),
+            new ChangedFile("b.cs", ChangeType.Edit, "b", "+bbbbbbbbb"),
+            new ChangedFile("c.cs", ChangeType.Edit, "c", "+ccccccccc"));
+
+        await orchestrator.DidNotReceiveWithAnyArgs().ReviewAsync(default!, default!, default!, default, default);
+        await jobs.Received(1).SetAdmissionRefusedAsync(
+            Arg.Any<Guid>(),
+            Arg.Is<string>(reason => reason.Contains("the diff is 30 bytes", StringComparison.Ordinal)),
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    // The repository uses the built-in exclusion rules, which exclude a migration designer file from review. The
+    // excluded file does not count against the bound of one changed file.
+    [Fact]
+    public async Task ProcessAsync_ExcludedFileDoesNotCountAgainstTheChangedFileBound()
+    {
+        var (jobs, orchestrator) = await ProcessWithAdmissionPolicyAsync(
+            new ReviewAdmissionPolicy(MaxChangedFiles: 1),
+            ReviewExclusionRules.Default,
+            new ChangedFile("src/a.cs", ChangeType.Edit, "a", "+a"),
+            new ChangedFile("src/Migrations/20260101_Init.Designer.cs", ChangeType.Edit, "m", "+m"));
+
+        await jobs.DidNotReceiveWithAnyArgs().SetAdmissionRefusedAsync(default, default!, default, default);
+        await orchestrator.Received(1).ReviewAsync(
+            Arg.Any<ReviewJob>(), Arg.Any<PullRequest>(), Arg.Any<ReviewSystemContext>(),
+            Arg.Any<CancellationToken>(), Arg.Any<IChatClient?>());
+    }
+
+    private static async Task<(IReviewJobExecutionStore Jobs, IFileByFileReviewOrchestrator Orchestrator)>
+        ProcessWithAdmissionPolicyAsync(ReviewAdmissionPolicy policy, params ChangedFile[] changedFiles)
+    {
+        return await ProcessWithAdmissionPolicyAsync(policy, ReviewExclusionRules.Empty, changedFiles);
+    }
+
+    private static async Task<(IReviewJobExecutionStore Jobs, IFileByFileReviewOrchestrator Orchestrator)>
+        ProcessWithAdmissionPolicyAsync(
+            ReviewAdmissionPolicy policy,
+            ReviewExclusionRules exclusionRules,
+            params ChangedFile[] changedFiles)
+    {
+        var (jobs, prFetcher, orchestrator, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) =
+            CreateDeps();
+
+        var job = CreateJob();
+        var pr = CreatePullRequest() with { ChangedFiles = changedFiles.ToList().AsReadOnly() };
+        SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
+        clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(policy);
+        jobs.SetAdmissionRefusedAsync(job.Id, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
+        prFetcher.FetchAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
+                Arg.Any<int?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>(), Arg.Any<ReviewRevision?>(),
+                Arg.Any<IReviewRepositoryWorkspace?>())
+            .Returns(pr);
+        orchestrator.ReviewAsync(
+                Arg.Any<ReviewJob>(), Arg.Any<PullRequest>(), Arg.Any<ReviewSystemContext>(),
+                Arg.Any<CancellationToken>(), Arg.Any<IChatClient?>())
+            .Returns(CreateReviewResult());
+        var exclusionFetcher = Substitute.For<IRepositoryExclusionFetcher>();
+        exclusionFetcher
+            .FetchAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Guid?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(exclusionRules);
+
+        var service = CreateService(
+            jobs, prFetcher, orchestrator, commentPoster, reviewerManager, clientRegistry, prScanRepository, logger,
+            exclusionFetcher: exclusionFetcher,
+            admissionNotice: Substitute.For<IReviewAdmissionNotice>());
+
+        await service.ProcessAsync(job, CancellationToken.None);
+        return (jobs, orchestrator);
+    }
+
     // The bound rides on the preparation request, because the transfer it stops happens there. Nothing on this
     // path can weigh a repository before it is fetched.
     [Fact]
@@ -559,7 +651,7 @@ public partial class ReviewOrchestrationServiceTests
                 Arg.Any<CancellationToken>(), Arg.Any<IChatClient?>())
             .Returns(CreateReviewResult());
 
-        var workspaceManager = CreateDefaultWorkspaceManager();
+        var workspaceManager = ReviewOrchestrationServiceBuilder.PreparedWorkspaces();
         var service = CreateService(
             jobs, prFetcher, orchestrator, commentPoster, reviewerManager, clientRegistry, prScanRepository, logger,
             workspaceManager: workspaceManager);
@@ -2051,7 +2143,6 @@ public partial class ReviewOrchestrationServiceTests
                 Arg.Any<CancellationToken>());
     }
 
-
     [Fact]
     public async Task ProcessAsync_SummaryOnlyReviewWithNoComments_PublishesSummaryWithoutThreads()
     {
@@ -2103,7 +2194,6 @@ public partial class ReviewOrchestrationServiceTests
             result => result.Comments.Count == 0
                       && result.Summary.Contains("blocked by a known invariant", StringComparison.Ordinal));
     }
-
 
     [Fact]
     public async Task ProcessAsync_VerificationAlignedSummary_PublishesOnlyThreadCommentsWhilePreservingSummaryText()
@@ -2157,7 +2247,6 @@ public partial class ReviewOrchestrationServiceTests
                       && result.Comments[0].Message == "Confirmed null dereference in ExecuteAsync."
                       && result.Summary.Contains("Potential architecture concern noted", StringComparison.Ordinal));
     }
-
 
     [Fact]
     public async Task ProcessAsync_CompletedPrAtFetchTime_CallsSetFailedWithoutCallingAi()
@@ -2397,6 +2486,7 @@ public partial class ReviewOrchestrationServiceTests
         prScanRepository.GetAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<ReviewPrScan?>(existingScan));
 
+        var skippedJobs = ReviewOrchestrationServiceBuilder.DeletingSkippedJobs();
         var service = CreateService(
             jobs,
             prFetcher,
@@ -2405,14 +2495,14 @@ public partial class ReviewOrchestrationServiceTests
             reviewerManager,
             clientRegistry,
             prScanRepository,
-            logger);
+            logger, skippedJobs: skippedJobs);
 
         await service.ProcessAsync(job, CancellationToken.None);
 
         // AI review must NOT be called (no new commits or replies)
         await orchestrator.DidNotReceiveWithAnyArgs().ReviewAsync(null!, null!, null!, Arg.Any<CancellationToken>());
         // Job must be deleted — no DB row should remain for an idle cycle
-        await jobs.Received(1).DeleteAsync(job.Id, Arg.Any<CancellationToken>());
+        await skippedJobs.Received(1).DeleteAndSaveReviewWatermarkAsync(job, Arg.Any<string>(), Arg.Any<CancellationToken>());
         await jobs.DidNotReceive().SetResultAsync(Arg.Any<Guid>(), Arg.Any<ReviewResult>());
         await jobs.DidNotReceive().SetFailedAsync(Arg.Any<Guid>(), Arg.Any<string>());
     }
@@ -2451,6 +2541,7 @@ public partial class ReviewOrchestrationServiceTests
                 Arg.Any<IChatClient?>())
             .Returns(emptyResult);
 
+        var skippedJobs = ReviewOrchestrationServiceBuilder.DeletingSkippedJobs();
         var service = CreateService(
             jobs,
             prFetcher,
@@ -2459,14 +2550,14 @@ public partial class ReviewOrchestrationServiceTests
             reviewerManager,
             clientRegistry,
             prScanRepository,
-            logger);
+            logger, skippedJobs: skippedJobs);
 
         await service.ProcessAsync(job, CancellationToken.None);
 
         // No comment should be posted for an empty review
         await AssertReviewNotPublishedAsync(commentPoster);
         // Job must be deleted — empty review is treated as no-op
-        await jobs.Received(1).DeleteAsync(job.Id, Arg.Any<CancellationToken>());
+        await skippedJobs.Received(1).DeleteAndSaveReviewWatermarkAsync(job, Arg.Any<string>(), Arg.Any<CancellationToken>());
         await jobs.DidNotReceive().SetResultAsync(Arg.Any<Guid>(), Arg.Any<ReviewResult>());
         await jobs.DidNotReceive().SetFailedAsync(Arg.Any<Guid>(), Arg.Any<string>());
     }
@@ -4191,6 +4282,7 @@ public partial class ReviewOrchestrationServiceTests
         var priorJob = BuildPriorJob(job, 1, "src/Alpha.cs", "src/Beta.cs");
         SetupReusableBaselineReturns(jobs, priorJob);
 
+        var skippedJobs = ReviewOrchestrationServiceBuilder.DeletingSkippedJobs();
         var sut = CreateService(
             jobs,
             prFetcher,
@@ -4199,7 +4291,7 @@ public partial class ReviewOrchestrationServiceTests
             reviewerManager,
             clientRegistry,
             prScanRepository,
-            logger);
+            logger, skippedJobs: skippedJobs);
 
         // Act
         await sut.ProcessAsync(job, CancellationToken.None);
@@ -4213,7 +4305,7 @@ public partial class ReviewOrchestrationServiceTests
                 Arg.Any<CancellationToken>());
 
         // Assert: job was deleted (no new comments to post)
-        await jobs.Received(1).DeleteAsync(job.Id, Arg.Any<CancellationToken>());
+        await skippedJobs.Received(1).DeleteAndSaveReviewWatermarkAsync(job, Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -4422,6 +4514,7 @@ public partial class ReviewOrchestrationServiceTests
                 Arg.Any<IReviewRepositoryWorkspace?>())
             .Returns(activePr);
 
+        var skippedJobs = ReviewOrchestrationServiceBuilder.DeletingSkippedJobs();
         var sut = CreateService(
             jobs,
             prFetcher,
@@ -4430,7 +4523,7 @@ public partial class ReviewOrchestrationServiceTests
             reviewerManager,
             clientRegistry,
             prScanRepository,
-            logger);
+            logger, skippedJobs: skippedJobs);
 
         await sut.ProcessAsync(job, CancellationToken.None);
 
@@ -4441,7 +4534,7 @@ public partial class ReviewOrchestrationServiceTests
                 Arg.Any<ReviewSystemContext>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<IChatClient?>());
-        await jobs.Received().DeleteAsync(job.Id, Arg.Any<CancellationToken>());
+        await skippedJobs.Received(1).DeleteAndSaveReviewWatermarkAsync(job, Arg.Any<string>(), Arg.Any<CancellationToken>());
         await AssertReviewNotPublishedAsync(commentPoster);
     }
 

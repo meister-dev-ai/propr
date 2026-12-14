@@ -67,7 +67,7 @@ public sealed class ToolAwareAiReviewCoreKnowledgeToolTests
                 return Task.FromResult(CreateFinalReviewResponse("Knowledge grounded review."));
             });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -115,7 +115,7 @@ public sealed class ToolAwareAiReviewCoreKnowledgeToolTests
                 return Task.FromResult(CreateFinalReviewResponse("No direct knowledge entry found."));
             });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -162,7 +162,7 @@ public sealed class ToolAwareAiReviewCoreKnowledgeToolTests
                 return Task.FromResult(CreateFinalReviewResponse("Knowledge unavailable, continued review."));
             });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());

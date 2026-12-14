@@ -8,7 +8,7 @@
  */
 
 import { createAdminClient, getApiErrorMessage } from '@/services/api'
-import type { components } from '@/services/generated/openapi'
+import type { components } from '@/types'
 
 export type LogicalModelResponse = components['schemas']['LogicalModelResponse']
 export type LogicalModelWriteRequest = components['schemas']['LogicalModelWriteRequest']

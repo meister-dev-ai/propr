@@ -124,9 +124,10 @@ public sealed class ReviewSystemContext
         new Dictionary<string, string>();
 
     /// <summary>
-    ///     When non-null, <c>ToolAwareAiReviewCore</c> uses this client instead of its injected default.
-    ///     Set by <c>FileByFileReviewOrchestrator</c> when a tier-specific AI connection is configured
-    ///     for the file's <see cref="PerFileReviewHint.ComplexityTier" />.
+    ///     The chat client that <c>ToolAwareAiReviewCore</c> reviews with. The review core has no client of its own and
+    ///     fails when this value is null. <c>FileReviewer</c> sets the client of the AI connection configured for the
+    ///     file's <see cref="PerFileReviewHint.ComplexityTier" />, or the active connection of the client when no tier
+    ///     connection is configured.
     /// </summary>
     public IChatClient? TierChatClient { get; set; }
 

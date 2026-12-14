@@ -15,6 +15,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -53,18 +54,6 @@ public class ReviewOrchestrationServiceReasoningCaptureTests
             .Returns(ReasoningCapturePolicy.InstallationDefault);
 
         var capturedContext = await RunAsync(job, prFetcher, clientRegistry, prScanRepository, policies);
-
-        Assert.NotNull(capturedContext);
-        Assert.Null(capturedContext!.CaptureReasoning);
-    }
-
-    // The offline and minimal wirings compose no policy provider at all.
-    [Fact]
-    public async Task ProcessAsync_WithoutAPolicyProvider_LeavesTheContextValueUnset()
-    {
-        var (job, prFetcher, clientRegistry, prScanRepository) = BuildDefaults();
-
-        var capturedContext = await RunAsync(job, prFetcher, clientRegistry, prScanRepository, policies: null);
 
         Assert.NotNull(capturedContext);
         Assert.Null(capturedContext!.CaptureReasoning);
@@ -132,7 +121,7 @@ public class ReviewOrchestrationServiceReasoningCaptureTests
         IPullRequestFetcher prFetcher,
         IClientRegistry clientRegistry,
         IReviewPrScanRepository prScanRepository,
-        ITenantReasoningCapturePolicyProvider? policies)
+        ITenantReasoningCapturePolicyProvider policies)
     {
         var orchestrator = Substitute.For<IFileByFileReviewOrchestrator>();
         ReviewSystemContext? capturedContext = null;
@@ -156,7 +145,7 @@ public class ReviewOrchestrationServiceReasoningCaptureTests
         IFileByFileReviewOrchestrator orchestrator,
         IClientRegistry clientRegistry,
         IReviewPrScanRepository prScanRepository,
-        ITenantReasoningCapturePolicyProvider? policies)
+        ITenantReasoningCapturePolicyProvider policies)
     {
         var reviewContextToolsFactory = Substitute.For<IReviewContextToolsFactory>();
         reviewContextToolsFactory
@@ -193,23 +182,24 @@ public class ReviewOrchestrationServiceReasoningCaptureTests
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(ReviewExclusionRules.Empty));
 
-        return new ReviewOrchestrationService(
-            Substitute.For<IReviewJobExecutionStore>(),
-            prFetcher,
-            CreateProviderRegistry(),
-            clientRegistry,
-            prScanRepository,
-            Substitute.For<IProtocolRecorder>(),
-            reviewContextToolsFactory,
-            instructionFetcher,
-            exclusionFetcher,
-            instructionEvaluator,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<ReviewOrchestrationService>>(),
-            AiConnectionTestFactory.CreateChatRuntimeResolver(),
-            orchestrator,
-            workspaceManager: CreateWorkspaceManager(),
-            reasoningCapturePolicies: policies);
+        return new ReviewOrchestrationServiceBuilder
+        {
+            Jobs = Substitute.For<IReviewJobExecutionStore>(),
+            PrFetcher = prFetcher,
+            ProviderRegistry = CreateProviderRegistry(),
+            ClientRegistry = clientRegistry,
+            PrScanRepository = prScanRepository,
+            ProtocolRecorder = Substitute.For<IProtocolRecorder>(),
+            ReviewContextToolsFactory = reviewContextToolsFactory,
+            InstructionFetcher = instructionFetcher,
+            ExclusionFetcher = exclusionFetcher,
+            InstructionEvaluator = instructionEvaluator,
+            Options = Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
+            Logger = Substitute.For<ILogger<ReviewOrchestrationService>>(),
+            AiRuntimeResolver = AiConnectionTestFactory.CreateChatRuntimeResolver(),
+            FileByFileReviewOrchestrator = orchestrator,
+            ReasoningCapturePolicies = policies,
+        }.Build();
     }
 
     private static IScmProviderRegistry CreateProviderRegistry()
@@ -240,16 +230,6 @@ public class ReviewOrchestrationServiceReasoningCaptureTests
         registry.GetReviewAssignmentService(Arg.Any<ScmProvider>()).Returns(reviewerManager);
         registry.GetRegisteredCapabilities(Arg.Any<ScmProvider>()).Returns(["reviewAssignment"]);
         return registry;
-    }
-
-    private static IReviewRepositoryWorkspaceManager CreateWorkspaceManager()
-    {
-        var workspace = Substitute.For<IReviewRepositoryWorkspace>();
-        workspace.DisposeAsync().Returns(ValueTask.CompletedTask);
-        var manager = Substitute.For<IReviewRepositoryWorkspaceManager>();
-        manager.PrepareAsync(Arg.Any<ReviewRepositoryWorkspaceRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new ReviewRepositoryWorkspacePreparationResult(workspace, null));
-        return manager;
     }
 
     private static (ReviewJob job, IPullRequestFetcher prFetcher, IClientRegistry clientRegistry,

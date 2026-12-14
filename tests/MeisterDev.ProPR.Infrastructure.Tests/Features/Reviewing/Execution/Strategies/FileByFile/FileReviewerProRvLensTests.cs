@@ -80,7 +80,7 @@ public sealed class FileReviewerProRvLensTests
                 return new ReviewResult("summary", [comment]);
             });
 
-        return new FileReviewer(
+        return TestFileReviewers.Create(
             null,
             this._aiCore,
             this._recorder,

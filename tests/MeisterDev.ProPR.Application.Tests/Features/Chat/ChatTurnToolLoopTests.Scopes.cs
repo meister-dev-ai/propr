@@ -112,7 +112,7 @@ public sealed partial class ChatTurnToolLoopTests
         Assert.Equal($"{ChatCodes.ExecutionStoppedMessage} The plan allows no further answers.", end.ErrorMessage);
         Assert.Null(this._executionScopes.Current);
         await this._admission.DidNotReceive()
-            .AdmitChatTurnAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ChatIndexedPullRequest?>(), Arg.Any<CancellationToken>());
+            .AdmitChatTurnAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ExecutionPullRequest?>(), Arg.Any<CancellationToken>());
     }
 
     private void GivenBudget(BudgetCaps caps, decimal spentUsd)

@@ -1,7 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-namespace MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
+namespace MeisterDev.ProPR.Domain.ValueObjects;
 
 /// <summary>Stable identifiers for published review pipeline profiles.</summary>
 public static class ReviewPipelineProfileCatalog

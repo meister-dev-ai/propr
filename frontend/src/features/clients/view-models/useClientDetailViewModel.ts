@@ -7,7 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { createAdminClient } from '@/services/api'
 import { useSession } from '@/composables/useSession'
 import { RoleLevel } from '@/composables/roles'
-import type { components } from '@/services/generated/openapi'
+import type { components } from '@/types'
 import {
   applyRowDestinations,
   rowDestinations,

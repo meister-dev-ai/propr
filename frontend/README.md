@@ -45,6 +45,17 @@ Run type-checking:
 npm run type-check
 ```
 
+Run ESLint and Stylelint:
+
+```bash
+npm run lint:js
+npm run lint:css
+```
+
+ESLint reports only violations that are not listed in `eslint-suppressions.json`. The list holds the violations that
+existed when ESLint was introduced. After fixing listed violations, `npm run lint:js -- --prune-suppressions` removes
+their entries.
+
 Run Playwright E2E:
 
 ```bash

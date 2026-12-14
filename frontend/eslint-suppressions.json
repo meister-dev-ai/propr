@@ -1,0 +1,292 @@
+{
+  "src/app/router/__tests__/signInDestinationRoutes.spec.ts": {
+    "vitest/expect-expect": {
+      "count": 2
+    }
+  },
+  "src/components/ConnectionDiscoveryFields.vue": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/components/CrawlConfigForm.vue": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 8
+    }
+  },
+  "src/components/OverflowMenu.vue": {
+    "@typescript-eslint/no-unused-expressions": {
+      "count": 1
+    }
+  },
+  "src/components/ProviderConnectionForm.vue": {
+    "vue/no-mutating-props": {
+      "count": 14
+    }
+  },
+  "src/components/ProviderScopePicker.vue": {
+    "vue/no-mutating-props": {
+      "count": 5
+    }
+  },
+  "src/components/WebhookConfigForm.vue": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 7
+    }
+  },
+  "src/components/forms/ToggleField.vue": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/features/auth/__tests__/extensionSignInContinuation.spec.ts": {
+    "vitest/no-conditional-expect": {
+      "count": 1
+    }
+  },
+  "src/features/chat/__tests__/ChatSetupDialog.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/features/chat/__tests__/useChatPanel.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "src/features/chat/__tests__/useChatTurnEvents.spec.ts": {
+    "vitest/no-conditional-expect": {
+      "count": 2
+    }
+  },
+  "src/features/chat/components/ChatPanel.vue": {
+    "vue/no-mutating-props": {
+      "count": 3
+    }
+  },
+  "src/features/chat/definitions/__tests__/AiDefinitionsPanel.spec.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "src/features/chat/definitions/__tests__/AiSkillPackage.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/features/clients/components/ClientAiConnectionsTab.vue": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "src/features/clients/components/ClientProCursorTab.vue": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    }
+  },
+  "src/features/clients/components/ClientProviderConnectionsTab.vue": {
+    "vue/no-dupe-keys": {
+      "count": 1
+    }
+  },
+  "src/features/clients/components/__tests__/ClientSpendTab.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "src/features/clients/components/__tests__/useClientAiConnectionsTab.probe.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "src/features/clients/components/useClientProCursorTab.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/features/code-insights/__tests__/ReviewerPerformanceExplorer.spec.ts": {
+    "vitest/no-conditional-expect": {
+      "count": 13
+    }
+  },
+  "src/features/code-insights/__tests__/ReviewerPerformanceWorkspace.spec.ts": {
+    "vitest/no-conditional-expect": {
+      "count": 11
+    }
+  },
+  "src/features/job-protocol/components/JobProtocolEventModal.vue": {
+    "vue/no-mutating-props": {
+      "count": 1
+    }
+  },
+  "src/features/job-protocol/components/JobProtocolSummaryModal.vue": {
+    "vue/no-mutating-props": {
+      "count": 3
+    }
+  },
+  "src/features/job-protocol/components/JobProtocolSummaryTab.vue": {
+    "vue/no-mutating-props": {
+      "count": 8
+    }
+  },
+  "src/features/job-protocol/components/JobProtocolTraceTab.vue": {
+    "vue/no-mutating-props": {
+      "count": 9
+    }
+  },
+  "src/features/pull-requests/components/PullRequestBatchDialog.vue": {
+    "vue/no-mutating-props": {
+      "count": 1
+    }
+  },
+  "src/features/pull-requests/components/PullRequestReviewSubmitDialog.vue": {
+    "vue/no-mutating-props": {
+      "count": 1
+    }
+  },
+  "src/features/pull-requests/components/PullRequestReviewsTab.vue": {
+    "vue/no-dupe-keys": {
+      "count": 1
+    }
+  },
+  "src/features/pull-requests/views/PullRequestView.vue": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/features/reviews/components/RetainedFileList.vue": {
+    "vue/no-dupe-keys": {
+      "count": 2
+    }
+  },
+  "src/features/tenants/components/TenantModelCatalogSection.vue": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/features/thread-memory/views/ThreadMemoryView.vue": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/mocks/__tests__/chatSettingsMocks.spec.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "vitest/no-conditional-expect": {
+      "count": 2
+    }
+  },
+  "src/mocks/__tests__/pullRequestHubActionMocks.spec.ts": {
+    "vitest/valid-expect": {
+      "count": 2
+    }
+  },
+  "src/mocks/__tests__/pullRequestViewMocks.spec.ts": {
+    "vitest/valid-expect": {
+      "count": 8
+    }
+  },
+  "src/mocks/aiDefinitionMocks.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
+    }
+  },
+  "src/mocks/chatConversationMocks.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/mocks/chatSettingsMocks.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 10
+    }
+  },
+  "src/mocks/handlers.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 94
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 4
+    },
+    "prefer-const": {
+      "count": 10
+    }
+  },
+  "src/mocks/reviewerPerformance.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "src/services/__tests__/licensingService.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/services/codeInsightsAnalyticsService.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 5
+    }
+  },
+  "src/services/providerOperationsService.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/services/pullRequestViewService.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/views/__tests__/ClientDetailView.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 4
+    }
+  },
+  "src/views/__tests__/TenantDirectoryView.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "tests/components/ConfirmDialog.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/features/settings/useSettingsViewModel.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/features/tenants/useTenantDirectoryViewModel.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "tests/services/proCursorService.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/setup.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/views/JobProtocolView.spec.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 4
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    }
+  },
+  "tests/views/LoginView.spec.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  }
+}

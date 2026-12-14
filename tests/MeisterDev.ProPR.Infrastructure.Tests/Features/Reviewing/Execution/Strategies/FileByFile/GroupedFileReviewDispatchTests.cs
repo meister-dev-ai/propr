@@ -352,7 +352,7 @@ public sealed class GroupedFileReviewDispatchTests
         recorder.BeginAsync(
             job.Id, 1, "Group 1", null, Arg.Any<AiConnectionModelCategory?>(), Arg.Any<string?>(),
             Arg.Any<CancellationToken>(), ReviewPassKind.Baseline, logicalModelName: Arg.Any<string?>()).Returns(groupProtocolId);
-        var reviewer = new FileReviewer(
+        var reviewer = TestFileReviewers.Create(
             null, core, recorder, repo, options, NullLogger<FileByFileReviewOrchestrator>.Instance, pipeline, null, null, null, null, null, null,
             complexityClassifier: classifier,
             structuralAnalyzer: analyzer ?? new RoslynSyntaxStructuralAnalyzer(

@@ -6,6 +6,7 @@ using MeisterDev.ProPR.Application.Features.Admission;
 using MeisterDev.ProPR.Application.Features.Budgeting;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
+using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Strategies.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.ThreadMemory.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Threads.Ports;
@@ -184,15 +185,16 @@ public static class ReviewingModuleServiceCollectionExtensions
         services.TryAddSingleton(_ => new HandlebarsPromptRenderer());
 
         services.AddSingleton<ApplicationIAiReviewCore>(sp => new ToolAwareAiReviewCore(
-            null,
             sp.GetRequiredService<IOptions<AiReviewOptions>>(),
             sp.GetRequiredService<ILogger<ToolAwareAiReviewCore>>(),
-            sp.GetService<IManagedReviewSessionTransportFactory>()));
+            sp.GetRequiredService<IManagedReviewSessionTransportFactory>()));
         services.TryAddSingleton<IManagedReviewSessionTransportFactory, ManagedReviewSessionTransportFactory>();
         services.AddScoped<IReviewComplexityClassifier, ReviewTriageClassifier>();
         // The runner mirrors this composition in RunnerReviewPipeline, substituting only at the edges. A
         // collaborator added here must be given a disposition there as well, supplied, equivalent or absent,
         // and RunnerReviewPipelineTests fails until it is.
+        // The provider registry, the logical-model resolver and the exposure collector read the database, so a host
+        // without one runs the review without them. Every other collaborator is registered in both cases.
         services.AddScoped<FileReviewer>(sp => new FileReviewer(
             sp.GetService<IScmProviderRegistry>(),
             sp.GetRequiredService<ApplicationIAiReviewCore>(),
@@ -200,40 +202,30 @@ public static class ReviewingModuleServiceCollectionExtensions
             sp.GetRequiredService<IJobRepository>(),
             sp.GetRequiredService<IOptions<AiReviewOptions>>().Value,
             sp.GetRequiredService<ILogger<FileByFileReviewOrchestrator>>(),
-            sp.GetService<IReviewPipeline<PerFileReviewContext>>(),
-            sp.GetService<IThreadMemoryService>(),
-            sp.GetService<IAiRuntimeResolver>(),
-            sp.GetService<CommentRelevanceFilterExecutor>(),
+            sp.GetRequiredService<IReviewPipeline<PerFileReviewContext>>(),
+            sp.GetRequiredService<IThreadMemoryService>(),
+            sp.GetRequiredService<IAiRuntimeResolver>(),
+            sp.GetRequiredService<CommentRelevanceFilterExecutor>(),
             sp.GetServices<IReviewInvariantFactProvider>(),
-            sp.GetService<LocalReviewVerificationExecutor>(),
-            sp.GetService<IReviewPipelineProfileProvider>(),
-            sp.GetService<IProRVPrefilter>(),
-            sp.GetService<IReviewComplexityClassifier>(),
+            sp.GetRequiredService<LocalReviewVerificationExecutor>(),
+            sp.GetRequiredService<IReviewPipelineProfileProvider>(),
+            sp.GetRequiredService<IProRVPrefilter>(),
+            sp.GetRequiredService<IReviewComplexityClassifier>(),
             sp.GetService<ILogicalModelResolver>(),
             // The same structural analyzer the context stages use, so a finding can name the definition it sits in.
-            sp.GetService<IStructuralCodeAnalyzer>(),
-            exposureCollector: sp.GetService<ICodeInsightReviewExposureCollector>()));
+            sp.GetRequiredService<IStructuralCodeAnalyzer>(),
+            sp.GetService<ICodeInsightReviewExposureCollector>()));
         services.AddScoped<IFileByFileReviewOrchestrator>(sp => new FileByFileReviewOrchestrator(
-            sp.GetRequiredService<IProtocolRecorder>(),
             sp.GetRequiredService<IJobRepository>(),
             null,
-            sp.GetRequiredService<IOptions<AiReviewOptions>>(),
             sp.GetRequiredService<ILogger<FileByFileReviewOrchestrator>>(),
             sp.GetRequiredService<FileReviewer>(),
-            sp.GetService<FileReviewDispatchPlanner>(),
-            sp.GetService<ReviewSynthesisExecutor>(),
-            sp.GetService<CandidateFindingFactory>(),
-            sp.GetService<QualityFilterExecutor>(),
-            sp.GetService<PrLevelReviewVerificationExecutor>(),
-            sp.GetService<IAiRuntimeResolver>(),
-            sp.GetService<IDeterministicReviewFindingGate>(),
-            sp.GetServices<IReviewInvariantFactProvider>(),
-            sp.GetService<IReviewClaimExtractor>(),
-            sp.GetService<ISummaryReconciliationService>(),
+            sp.GetRequiredService<FileReviewDispatchPlanner>(),
+            sp.GetRequiredService<ReviewSynthesisExecutor>(),
+            sp.GetRequiredService<QualityFilterExecutor>(),
+            sp.GetRequiredService<IAiRuntimeResolver>(),
             // Lazy: resolved only when a pr_wide-scope pass entry runs, after this orchestrator is constructed, so
             // the PR-wide generator's dependency back on the file-by-file orchestrator does not form a DI cycle.
-            // The structural analyzer reaches the review through the FileReviewer above: this orchestrator never
-            // resolves a definition itself.
             () => sp.GetService<IPrWideCandidateGenerator>(),
             sp.GetService<ILogicalModelResolver>()));
         if (!hasDatabase)

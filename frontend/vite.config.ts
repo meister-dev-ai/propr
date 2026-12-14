@@ -89,6 +89,10 @@ export default defineConfig(({ mode }) => {
       coverage: {
         provider: 'v8',
         reporter: ['text', 'json', 'html'],
+        // Without an include list, the report lists only the modules a test imports, and the coverage check of the
+        // changed lines does not count a changed module that no test imports.
+        include: ['src/**/*.{ts,vue}'],
+        exclude: ['src/types/index.ts', 'src/mocks/**', 'src/**/*.d.ts', 'src/**/__tests__/**', 'src/**/*.spec.ts'],
       },
     },
   }

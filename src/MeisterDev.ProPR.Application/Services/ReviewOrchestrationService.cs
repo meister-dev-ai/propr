@@ -54,27 +54,27 @@ public sealed partial class ReviewOrchestrationService(
     ILogger<ReviewOrchestrationService> logger,
     IAiRuntimeResolver aiRuntimeResolver,
     IFileByFileReviewOrchestrator fileByFileReviewOrchestrator,
-    IPromptOverrideService? promptOverrideService = null,
-    IProviderActivationService? providerActivationService = null,
-    IReviewRepositoryWorkspaceManager? workspaceManager = null,
-    IClientScmConnectionRepository? scmConnectionRepository = null,
-    IReviewArchiveIngestionService? reviewArchiveIngestionService = null,
-    IPostedCommentOriginStore? postedCommentOriginStore = null,
-    ICodeInsightFindingIngestionService? codeInsightFindingIngestionService = null,
-    IBudgetCapsProvider? budgetCapsProvider = null,
-    IReviewSpendAccumulator? spendAccumulator = null,
-    IBudgetScopeAccessor? budgetScopeAccessor = null,
-    IBudgetEventPublisher? budgetEventPublisher = null,
-    IPostedFindingIndex? postedFindingIndex = null,
-    IReviewJobLeaseStore? leaseStore = null,
-    IOptions<PublicApplicationOptions>? publicApplicationOptions = null,
-    ITenantReasoningCapturePolicyProvider? reasoningCapturePolicies = null,
-    IReviewAdmissionNotice? admissionNotice = null,
-    IExecutionScopeAccessor? executionScopeAccessor = null,
-    IExecutionAdmission? executionAdmission = null,
-    IFindingTypeVocabularyProvider? findingTypeVocabularyProvider = null,
-    IReviewTimeLimitReader? timeLimits = null,
-    ISkippedReviewJobStore? skippedJobs = null) : IReviewJobProcessor, IReviewResultPublisher
+    IPromptOverrideService promptOverrideService,
+    IProviderActivationService providerActivationService,
+    IReviewRepositoryWorkspaceManager workspaceManager,
+    IClientScmConnectionRepository scmConnectionRepository,
+    IReviewArchiveIngestionService reviewArchiveIngestionService,
+    IPostedCommentOriginStore postedCommentOriginStore,
+    ICodeInsightFindingIngestionService codeInsightFindingIngestionService,
+    IBudgetCapsProvider budgetCapsProvider,
+    IReviewSpendAccumulator spendAccumulator,
+    IBudgetScopeAccessor budgetScopeAccessor,
+    IBudgetEventPublisher budgetEventPublisher,
+    IPostedFindingIndex postedFindingIndex,
+    IReviewJobLeaseStore leaseStore,
+    IOptions<PublicApplicationOptions> publicApplicationOptions,
+    ITenantReasoningCapturePolicyProvider reasoningCapturePolicies,
+    IReviewAdmissionNotice admissionNotice,
+    IExecutionScopeAccessor executionScopeAccessor,
+    IExecutionAdmission executionAdmission,
+    IFindingTypeVocabularyProvider findingTypeVocabularyProvider,
+    IReviewTimeLimitReader timeLimits,
+    ISkippedReviewJobStore skippedJobs) : IReviewJobProcessor, IReviewResultPublisher
 {
     private const string LocalWorkspacePreparedEventName = "local_workspace_prepared";
     private const string LocalWorkspaceFailedEventName = "local_workspace_failed";
@@ -98,7 +98,7 @@ public sealed partial class ReviewOrchestrationService(
     /// <summary>Processes the given review job end-to-end.</summary>
     public async Task ProcessAsync(ReviewJob job, CancellationToken ct)
     {
-        if (providerActivationService is not null && !await providerActivationService.IsEnabledAsync(job.Provider, ct))
+        if (!await providerActivationService.IsEnabledAsync(job.Provider, ct))
         {
             await jobs.SetFailedAsync(
                 job.Id,
@@ -116,10 +116,10 @@ public sealed partial class ReviewOrchestrationService(
         }
 
         var budgetScope = await this.TryCreateBudgetScopeAsync(job, ct);
-        using var budgetScopeHandle = budgetScope is null ? null : budgetScopeAccessor!.BeginScope(budgetScope);
+        using var budgetScopeHandle = budgetScope is null ? null : budgetScopeAccessor.BeginScope(budgetScope);
 
         var executionScope = await this.TryCreateExecutionScopeAsync(job, ct);
-        using var executionScopeHandle = executionScope is null ? null : executionScopeAccessor!.BeginScope(executionScope);
+        using var executionScopeHandle = executionScope is null ? null : executionScopeAccessor.BeginScope(executionScope);
 
         ReviewPipelineResult? pipelineResult = null;
 
@@ -234,11 +234,6 @@ public sealed partial class ReviewOrchestrationService(
 
     private async Task<BudgetScope?> TryCreateBudgetScopeAsync(ReviewJob job, CancellationToken ct)
     {
-        if (budgetScopeAccessor is null || budgetCapsProvider is null || spendAccumulator is null)
-        {
-            return null;
-        }
-
         var caps = await budgetCapsProvider.GetCapsAsync(job.ClientId, ct);
         if (!caps.AnyConfigured)
         {
@@ -258,7 +253,7 @@ public sealed partial class ReviewOrchestrationService(
     /// </summary>
     private async Task<ExecutionScope?> TryCreateExecutionScopeAsync(ReviewJob job, CancellationToken ct)
     {
-        if (executionScopeAccessor is null || executionAdmission is not { IsActive: true })
+        if (!executionAdmission.IsActive)
         {
             return null;
         }
@@ -310,11 +305,6 @@ public sealed partial class ReviewOrchestrationService(
     /// <summary>Publishes a budget event for a reached cap, for a downstream alerting capability. Never throws.</summary>
     private async Task EmitBudgetEventAsync(ReviewJob job, BudgetBreach breach, CancellationToken ct)
     {
-        if (budgetEventPublisher is null)
-        {
-            return;
-        }
-
         await budgetEventPublisher.PublishAsync(
             BudgetEventNotification.FromBreach(breach, job.ClientId, job.Id, job.PullRequestId, job.IterationId),
             ct);
@@ -537,15 +527,9 @@ public sealed partial class ReviewOrchestrationService(
     // increment's per-file canonical unified diffs into the review-archive store. This runs after the
     // review is otherwise complete and decided. It never alters review behavior, deduplication, memory,
     // or the scope snapshot; the changed-file diffs are already in hand on the fetched pull request, so
-    // no additional provider call is made. When retention is off it performs no diff-building work, and
-    // when the archive consumer is absent it is a no-op.
+    // no additional provider call is made. When retention is off it performs no diff-building work.
     private async Task RetainIncrementDiffsAsync(ReviewJob job, PullRequest pr, CancellationToken ct)
     {
-        if (reviewArchiveIngestionService is null || scmConnectionRepository is null)
-        {
-            return;
-        }
-
         try
         {
             var connection = await this.ResolveRetentionConnectionAsync(job, ct);
@@ -596,14 +580,14 @@ public sealed partial class ReviewOrchestrationService(
     // and timestamps, no comment content), which is a narrower thing than the retained threads the opt-in
     // governs.
     //
-    // Strictly best-effort: wrapped so that nothing it does can disrupt or change publishing. When the store is
-    // absent or no provider comment ids were captured, it records nothing.
+    // Strictly best-effort: wrapped so that nothing it does can disrupt or change publishing. When no provider
+    // comment ids were captured, it records nothing.
     private async Task RecordPostedCommentOriginsAsync(
         ReviewJob job,
         ReviewCommentPostingDiagnosticsDto diagnostics,
         CancellationToken ct)
     {
-        if (postedCommentOriginStore is null || diagnostics.PostedComments.Count == 0)
+        if (diagnostics.PostedComments.Count == 0)
         {
             return;
         }
@@ -649,7 +633,7 @@ public sealed partial class ReviewOrchestrationService(
         string? providerCommentId,
         CancellationToken ct)
     {
-        if (postedCommentOriginStore is null || string.IsNullOrWhiteSpace(providerCommentId))
+        if (string.IsNullOrWhiteSpace(providerCommentId))
         {
             return;
         }
@@ -700,7 +684,7 @@ public sealed partial class ReviewOrchestrationService(
         IReadOnlySet<string> autoResolvedThreadIds,
         CancellationToken ct)
     {
-        if (postedFindingIndex is null || diagnostics.PostedComments.Count == 0)
+        if (diagnostics.PostedComments.Count == 0)
         {
             return;
         }
@@ -765,7 +749,7 @@ public sealed partial class ReviewOrchestrationService(
     // runs after the review result is persisted and decided, over the UNFILTERED finding set: the
     // minimum-severity filter governs provider publication only, and a suppressed finding is still a
     // finding that was produced. It never alters review behaviour, deduplication, memory, or the scope
-    // snapshot, and when the consumer is absent it is a no-op.
+    // snapshot.
     private async Task CollectCodeInsightFindingsAsync(
         ReviewJob job,
         PullRequest pr,
@@ -775,11 +759,6 @@ public sealed partial class ReviewOrchestrationService(
         bool postingEnabled,
         CancellationToken ct)
     {
-        if (codeInsightFindingIngestionService is null)
-        {
-            return;
-        }
-
         try
         {
             var observedAt = DateTimeOffset.UtcNow;
@@ -812,11 +791,6 @@ public sealed partial class ReviewOrchestrationService(
 
     private async Task<ClientScmConnectionDto?> ResolveRetentionConnectionAsync(ReviewJob job, CancellationToken ct)
     {
-        if (scmConnectionRepository is null)
-        {
-            return null;
-        }
-
         var host = job.ProviderHost;
         var connections = await scmConnectionRepository.GetByClientIdAsync(job.ClientId, ct);
 
@@ -854,29 +828,15 @@ public sealed partial class ReviewOrchestrationService(
 
     // The delete compares the stored status, and the watermark moves only when the delete took place. A job that a user
     // stopped on another instance before this one saw the stop keeps its row and leaves the watermark where it was, as a
-    // stop that the lease heartbeat reports does. With a database, the store deletes the job and saves the watermark in
-    // one transaction, so a crawl never finds the job gone and the watermark not yet moved. Without one, the delete runs
-    // first and the save logs its own failure.
+    // stop that the lease heartbeat reports does. The store deletes the job and saves the watermark in one
+    // transaction, so a crawl never finds the job gone and the watermark not yet moved.
     private async Task DeleteSkippedJobAndSaveScanAsync(ReviewJob job, CancellationToken ct)
     {
-        if (skippedJobs is not null)
-        {
-            var revisionKey = ReviewRevisionKeys.GetStoredKey(job.ReviewRevisionReference, job.IterationId);
-            if (!await skippedJobs.DeleteAndSaveReviewWatermarkAsync(job, revisionKey, ct))
-            {
-                LogSkippedJobKept(logger, job.Id);
-            }
-
-            return;
-        }
-
-        if (!await jobs.DeleteAsync(job.Id, ct))
+        var revisionKey = ReviewRevisionKeys.GetStoredKey(job.ReviewRevisionReference, job.IterationId);
+        if (!await skippedJobs.DeleteAndSaveReviewWatermarkAsync(job, revisionKey, ct))
         {
             LogSkippedJobKept(logger, job.Id);
-            return;
         }
-
-        await this.SaveScanAsync(job, ct);
     }
 
     /// <summary>
@@ -936,7 +896,7 @@ public sealed partial class ReviewOrchestrationService(
         // case is a push that supersedes this job while its comments are going out, after which the stale
         // review is posted anyway. The status guard further down only runs after the comments have been
         // posted, so it cannot be what stops this.
-        if (leaseStore is not null && !await leaseStore.TryMarkPublishingAsync(job.Id, ct: ct))
+        if (!await leaseStore.TryMarkPublishingAsync(job.Id, ct: ct))
         {
             if (protocolId.HasValue)
             {
@@ -1175,12 +1135,9 @@ public sealed partial class ReviewOrchestrationService(
         }
         finally
         {
-            if (leaseStore is not null)
-            {
-                // Publication is over either way, so the job stops being protected from reclaim. Uses a
-                // token of its own: a cancelled review still has to give this protection back.
-                await leaseStore.ClearPublishingAsync(job.Id, CancellationToken.None);
-            }
+            // Publication is over either way, so the job stops being protected from reclaim. Uses a token of its
+            // own: a cancelled review still has to give this protection back.
+            await leaseStore.ClearPublishingAsync(job.Id, CancellationToken.None);
         }
     }
 
@@ -1329,11 +1286,6 @@ public sealed partial class ReviewOrchestrationService(
         PullRequestRef prRef,
         CancellationToken ct)
     {
-        if (workspaceManager is null)
-        {
-            throw new InvalidOperationException("No workspace manager is registered. Local review workspace support is required.");
-        }
-
         var policy = await clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, ct) ?? ReviewAdmissionPolicy.None;
 
         return await workspaceManager.PrepareAsync(
@@ -1558,11 +1510,6 @@ public sealed partial class ReviewOrchestrationService(
     // where the reasoning summary is requested and where the turn is recorded.
     private async Task<bool?> ResolveTenantReasoningCaptureAsync(Guid clientId, CancellationToken ct)
     {
-        if (reasoningCapturePolicies is null)
-        {
-            return null;
-        }
-
         return (await reasoningCapturePolicies.GetForClientAsync(clientId, ct)).AsOverride();
     }
 
@@ -1739,10 +1686,7 @@ public sealed partial class ReviewOrchestrationService(
             // Read here, at the start of the scan, and not when the job was claimed: the store measures the time
             // left against the start of processing it stamped, so the preparation before this point is already
             // counted against the tenant's maximum review duration.
-            if (timeLimits is not null)
-            {
-                systemContext.TimeLimit = ReviewTimeLimit.Start(await timeLimits.ReadAsync(job.Id, ct));
-            }
+            systemContext.TimeLimit = ReviewTimeLimit.Start(await timeLimits.ReadAsync(job.Id, ct));
 
             return await fileByFileReviewOrchestrator.ReviewAsync(job, pr, systemContext, ct, chatClient);
         }
@@ -1968,9 +1912,9 @@ public sealed partial class ReviewOrchestrationService(
     /// </remarks>
     private Uri? TryBuildReviewRecordLink(Guid jobId)
     {
-        // Read lazily: the options are optional here, and an installation that never configured a public
-        // address publishes the counts without a link rather than guessing a host.
-        var uiOrigin = publicApplicationOptions?.Value.UiOrigin;
+        // An installation that never configured a public address publishes the counts without a link and does not
+        // guess a host.
+        var uiOrigin = publicApplicationOptions.Value.UiOrigin;
 
         return Uri.TryCreate(uiOrigin, UriKind.Absolute, out var origin)
             ? new Uri(origin, $"/jobs/{jobId.ToString("D", CultureInfo.InvariantCulture)}/protocol")
@@ -2168,15 +2112,10 @@ public sealed partial class ReviewOrchestrationService(
     /// </summary>
     private static async Task<IReadOnlyDictionary<string, string>> LoadPromptOverridesAsync(
         Guid clientId,
-        IPromptOverrideService? service,
+        IPromptOverrideService service,
         ILogger logger,
         CancellationToken ct)
     {
-        if (service is null)
-        {
-            return new Dictionary<string, string>();
-        }
-
         try
         {
             var overrides = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -2264,7 +2203,7 @@ public sealed partial class ReviewOrchestrationService(
         // The refusal is recorded before the notice goes out, so a provider that refuses the comment leaves a
         // job that still says why it did not run. The store answers whether this call was the one that refused
         // the job, which keeps a re-dispatch of the same revision from posting a second notice.
-        if (await jobs.SetAdmissionRefusedAsync(job.Id, decision.Reason!, policy.Fingerprint, ct) && admissionNotice is not null)
+        if (await jobs.SetAdmissionRefusedAsync(job.Id, decision.Reason!, policy.Fingerprint, ct))
         {
             await admissionNotice.PostAsync(job, decision.Reason!, pr.ExistingThreads, ct);
         }
@@ -2293,7 +2232,7 @@ public sealed partial class ReviewOrchestrationService(
         // The refusal is recorded before the notice goes out, so a provider that refuses the comment leaves a
         // job that still says why it did not run. The store answers whether this call was the one that refused
         // the job, which keeps a re-dispatch of the same revision from posting a second notice.
-        if (await jobs.SetAdmissionRefusedAsync(job.Id, decision.Reason!, policy.Fingerprint, ct) && admissionNotice is not null)
+        if (await jobs.SetAdmissionRefusedAsync(job.Id, decision.Reason!, policy.Fingerprint, ct))
         {
             // Preparation is stopped before the pull request is fetched, so there are no threads to reply into.
             await admissionNotice.PostAsync(job, decision.Reason!, existingThreads: null, ct);

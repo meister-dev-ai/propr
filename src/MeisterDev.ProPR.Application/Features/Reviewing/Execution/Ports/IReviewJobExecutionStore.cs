@@ -3,6 +3,7 @@
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
 using MeisterDev.ProPR.Application.Features.Admission.Models;
+using MeisterDev.ProPR.Application.Features.ExecutionAuthority;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -12,7 +13,7 @@ namespace MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 /// <summary>
 ///     Reviewing-owned persistence boundary for executing and finalizing review jobs.
 /// </summary>
-public interface IReviewJobExecutionStore
+public interface IReviewJobExecutionStore : IReviewAdmissionJobStore
 {
     /// <summary>
     ///     Gets a review job by its identifier.
@@ -232,16 +233,6 @@ public interface IReviewJobExecutionStore
         CancellationToken ct = default);
 
     /// <summary>
-    ///     Holds a queued review job until <paramref name="heldUntil" />, because its pull request has already
-    ///     started the number of reviews its client allows within the hour. No-op unless the job is pending.
-    /// </summary>
-    /// <param name="id">The review job identifier.</param>
-    /// <param name="heldUntil">When the job becomes admissible again.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    Task SetAdmissionHeldAsync(Guid id, DateTimeOffset heldUntil, CancellationToken ct = default);
-
-    /// <summary>
     ///     Ends a review job without a model call, because the pull request exceeded a size bound its client
     ///     set. The reason is stored on the job in the words posted on the pull request. No-op once the job has
     ///     reached a terminal status.
@@ -251,17 +242,6 @@ public interface IReviewJobExecutionStore
     /// <param name="ct">The cancellation token.</param>
     /// <returns>Whether this call was the one that refused the job.</returns>
     Task<bool> SetAdmissionRefusedAsync(Guid id, string reason, string? policyFingerprint, CancellationToken ct = default);
-
-    /// <summary>
-    ///     Ends a review job that no worker or runner has claimed yet, because the execution authority refused it.
-    ///     A job in any other status keeps it: a refusal that arrives after another caller claimed the job leaves
-    ///     the running review alone.
-    /// </summary>
-    /// <param name="id">The review job identifier.</param>
-    /// <param name="reason">The authority's text, which is posted on the pull request.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>Whether this call was the one that refused the job.</returns>
-    Task<bool> SetQueuedAdmissionRefusedAsync(Guid id, string reason, CancellationToken ct = default);
 
     /// <summary>
     ///     Returns every job held by review admission whose wait has passed to the queue, and answers how many
@@ -310,13 +290,4 @@ public interface IReviewJobExecutionStore
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     Task UpdateAiConfigAsync(Guid id, Guid? connectionId, string? model, CancellationToken ct = default, float? reviewTemperature = null);
-
-    /// <summary>
-    ///     Records the author the provider reported for the reviewed pull request, overwriting whatever an
-    ///     earlier fetch of the same job recorded. No-op when the job no longer exists.
-    /// </summary>
-    /// <param name="id">The review job identifier.</param>
-    /// <param name="author">The author the fetch reported.</param>
-    /// <param name="ct">The cancellation token.</param>
-    Task UpdatePullRequestAuthorAsync(Guid id, PullRequestAuthor author, CancellationToken ct = default);
 }

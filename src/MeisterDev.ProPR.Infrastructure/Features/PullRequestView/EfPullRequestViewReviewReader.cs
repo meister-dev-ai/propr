@@ -23,7 +23,7 @@ namespace MeisterDev.ProPR.Infrastructure.Features.PullRequestView;
 ///     summaries. The summaries count the findings in the database, so the stored results are neither transferred nor
 ///     deserialized. Whether a job or a pass has a protocol is read in the same query as its summary.
 /// </summary>
-public sealed class EfPullRequestViewReviewReader(IDbContextFactory<MeisterProPRDbContext> contexts) : IPullRequestViewReviewReader
+public sealed class EfPullRequestViewReviewReader(IDbContextFactory<MeisterProPRDbContext> contexts) : IPullRequestViewReviewReader, IReviewJobCoordinateReader
 {
     // A comparison with an earlier review uses one of the newest reviews, so the read of the reviewed head commits stops
     // after this number of completed jobs.
@@ -291,6 +291,16 @@ public sealed class EfPullRequestViewReviewReader(IDbContextFactory<MeisterProPR
                     job, clientId, identity.Provider, identity.HostBaseUrl, identity.RepositoryId, identity.Number, scope))
                 .Select(job => job.Status));
     }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<PrCoordinates>> ReadJobCoordinatesAsync(
+        Guid clientId,
+        ScmProvider provider,
+        string hostBaseUrl,
+        string repositoryId,
+        int pullRequestNumber,
+        CancellationToken ct) =>
+        this.ReadJobCoordinatesAsync(clientId, new PullRequestIdentity(provider, hostBaseUrl, repositoryId, pullRequestNumber), ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PrCoordinates>> ReadJobCoordinatesAsync(

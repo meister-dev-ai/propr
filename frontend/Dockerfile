@@ -9,10 +9,10 @@ COPY frontend/package*.json ./
 RUN npm ci
 # Copy source
 COPY frontend/ .
-# Generate typed API client then build
+# Generate the API types, then build
 # openapi.json was copied to /app/openapi.json; pass the path explicitly so it
 # works regardless of whether the script uses ../ (local dev) or ./ (Docker)
-RUN npx openapi-typescript ./openapi.json -o src/services/generated/openapi.ts
+RUN npx openapi-typescript ./openapi.json -o src/types/index.ts
 RUN npm run build
 
 # Stage 2: Serve

@@ -19,7 +19,7 @@ when-to-use: When files change under frontend/, including .vue, .ts, router, ser
 
 ## Generated API Types And Client
 
-- `npm run generate:api` regenerates both `frontend/src/types/index.ts` and `frontend/src/services/generated/openapi.ts` from the root `openapi.json`. Do not edit generated OpenAPI type files by hand.
+- `npm run generate:api` regenerates `frontend/src/types/index.ts` from the root `openapi.json`. Code imports the API types from `@/types`. Do not edit generated OpenAPI type files by hand.
 - The runtime client is `openapi-fetch`, wrapped by `createAdminClient()` in `src/services/api.ts`.
 - `createAdminClient()` is responsible for adding the bearer token, attempting silent refresh near expiry, and throwing `UnauthorizedError` when refresh fails. Keep that behavior centralized.
 - The standard `openapi-fetch` response shape is `{ data, error, response }`. Existing handwritten service modules check `response.ok` and translate API errors before components consume them.

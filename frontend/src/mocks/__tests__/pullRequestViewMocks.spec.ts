@@ -267,27 +267,33 @@ describe('pull request view mocks', () => {
 
   // backend-service #42 is the large pull request of the review workspace: 451 files of Azure DevOps without line counts
   // in the file list. Each file has a diff of 400 lines in one hunk, in which four lines of the base are replaced, and the
-  // diff counts its changed lines.
+  // diff counts its changed lines. The mock builds every diff the same way, so the test reads the diffs of the first file,
+  // of the first and the last generated file of each folder and of the last file. Reading all 451 diffs took up to a
+  // minute on a loaded machine.
   it('lists the 451 files of the large pull request of the review history, each with a diff of 400 lines', async () => {
     type Diff = { unifiedDiff: string; additions: number; deletions: number }
     const large = await files('1', BACKEND_42)
     const paths = large.files.map((file) => file.filePath)
-    const diffs = await Promise.all(paths.map(async (path) => await (await fileDiff('1', BACKEND_42, 'rev-2', path))!.json() as Diff))
+    const authFiles = paths.filter((path) => path.startsWith('src/auth/file-'))
+    const billingFiles = paths.filter((path) => path.startsWith('src/billing/file-'))
+    const sampled = [...new Set([paths[0]!, authFiles[0]!, authFiles.at(-1)!, billingFiles[0]!, billingFiles.at(-1)!, paths.at(-1)!])]
+    const diffs = await Promise.all(sampled.map(async (path) => await (await fileDiff('1', BACKEND_42, 'rev-2', path))!.json() as Diff))
 
     expect(large.revision).toMatchObject({ key: 'rev-2', headSha: expect.stringMatching(FULL_HASH), baseSha: expect.stringMatching(FULL_HASH) })
     expect(large.lastReviewedHeadSha).toBe(large.revision.headSha)
     expect(large.files).toHaveLength(451)
     expect(paths[0]).toBe('src/auth/middleware.ts')
-    expect(paths.filter((path) => path.startsWith('src/auth/file-'))).toHaveLength(300)
+    expect(authFiles).toHaveLength(300)
     expect(large.files.every((file) => file.changeType === 'Modified' && file.additions === null)).toBe(true)
     diffs.forEach((diff, index) => {
       const lines = diff.unifiedDiff.split('\n')
-      expect(lines.slice(0, 3), paths[index]).toEqual([`--- a/${paths[index]}`, `+++ b/${paths[index]}`, '@@ -1,396 +1,396 @@'])
-      expect(lines.slice(3), paths[index]).toHaveLength(400)
-      expect(diff, paths[index]).toMatchObject({ additions: 4, deletions: 4 })
+      expect(lines.slice(0, 3), sampled[index]).toEqual([`--- a/${sampled[index]}`, `+++ b/${sampled[index]}`, '@@ -1,396 +1,396 @@'])
+      expect(lines.slice(3), sampled[index]).toHaveLength(400)
+      expect(diff, sampled[index]).toMatchObject({ additions: 4, deletions: 4 })
     })
-    expect(diffs[450]!.unifiedDiff).toContain("export const source = 'src/billing/file-449.ts'")
-    expect(diffs[450]!.unifiedDiff).toContain('-export const value12 = 12\n+export const value12 = 120')
+    expect(sampled.at(-1)).toBe(paths[450])
+    expect(diffs.at(-1)!.unifiedDiff).toContain("export const source = 'src/billing/file-449.ts'")
+    expect(diffs.at(-1)!.unifiedDiff).toContain('-export const value12 = 12\n+export const value12 = 120')
   })
 
   // The API accepts only a full commit hash as compareTo, and only the head of a completed review of the client.

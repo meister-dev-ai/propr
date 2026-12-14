@@ -21,48 +21,8 @@ namespace MeisterDev.ProPR.Application.Tests.Services;
 /// </summary>
 public partial class ReviewOrchestrationServiceTests
 {
-    [Fact]
-    public async Task ProcessAsync_SkippedJobThatTheStoreKeeps_LeavesTheWatermark()
-    {
-        var (jobs, prFetcher, orchestrator, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) =
-            CreateDeps();
-        var job = CreateJob();
-        StubUnchangedRevision(prScanRepository, prFetcher, job);
-
-        // The stored status records the stop, so the store refuses to delete the job.
-        jobs.DeleteAsync(job.Id, Arg.Any<CancellationToken>()).Returns(false);
-
-        var service = CreateService(jobs, prFetcher, orchestrator, commentPoster, reviewerManager, clientRegistry, prScanRepository, logger);
-        await service.ProcessAsync(job, CancellationToken.None);
-
-        await jobs.Received(1).DeleteAsync(job.Id, Arg.Any<CancellationToken>());
-        await AssertWatermarkNotSavedAsync(prScanRepository);
-    }
-
-    [Fact]
-    public async Task ProcessAsync_SkippedJobThatTheStoreDeletes_SavesTheWatermark()
-    {
-        var (jobs, prFetcher, orchestrator, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) =
-            CreateDeps();
-        var job = CreateJob();
-        StubUnchangedRevision(prScanRepository, prFetcher, job);
-        jobs.DeleteAsync(job.Id, Arg.Any<CancellationToken>()).Returns(true);
-
-        var service = CreateService(jobs, prFetcher, orchestrator, commentPoster, reviewerManager, clientRegistry, prScanRepository, logger);
-        await service.ProcessAsync(job, CancellationToken.None);
-
-        await prScanRepository.Received(1).SetReviewWatermarkAsync(
-            job.ClientId,
-            Arg.Any<string>(),
-            Arg.Any<string>(),
-            job.RepositoryId,
-            job.PullRequestId,
-            Arg.Any<string>(),
-            Arg.Any<CancellationToken>());
-    }
-
-    // With a database, the store deletes the job and saves the watermark in one transaction, and the orchestration
-    // writes neither on its own. The store receives the stored revision key that the review examined.
+    // The store deletes the job and saves the watermark in one transaction, and the orchestration writes neither on
+    // its own. The store receives the stored revision key that the review examined.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

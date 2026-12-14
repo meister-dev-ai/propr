@@ -7,7 +7,7 @@
  */
 
 import { createAdminClient } from '@/services/api'
-import type { components } from '@/services/generated/openapi'
+import type { components } from '@/types'
 
 type CreatePromptOverrideRequest = components['schemas']['CreatePromptOverrideRequest']
 type PromptOverrideDto = components['schemas']['PromptOverrideDto']

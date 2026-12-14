@@ -1,7 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-namespace MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
+namespace MeisterDev.ProPR.Application.Features.Licensing.Services;
 
 /// <summary>
 ///     What a host may actually run at once, as opposed to what it was configured to run.

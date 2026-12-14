@@ -81,9 +81,4 @@ internal sealed partial class FileReviewer
         Level = LogLevel.Debug,
         Message = "Dropped {DroppedCount} INFO comment(s) from {FilePath} for job {JobId}")]
     private static partial void LogInfoCommentsDropped(ILogger logger, int droppedCount, string filePath, Guid jobId);
-
-    [LoggerMessage(
-        Level = LogLevel.Debug,
-        Message = "Downgraded {DowngradedCount} comment severity(ies) in {FilePath} for job {JobId} (confidence floor applied)")]
-    private static partial void LogSeverityDowngraded(ILogger logger, int downgradedCount, string filePath, Guid jobId);
 }

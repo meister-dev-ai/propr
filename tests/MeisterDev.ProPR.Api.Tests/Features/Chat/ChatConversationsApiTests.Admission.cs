@@ -84,7 +84,7 @@ public sealed partial class ChatConversationsApiTests
     {
         var admission = Substitute.For<IExecutionAdmission>();
         admission.IsActive.Returns(true);
-        admission.AdmitChatTurnAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ChatIndexedPullRequest?>(), Arg.Any<CancellationToken>()).Returns(result);
+        admission.AdmitChatTurnAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ExecutionPullRequest?>(), Arg.Any<CancellationToken>()).Returns(result);
         return services =>
         {
             services.RemoveAll<IExecutionAdmission>();

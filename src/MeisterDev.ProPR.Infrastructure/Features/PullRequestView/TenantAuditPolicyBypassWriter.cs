@@ -9,7 +9,7 @@ using MeisterDev.ProPR.Infrastructure.Data.Models;
 using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
 using Microsoft.EntityFrameworkCore;
 
-namespace MeisterDev.ProPR.Infrastructure.Features.PullRequestIndex;
+namespace MeisterDev.ProPR.Infrastructure.Features.PullRequestView;
 
 /// <summary>Writes a bypass of branch policies into the audit history of the tenant of the client.</summary>
 /// <remarks>

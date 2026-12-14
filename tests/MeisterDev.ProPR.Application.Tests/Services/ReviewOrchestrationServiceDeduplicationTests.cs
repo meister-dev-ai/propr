@@ -15,6 +15,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -104,7 +105,8 @@ public class ReviewOrchestrationServiceDeduplicationTests
         IFileByFileReviewOrchestrator orchestrator,
         ICodeReviewPublicationService commentPoster,
         IClientRegistry clientRegistry,
-        IReviewPrScanRepository prScanRepository)
+        IReviewPrScanRepository prScanRepository,
+        ISkippedReviewJobStore? skippedJobs = null)
     {
         var reviewerManager = CreateReviewerManager();
         var reviewContextToolsFactory = Substitute.For<IReviewContextToolsFactory>();
@@ -144,32 +146,24 @@ public class ReviewOrchestrationServiceDeduplicationTests
 
         var providerRegistry = CreateProviderRegistry(commentPoster);
 
-        return new ReviewOrchestrationService(
-            jobs,
-            prFetcher,
-            providerRegistry,
-            clientRegistry,
-            prScanRepository,
-            Substitute.For<IProtocolRecorder>(),
-            reviewContextToolsFactory,
-            instructionFetcher,
-            exclusionFetcher,
-            instructionEvaluator,
-            Substitute.For<IOptions<AiReviewOptions>>(),
-            Substitute.For<ILogger<ReviewOrchestrationService>>(),
-            AiConnectionTestFactory.CreateChatRuntimeResolver(),
-            orchestrator,
-            workspaceManager: CreateDefaultWorkspaceManager());
-    }
-
-    private static IReviewRepositoryWorkspaceManager CreateDefaultWorkspaceManager()
-    {
-        var workspace = Substitute.For<IReviewRepositoryWorkspace>();
-        workspace.DisposeAsync().Returns(ValueTask.CompletedTask);
-        var manager = Substitute.For<IReviewRepositoryWorkspaceManager>();
-        manager.PrepareAsync(Arg.Any<ReviewRepositoryWorkspaceRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new ReviewRepositoryWorkspacePreparationResult(workspace, null));
-        return manager;
+        return new ReviewOrchestrationServiceBuilder
+        {
+            Jobs = jobs,
+            PrFetcher = prFetcher,
+            ProviderRegistry = providerRegistry,
+            ClientRegistry = clientRegistry,
+            PrScanRepository = prScanRepository,
+            ProtocolRecorder = Substitute.For<IProtocolRecorder>(),
+            ReviewContextToolsFactory = reviewContextToolsFactory,
+            InstructionFetcher = instructionFetcher,
+            ExclusionFetcher = exclusionFetcher,
+            InstructionEvaluator = instructionEvaluator,
+            Options = Substitute.For<IOptions<AiReviewOptions>>(),
+            Logger = Substitute.For<ILogger<ReviewOrchestrationService>>(),
+            AiRuntimeResolver = AiConnectionTestFactory.CreateChatRuntimeResolver(),
+            FileByFileReviewOrchestrator = orchestrator,
+            SkippedJobs = skippedJobs,
+        }.Build();
     }
 
     // ReviewOrchestrationService passes the orchestrator result to the comment poster
@@ -459,7 +453,8 @@ public class ReviewOrchestrationServiceDeduplicationTests
                 Task.FromResult<ReviewPrScan?>(
                     new ReviewPrScan(Guid.NewGuid(), job.ClientId, "https://provider.example", "project", job.RepositoryId, job.PullRequestId, "1")));
 
-        var service = CreateService(jobs, prFetcher, orchestrator, commentPoster, clientRegistry, prScanRepository);
+        var skippedJobs = ReviewOrchestrationServiceBuilder.DeletingSkippedJobs();
+        var service = CreateService(jobs, prFetcher, orchestrator, commentPoster, clientRegistry, prScanRepository, skippedJobs: skippedJobs);
 
         await service.ProcessAsync(job, CancellationToken.None);
 
@@ -467,6 +462,6 @@ public class ReviewOrchestrationServiceDeduplicationTests
             .ReviewAsync(null!, null!, null!, Arg.Any<CancellationToken>());
         await commentPoster.DidNotReceiveWithAnyArgs()
             .PublishReviewAsync(Guid.Empty, null!, null!, null!, null!, Arg.Any<CancellationToken>());
-        await jobs.Received(1).DeleteAsync(job.Id, Arg.Any<CancellationToken>());
+        await skippedJobs.Received(1).DeleteAndSaveReviewWatermarkAsync(job, Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 }

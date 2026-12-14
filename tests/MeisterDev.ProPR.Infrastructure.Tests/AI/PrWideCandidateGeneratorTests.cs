@@ -18,6 +18,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.Pr
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.PrWideAgentic;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -251,10 +252,7 @@ public sealed class PrWideCandidateGeneratorTests
                 new ChatResponse(new ChatMessage(ChatRole.Assistant, generation)));
         var runtime = Runtime(chat);
         runtime.LogicalModelName.Returns("reviewer");
-        var sut = new PrWideAgenticReviewOrchestrator(
-            Substitute.For<IFileByFileReviewOrchestrator>(),
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()), Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(),
-            modelEvidenceStore: store);
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(modelEvidenceStore: store);
         await sut.GenerateCandidatesAsync(
             CreateJob(), CreatePr(), new ReviewSystemContext(null, [], null), runtime,
             new PrWideGenerationBudget(1, 1, 1), 2, false, null, CancellationToken.None);
@@ -618,10 +616,7 @@ public sealed class PrWideCandidateGeneratorTests
 
     private static PrWideAgenticReviewOrchestrator CreateSut()
     {
-        return new PrWideAgenticReviewOrchestrator(
-            Substitute.For<IFileByFileReviewOrchestrator>(),
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>());
+        return TestPrWideAgenticReviewOrchestrators.Create();
     }
 
     private static IResolvedAiChatRuntime Runtime(IChatClient client)

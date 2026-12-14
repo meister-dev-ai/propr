@@ -143,22 +143,23 @@ public sealed class GitHubFailedFileReviewPublicationTests
         public Fixture()
         {
             var store = new ReviewJobExecutionStoreAdapter(this.Jobs);
-            this.Service = new ReviewOrchestrationService(
-                store,
-                this.CreatePullRequestFetcher(),
-                this.CreateProviderRegistry(),
-                this.CreateClientRegistry(),
-                this.CreateScanStore(),
-                Substitute.For<IProtocolRecorder>(),
-                CreateToolsFactory(),
-                CreateInstructionFetcher(),
-                CreateExclusionFetcher(),
-                Substitute.For<IRepositoryInstructionEvaluator>(),
-                Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { MaxFileReviewRetries = 1 }),
-                Substitute.For<ILogger<ReviewOrchestrationService>>(),
-                CreateRuntimeResolver(),
-                this._scan,
-                workspaceManager: CreateWorkspaceManager());
+            this.Service = new ReviewOrchestrationServiceBuilder
+            {
+                Jobs = store,
+                PrFetcher = this.CreatePullRequestFetcher(),
+                ProviderRegistry = this.CreateProviderRegistry(),
+                ClientRegistry = this.CreateClientRegistry(),
+                PrScanRepository = this.CreateScanStore(),
+                ProtocolRecorder = Substitute.For<IProtocolRecorder>(),
+                ReviewContextToolsFactory = CreateToolsFactory(),
+                InstructionFetcher = CreateInstructionFetcher(),
+                ExclusionFetcher = CreateExclusionFetcher(),
+                InstructionEvaluator = Substitute.For<IRepositoryInstructionEvaluator>(),
+                Options = Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { MaxFileReviewRetries = 1 }),
+                Logger = Substitute.For<ILogger<ReviewOrchestrationService>>(),
+                AiRuntimeResolver = CreateRuntimeResolver(),
+                FileByFileReviewOrchestrator = this._scan,
+            }.Build();
         }
 
         public InMemoryReviewJobRepository Jobs { get; } = new();
@@ -301,16 +302,6 @@ public sealed class GitHubFailedFileReviewPublicationTests
             fetcher.FetchAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(ReviewExclusionRules.Empty));
             return fetcher;
-        }
-
-        private static IReviewRepositoryWorkspaceManager CreateWorkspaceManager()
-        {
-            var workspace = Substitute.For<IReviewRepositoryWorkspace>();
-            workspace.DisposeAsync().Returns(ValueTask.CompletedTask);
-            var manager = Substitute.For<IReviewRepositoryWorkspaceManager>();
-            manager.PrepareAsync(Arg.Any<ReviewRepositoryWorkspaceRequest>(), Arg.Any<CancellationToken>())
-                .Returns(new ReviewRepositoryWorkspacePreparationResult(workspace, null));
-            return manager;
         }
 
         private static IAiRuntimeResolver CreateRuntimeResolver()

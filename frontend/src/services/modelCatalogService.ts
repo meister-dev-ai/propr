@@ -9,7 +9,7 @@
 
 import { getActiveRuntime } from '@/app/runtime/runtimeContext'
 import { authedFetch, createAdminClient, getApiErrorMessage } from '@/services/api'
-import type { components } from '@/services/generated/openapi'
+import type { components } from '@/types'
 
 export type AiModelCatalogEntryDto = components['schemas']['AiModelCatalogEntryDto']
 export type AiModelCatalogOverrideDto = components['schemas']['AiModelCatalogOverrideDto']

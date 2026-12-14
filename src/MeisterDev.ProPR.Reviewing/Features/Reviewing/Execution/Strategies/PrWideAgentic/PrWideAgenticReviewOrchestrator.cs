@@ -26,40 +26,37 @@ using Microsoft.Extensions.Options;
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.PrWideAgentic;
 
 /// <summary>
-///     Runs the staged PR-wide review strategy. Stage A/B/C always execute natively. When the shared
-///     verification/final-gate services are available, Stage D/E also execute natively; otherwise the
-///     orchestrator falls back to the legacy delegated file-by-file result path.
+///     Runs the staged PR-wide review strategy: planning, investigations and synthesis, then verification and the final
+///     gate on the synthesized findings.
 /// </summary>
 public sealed partial class PrWideAgenticReviewOrchestrator(
-    IFileByFileReviewOrchestrator fileByFileReviewOrchestrator,
     IOptions<AiReviewOptions> options,
     ILogger<PrWideAgenticReviewOrchestrator> logger,
-    IDeterministicReviewFindingGate? deterministicReviewFindingGate = null,
-    IEnumerable<IReviewInvariantFactProvider>? reviewInvariantFactProviders = null,
-    IReviewClaimExtractor? reviewClaimExtractor = null,
-    IReviewEvidenceCollector? reviewEvidenceCollector = null,
-    ISummaryReconciliationService? summaryReconciliationService = null,
-    IReviewFindingVerifier? reviewFindingVerifier = null,
-    IAiRuntimeResolver? aiRuntimeResolver = null,
-    IReviewFileResultStore? modelEvidenceStore = null)
+    IDeterministicReviewFindingGate deterministicReviewFindingGate,
+    IEnumerable<IReviewInvariantFactProvider> reviewInvariantFactProviders,
+    IReviewClaimExtractor reviewClaimExtractor,
+    IReviewEvidenceCollector reviewEvidenceCollector,
+    ISummaryReconciliationService summaryReconciliationService,
+    IReviewFindingVerifier reviewFindingVerifier,
+    IAiRuntimeResolver aiRuntimeResolver,
+    IReviewFileResultStore modelEvidenceStore)
     : IPrWideAgenticReviewOrchestrator, IPrWideCandidateGenerator
 {
     private static readonly JsonSerializerOptions FinalGateJsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly IDeterministicReviewFindingGate? _deterministicReviewFindingGate = deterministicReviewFindingGate;
+    private readonly IDeterministicReviewFindingGate _deterministicReviewFindingGate = deterministicReviewFindingGate;
     private readonly ILogger<PrWideAgenticReviewOrchestrator> _logger = logger;
 
     private readonly AiReviewOptions _options = options.Value;
-    private readonly IReviewClaimExtractor? _reviewClaimExtractor = reviewClaimExtractor;
-    private readonly IReviewEvidenceCollector? _reviewEvidenceCollector = reviewEvidenceCollector;
-    private readonly IReviewFindingVerifier _reviewFindingVerifier = reviewFindingVerifier ?? new DeterministicLocalReviewVerifier();
+    private readonly IReviewClaimExtractor _reviewClaimExtractor = reviewClaimExtractor;
+    private readonly IReviewEvidenceCollector _reviewEvidenceCollector = reviewEvidenceCollector;
+    private readonly IReviewFindingVerifier _reviewFindingVerifier = reviewFindingVerifier;
 
-    private readonly IReadOnlyList<InvariantFact> _reviewInvariantFacts = reviewInvariantFactProviders?
-                                                                              .SelectMany(provider => provider.GetFacts())
-                                                                              .ToList()
-                                                                          ?? [];
+    private readonly IReadOnlyList<InvariantFact> _reviewInvariantFacts = reviewInvariantFactProviders
+        .SelectMany(provider => provider.GetFacts())
+        .ToList();
 
-    private readonly ISummaryReconciliationService? _summaryReconciliationService = summaryReconciliationService;
-    private readonly IAiRuntimeResolver? _aiRuntimeResolver = aiRuntimeResolver;
+    private readonly ISummaryReconciliationService _summaryReconciliationService = summaryReconciliationService;
+    private readonly IAiRuntimeResolver _aiRuntimeResolver = aiRuntimeResolver;
 
     /// <inheritdoc />
     public async Task<ReviewResult> ReviewAsync(
@@ -106,16 +103,7 @@ public sealed partial class PrWideAgenticReviewOrchestrator(
                 synthesisInputTokens, synthesisOutputTokens, synthesisAiCalls, synthesisCachedInputTokens, synthesisCacheWriteTokens,
                 synthesisReasoningTokens);
 
-            ReviewResult result;
-            if (this.CanRunNativeVerification())
-            {
-                result = await this.BuildNativeReviewResultAsync(job, pr, prWideContext, synthesis, ct);
-            }
-            else
-            {
-                result = await fileByFileReviewOrchestrator.ReviewAsync(job, pr, baseContext, ct, overrideClient);
-                await this.RecordDelegatedCompletionAsync(job, prWideContext, result, ct);
-            }
+            var result = await this.BuildNativeReviewResultAsync(job, pr, prWideContext, synthesis, ct);
 
             await this.FinalizeProtocolAsync(ownsProtocolPass, prWideContext, "Completed", tokens, ct);
             return result;
@@ -845,103 +833,6 @@ public sealed partial class PrWideAgenticReviewOrchestrator(
         return (synthesis, inputTokens, outputTokens, aiCalls, cachedInputTokens, cacheWriteTokens, reasoningTokens);
     }
 
-    private async Task RecordDelegatedCompletionAsync(
-        ReviewJob job,
-        ReviewSystemContext baseContext,
-        ReviewResult result,
-        CancellationToken ct)
-    {
-        var publishableCommentCount = result.Comments.Count;
-        var inlineCommentCount = result.Comments.Count(IsInlineComment);
-        var prLevelCommentCount = publishableCommentCount - inlineCommentCount;
-        var severityCounts = result.Comments
-            .GroupBy(comment => comment.Severity.ToString(), StringComparer.Ordinal)
-            .OrderBy(group => group.Key, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
-
-        await this.RecordStageEventAsync(
-            baseContext,
-            ReviewProtocolEventNames.PrWideVerificationCompleted,
-            new
-            {
-                strategy = "pr_wide_agentic",
-                stage = "verification",
-                jobId = job.Id,
-                delegatedTo = "file_by_file",
-                status = "completed",
-            },
-            new
-            {
-                delegatedTo = "file_by_file",
-                publishableCommentCount,
-                severityCounts,
-                carriedForwardFileCount = result.CarriedForwardFilePaths.Count,
-            },
-            ct);
-
-        await this.RecordStageEventAsync(
-            baseContext,
-            ReviewProtocolEventNames.PrWideFinalGateDecision,
-            new
-            {
-                strategy = "pr_wide_agentic",
-                stage = "final_gate",
-                jobId = job.Id,
-                delegatedTo = "file_by_file",
-                status = "completed",
-            },
-            new
-            {
-                delegatedTo = "file_by_file",
-                publishableCommentCount,
-                inlineCommentCount,
-                prLevelCommentCount,
-            },
-            ct);
-
-        await this.RecordStageEventAsync(
-            baseContext,
-            ReviewProtocolEventNames.PrWideSummaryReconciled,
-            new
-            {
-                strategy = "pr_wide_agentic",
-                stage = "summary_reconciliation",
-                jobId = job.Id,
-                delegatedTo = "file_by_file",
-                status = "completed",
-            },
-            new
-            {
-                delegatedTo = "file_by_file",
-                summaryPresent = !string.IsNullOrWhiteSpace(result.Summary),
-                summaryLength = result.Summary.Length,
-                summaryPreview = CreateSummaryPreview(result.Summary),
-                carriedForwardFileCount = result.CarriedForwardFilePaths.Count,
-            },
-            ct);
-
-        await this.RecordStageEventAsync(
-            baseContext,
-            ReviewProtocolEventNames.PrWidePublicationPrepared,
-            new
-            {
-                strategy = "pr_wide_agentic",
-                stage = "publication_preparation",
-                jobId = job.Id,
-                delegatedTo = "file_by_file",
-                status = "completed",
-            },
-            new
-            {
-                delegatedTo = "file_by_file",
-                publishableCommentCount,
-                inlineCommentCount,
-                prLevelCommentCount,
-                summaryOnlyCount = 0,
-            },
-            ct);
-    }
-
     private async Task RecordNativeCompletionAsync(
         ReviewJob job,
         ReviewSystemContext baseContext,
@@ -1230,15 +1121,6 @@ public sealed partial class PrWideAgenticReviewOrchestrator(
         };
     }
 
-    private bool CanRunNativeVerification()
-    {
-        return this._deterministicReviewFindingGate is not null
-               && this._reviewClaimExtractor is not null
-               && this._reviewEvidenceCollector is not null
-               && this._reviewFindingVerifier is not null
-               && this._summaryReconciliationService is not null;
-    }
-
     private async Task<ReviewResult> BuildNativeReviewResultAsync(
         ReviewJob job,
         PullRequest pr,
@@ -1283,7 +1165,7 @@ public sealed partial class PrWideAgenticReviewOrchestrator(
             }
         }
 
-        var gateDecisions = await this._deterministicReviewFindingGate!.EvaluateAsync(candidateFindings, this._reviewInvariantFacts, ct);
+        var gateDecisions = await this._deterministicReviewFindingGate.EvaluateAsync(candidateFindings, this._reviewInvariantFacts, ct);
         var reconciliation = ReviewSummaryGrounding.Ground(
             this._summaryReconciliationService!.Reconcile(synthesis.Summary, candidateFindings, gateDecisions, synthesis.SummaryFindingIds),
             candidateFindings,
@@ -1349,7 +1231,7 @@ public sealed partial class PrWideAgenticReviewOrchestrator(
         Guid clientId,
         CancellationToken ct)
     {
-        if (synthesizedFindings.Count == 0 || this._reviewClaimExtractor is null)
+        if (synthesizedFindings.Count == 0)
         {
             return synthesizedFindings.ToList();
         }
@@ -1455,11 +1337,6 @@ public sealed partial class PrWideAgenticReviewOrchestrator(
         if (string.Equals(claim.Stage, ClaimDescriptor.LocalStage, StringComparison.Ordinal))
         {
             return await this.VerifyLocalClaimAsync(finding, claims, claim, baseContext, verificationContext, ct);
-        }
-
-        if (this._reviewEvidenceCollector is null)
-        {
-            return finding;
         }
 
         var crossOutcomes = new List<VerificationOutcome>();

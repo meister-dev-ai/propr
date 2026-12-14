@@ -20,6 +20,7 @@ using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -345,19 +346,6 @@ public sealed class ReviewOrchestrationServiceCodeInsightCollectionTests
             Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task ProcessAsync_WithoutACollectionConsumer_IsANoOp()
-    {
-        var harness = new Harness(withConsumer: false);
-
-        await harness.RunAsync();
-
-        await harness.Jobs.Received(1).SetResultAsync(
-            harness.JobId,
-            Arg.Any<ReviewResult>(),
-            Arg.Any<CancellationToken>());
-    }
-
     [Theory]
     [InlineData("https://dev.azure.com/org", "AzureDevOps:https://dev.azure.com")]
     [InlineData("https://example.visualstudio.com/DefaultCollection", "AzureDevOps:https://example.visualstudio.com")]
@@ -425,7 +413,6 @@ public sealed class ReviewOrchestrationServiceCodeInsightCollectionTests
             IReadOnlyList<ReviewComment>? comments = null,
             IReadOnlyList<PostedReviewCommentRef>? postedComments = null,
             bool collectionThrows = false,
-            bool withConsumer = true,
             IReviewJobLeaseStore? leaseStore = null,
             string organizationUrl = OrganizationUrl,
             IReadOnlyList<ReviewCommentPostingFailure>? postingFailures = null,
@@ -492,24 +479,25 @@ public sealed class ReviewOrchestrationServiceCodeInsightCollectionTests
             var providerRegistry = CreateProviderRegistry(postedComments ?? [], postingFailures ?? []);
             this.Publisher = providerRegistry.GetCodeReviewPublicationService(ScmProvider.AzureDevOps);
 
-            this._sut = new ReviewOrchestrationService(
-                this.Jobs,
-                prFetcher,
-                providerRegistry,
-                clientRegistry,
-                prScanRepository,
-                Substitute.For<IProtocolRecorder>(),
-                CreateReviewContextToolsFactory(),
-                CreateInstructionFetcher(),
-                CreateExclusionFetcher(),
-                CreateInstructionEvaluator(),
-                Substitute.For<IOptions<AiReviewOptions>>(),
-                NullLogger<ReviewOrchestrationService>.Instance,
-                AiConnectionTestFactory.CreateChatRuntimeResolver(),
-                fileByFileReviewOrchestrator,
-                workspaceManager: CreateWorkspaceManager(),
-                codeInsightFindingIngestionService: withConsumer ? this.IngestionService : null,
-                leaseStore: leaseStore);
+            this._sut = new ReviewOrchestrationServiceBuilder
+            {
+                Jobs = this.Jobs,
+                PrFetcher = prFetcher,
+                ProviderRegistry = providerRegistry,
+                ClientRegistry = clientRegistry,
+                PrScanRepository = prScanRepository,
+                ProtocolRecorder = Substitute.For<IProtocolRecorder>(),
+                ReviewContextToolsFactory = CreateReviewContextToolsFactory(),
+                InstructionFetcher = CreateInstructionFetcher(),
+                ExclusionFetcher = CreateExclusionFetcher(),
+                InstructionEvaluator = CreateInstructionEvaluator(),
+                Options = Substitute.For<IOptions<AiReviewOptions>>(),
+                Logger = NullLogger<ReviewOrchestrationService>.Instance,
+                AiRuntimeResolver = AiConnectionTestFactory.CreateChatRuntimeResolver(),
+                FileByFileReviewOrchestrator = fileByFileReviewOrchestrator,
+                CodeInsightFindingIngestionService = this.IngestionService,
+                LeaseStore = leaseStore,
+            }.Build();
         }
 
         public ICodeInsightFindingIngestionService IngestionService { get; }
@@ -631,16 +619,6 @@ public sealed class ReviewOrchestrationServiceCodeInsightCollectionTests
                     Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(ReviewExclusionRules.Empty));
             return fetcher;
-        }
-
-        private static IReviewRepositoryWorkspaceManager CreateWorkspaceManager()
-        {
-            var workspace = Substitute.For<IReviewRepositoryWorkspace>();
-            workspace.DisposeAsync().Returns(ValueTask.CompletedTask);
-            var manager = Substitute.For<IReviewRepositoryWorkspaceManager>();
-            manager.PrepareAsync(Arg.Any<ReviewRepositoryWorkspaceRequest>(), Arg.Any<CancellationToken>())
-                .Returns(new ReviewRepositoryWorkspacePreparationResult(workspace, null));
-            return manager;
         }
     }
 }

@@ -2,7 +2,6 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using MeisterDev.ProPR.Application.Features.Admission;
-using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Extensibility.Execution;
 
@@ -32,7 +31,7 @@ public static class QueuedReviewAdmission
     public static async Task<ExecutionAdmissionResult> AdmitQueuedReviewAsync(
         this IExecutionAdmission admission,
         ReviewJob job,
-        IReviewJobExecutionStore jobs,
+        IReviewAdmissionJobStore jobs,
         Func<IReviewAdmissionNotice?> notice,
         CancellationToken ct = default)
     {

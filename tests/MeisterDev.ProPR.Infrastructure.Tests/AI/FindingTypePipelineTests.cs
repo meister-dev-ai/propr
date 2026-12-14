@@ -42,7 +42,7 @@ public sealed class FindingTypePipelineTests
         var options = Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { MaxIterations = 1 });
         var pr = new PullRequest("https://dev.azure.com/org", "project", "repo", "repo", 1, 1, "Review", null, "feature", "main", []);
         var result = tools
-            ? await new ToolAwareAiReviewCore(client, options, NullLogger<ToolAwareAiReviewCore>.Instance).ReviewAsync(pr, context)
+            ? await TestToolAwareAiReviewCores.Create(client, options, NullLogger<ToolAwareAiReviewCore>.Instance).ReviewAsync(pr, context)
             : await new AgentAiReviewCore(client, options).ReviewAsync(pr, context);
         AssertTypes(Assert.Single(result.Comments).FindingClassification);
         await client.Received(1).GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>());

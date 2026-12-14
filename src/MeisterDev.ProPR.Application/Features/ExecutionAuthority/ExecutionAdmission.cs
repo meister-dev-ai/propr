@@ -1,8 +1,6 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-using MeisterDev.ProPR.Application.Features.Chat;
-using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
@@ -60,7 +58,7 @@ public sealed partial class ExecutionAdmission(
     /// <inheritdoc />
     public async Task<ExecutionAdmissionResult> AdmitReviewAsync(
         ReviewJob job,
-        IReviewJobExecutionStore jobs,
+        IReviewAdmissionJobStore jobs,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -138,7 +136,7 @@ public sealed partial class ExecutionAdmission(
     public async Task<ExecutionAdmissionResult> AdmitChatTurnAsync(
         Guid turnId,
         Guid clientId,
-        ChatIndexedPullRequest? pullRequest,
+        ExecutionPullRequest? pullRequest,
         CancellationToken ct = default)
     {
         if (authority is null)
@@ -153,14 +151,14 @@ public sealed partial class ExecutionAdmission(
             pullRequest is null
                 ? null
                 : new ScmLocation(
-                    ProviderKind(pullRequest.PullRequest.Provider),
-                    pullRequest.PullRequest.HostBaseUrl,
-                    pullRequest.Repository.ProviderScopePath,
-                    pullRequest.Repository.ProviderProjectKey,
+                    ProviderKind(pullRequest.Provider),
+                    pullRequest.HostBaseUrl,
+                    pullRequest.ProviderScopePath,
+                    pullRequest.ProviderProjectKey,
                     null,
-                    pullRequest.PullRequest.RepositoryId,
-                    pullRequest.Repository.DisplayPath,
-                    pullRequest.PullRequest.Number),
+                    pullRequest.RepositoryId,
+                    pullRequest.RepositoryDisplayPath,
+                    pullRequest.Number),
             null,
             ct);
     }

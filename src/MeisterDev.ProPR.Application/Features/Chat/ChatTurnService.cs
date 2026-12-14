@@ -207,7 +207,7 @@ public sealed class ChatTurnService(
                     ct)
                 .ConfigureAwait(false)).FirstOrDefault()
             : null;
-        var answer = await admission.AdmitChatTurnAsync(turnId, grant.ClientId, pullRequest, ct).ConfigureAwait(false);
+        var answer = await admission.AdmitChatTurnAsync(turnId, grant.ClientId, ToExecutionPullRequest(pullRequest), ct).ConfigureAwait(false);
         return answer.Outcome switch
         {
             AdmissionOutcome.Allow => null,
@@ -264,4 +264,16 @@ public sealed class ChatTurnService(
     }
 
     private static ChatRefusal Invalid(string message) => new(ChatRefusalKind.Invalid, ChatCodes.MessageInvalid, message);
+
+    private static ExecutionPullRequest? ToExecutionPullRequest(ChatIndexedPullRequest? pullRequest) =>
+        pullRequest is null
+            ? null
+            : new ExecutionPullRequest(
+                pullRequest.PullRequest.Provider,
+                pullRequest.PullRequest.HostBaseUrl,
+                pullRequest.Repository.ProviderScopePath,
+                pullRequest.Repository.ProviderProjectKey,
+                pullRequest.PullRequest.RepositoryId,
+                pullRequest.Repository.DisplayPath,
+                pullRequest.PullRequest.Number);
 }

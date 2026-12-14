@@ -71,8 +71,8 @@ internal sealed partial class FileByFileReviewOrchestrator
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "Skipping PR-wide-scope pass entries for job {JobId} (generatorMissing={GeneratorMissing}, resolverMissing={ResolverMissing})")]
-    private static partial void LogPrWideScopeUnavailable(ILogger logger, Guid jobId, bool generatorMissing, bool resolverMissing);
+        Message = "Skipping PR-wide-scope pass entries for job {JobId}: this composition has no PR-wide candidate generator")]
+    private static partial void LogPrWideScopeUnavailable(ILogger logger, Guid jobId);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

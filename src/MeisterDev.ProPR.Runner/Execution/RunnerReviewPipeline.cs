@@ -126,14 +126,11 @@ internal sealed class RunnerReviewPipeline : IDisposable
             usageRecorder: null);
 
         var fileReviewer = new FileReviewer(
-            null,
+            providerRegistry: null,
             new ToolAwareAiReviewCore(
-                null,
                 reviewOptions,
                 loggerFactory.CreateLogger<ToolAwareAiReviewCore>(),
-                // Null on purpose and not a divergence: the core constructs the default managed-session
-                // transport factory itself when none is injected.
-                managedSessionTransportFactory: null),
+                new ManagedReviewSessionTransportFactory()),
             recorder,
             results,
             options,
@@ -152,7 +149,8 @@ internal sealed class RunnerReviewPipeline : IDisposable
             proRvPrefilter,
             classifier,
             logicalModelResolver,
-            structuralAnalyzer);
+            structuralAnalyzer,
+            exposureCollector: null);
 
         var planner = new FileReviewDispatchPlanner(
             results,
@@ -164,24 +162,32 @@ internal sealed class RunnerReviewPipeline : IDisposable
             licensing,
             budgetExhaustedSignal);
 
-        var orchestrator = new FileByFileReviewOrchestrator(
+        var qualityFilter = new QualityFilterExecutor(options, logger);
+        var synthesis = ReviewSynthesisExecutor.Compose(
+            results,
             recorder,
+            logger,
+            options,
+            qualityFilter,
+            claimExtractor,
+            new PrLevelReviewVerificationExecutor(claimExtractor, new ReviewContextEvidenceCollector(), recorder, options, verifier, invariantFactProviders),
+            new DeterministicReviewFindingGate(),
+            invariantFactProviders,
+            new SummaryReconciliationService(),
+            aiRuntimeResolver,
+            defaultClient);
+
+        var orchestrator = new FileByFileReviewOrchestrator(
             results,
             defaultClient,
-            reviewOptions,
             logger,
             fileReviewer,
             planner,
-            reviewSynthesisExecutor: null,
-            candidateFindingFactory: null,
-            qualityFilterExecutor: null,
-            new PrLevelReviewVerificationExecutor(claimExtractor, new ReviewContextEvidenceCollector(), recorder, options, verifier, invariantFactProviders),
+            synthesis,
+            qualityFilter,
             aiRuntimeResolver,
-            new DeterministicReviewFindingGate(),
-            invariantFactProviders,
-            claimExtractor,
-            new SummaryReconciliationService(),
-            prWideCandidateGeneratorFactory: null,
+            // pr_wide-scope pass entries do not run on a runner, so the orchestrator skips them with a log line.
+            prWideCandidateGeneratorFactory: () => null,
             logicalModelResolver);
 
         return new RunnerReviewPipeline(orchestrator, classifier, BuildReport());
@@ -217,9 +223,6 @@ internal sealed class RunnerReviewPipeline : IDisposable
             new("memoryService", supplied, "proxied to the control plane, the fourth proxied lookup"),
             new("aiRuntimeResolver", supplied, "the relay resolver; every purpose resolves to the manifest's model bindings"),
             new("commentRelevanceFilterExecutor", supplied, "the same three filters and the same selected id"),
-            new("commentRelevanceFilterRegistry", supplied, "inside the executor above"),
-            new("reviewFindingVerifier", supplied, "the composite of deterministic and evidence-backed, inside local verification"),
-            new("reviewEvidenceCollector", supplied, "collects against the proxied tools, inside PR-level verification"),
             new("reviewInvariantFactProviders", supplied, "both providers; their facts are literals"),
             new("localReviewVerificationExecutor", supplied, "deterministic rules plus the evidence-backed verifier over the relay"),
             new("pipelineProfileProvider", supplied, "the static catalogue"),
@@ -234,13 +237,10 @@ internal sealed class RunnerReviewPipeline : IDisposable
             new("chatClient", supplied, "the relayed default model"),
             new("fileReviewer", supplied, "composed above"),
             new("fileReviewDispatchPlanner", supplied, "composed above; two of its dependencies are absent, named below"),
-            new("prLevelReviewVerificationExecutor", supplied, "claim extraction and evidence collection against the proxied tools"),
-            new("deterministicReviewFindingGate", supplied, "the same deterministic rules"),
-            new("reviewClaimExtractor", supplied, "compiled regexes"),
-            new("summaryReconciliationService", supplied, "a pure function"),
-            new("reviewSynthesisExecutor", equivalent, "self-built by the orchestrator from the collaborators supplied here, as in-process"),
-            new("candidateFindingFactory", equivalent, "self-built by the orchestrator over the supplied claim extractor"),
-            new("qualityFilterExecutor", equivalent, "self-built by the orchestrator"),
+            new(
+                "reviewSynthesisExecutor", supplied,
+                "composed as in-process from the same collaborators; the observe-only acceptance forecast does not run"),
+            new("qualityFilterExecutor", supplied, "the same quality filter"),
             new(
                 "budgetScopeAccessor",
                 equivalent,

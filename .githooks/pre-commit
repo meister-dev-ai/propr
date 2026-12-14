@@ -44,7 +44,7 @@ if [ -n "$STAGED_BACKEND_FILES" ] && verified backend; then
 fi
 
 if [ -n "$STAGED_FRONTEND_FILES" ] && verified frontend; then
-    echo "pre-commit: the staged tree passed the frontend type-check and tests in an earlier commit; they do not run again."
+    echo "pre-commit: the staged tree passed the frontend type-check, lint and tests in an earlier commit; they do not run again."
     STAGED_FRONTEND_FILES=
 fi
 
@@ -129,10 +129,12 @@ if [ -n "$STAGED_BACKEND_FILES" ]; then
 fi
 
 if [ -n "$STAGED_FRONTEND_FILES" ]; then
-    echo "pre-commit: running frontend type-check and tests..."
+    echo "pre-commit: running frontend type-check, lint and tests..."
     (
         cd frontend
         npm run type-check || { echo "pre-commit: FAILED -- frontend type-check errors detected."; exit 1; }
+        npm run lint:js || { echo "pre-commit: FAILED -- ESLint reported violations beyond eslint-suppressions.json."; exit 1; }
+        npm run lint:css || { echo "pre-commit: FAILED -- Stylelint reported violations."; exit 1; }
         npm run test || { echo "pre-commit: FAILED -- one or more frontend tests failed."; exit 1; }
     ) > "$CHECK_DIR/frontend.log" 2>&1 &
     FRONTEND_PID=$!
@@ -165,7 +167,7 @@ if [ -n "$STAGED_BACKEND_FILES" ]; then
 fi
 
 if [ -n "$STAGED_FRONTEND_FILES" ]; then
-    report "frontend type-check and tests" "$FRONTEND_PID" "$CHECK_DIR/frontend.log"
+    report "frontend type-check, lint and tests" "$FRONTEND_PID" "$CHECK_DIR/frontend.log"
     FRONTEND_PID=
 fi
 

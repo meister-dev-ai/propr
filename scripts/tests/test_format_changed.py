@@ -33,7 +33,7 @@ class FormatChangedTests(unittest.TestCase):
             "#!/usr/bin/env python3\n"
             "import json, os, pathlib, sys\n"
             "if '--version' in sys.argv:\n"
-            "    print('JetBrains Cleanup Code 2026.2')\n"
+            "    print('JetBrains Cleanup Code 2026.3')\n"
             "    sys.exit(0)\n"
             "if os.environ.get('JB_ARGS_DIR'):\n"
             "    pathlib.Path(os.environ['JB_ARGS_DIR'], str(os.getpid())).write_text(json.dumps(sys.argv[1:]))\n"

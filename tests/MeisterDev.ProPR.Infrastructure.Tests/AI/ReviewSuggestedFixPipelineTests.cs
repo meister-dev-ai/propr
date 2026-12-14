@@ -45,7 +45,7 @@ public sealed class ReviewSuggestedFixPipelineTests
             PerFileHint = toolAware ? new PerFileReviewHint("a.cs", 1, 1, []) : null,
         };
         var result = toolAware
-            ? await new ToolAwareAiReviewCore(chat, options, NullLogger<ToolAwareAiReviewCore>.Instance).ReviewAsync(pr, context)
+            ? await TestToolAwareAiReviewCores.Create(chat, options, NullLogger<ToolAwareAiReviewCore>.Instance).ReviewAsync(pr, context)
             : await new AgentAiReviewCore(chat, options).ReviewAsync(pr, context);
         var fix = Assert.Single(result.Comments).SuggestedFix;
         Assert.NotNull(fix);

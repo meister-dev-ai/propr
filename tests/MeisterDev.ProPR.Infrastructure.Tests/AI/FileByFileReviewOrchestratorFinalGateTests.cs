@@ -15,6 +15,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -86,7 +87,7 @@ public sealed class FileByFileReviewOrchestratorFinalGateTests
             new StubInvariantFactProvider([]),
         };
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,
@@ -165,7 +166,7 @@ public sealed class FileByFileReviewOrchestratorFinalGateTests
         chatClient.GetResponseAsync(Arg.Any<IList<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, "synthesis summary")));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,
@@ -202,7 +203,7 @@ public sealed class FileByFileReviewOrchestratorFinalGateTests
         chatClient.GetResponseAsync(Arg.Any<IList<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, "synthesis summary")));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,
@@ -276,7 +277,7 @@ public sealed class FileByFileReviewOrchestratorFinalGateTests
         chatClient.GetResponseAsync(Arg.Any<IList<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, synthesisJson)));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,

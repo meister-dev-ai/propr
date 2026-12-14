@@ -1,9 +1,9 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
+using MeisterDev.ProPR.Application.Features.Licensing.Services;
 
-namespace MeisterDev.ProPR.Application.Tests.Features.Reviewing.Execution.Services;
+namespace MeisterDev.ProPR.Application.Tests.Features.Licensing;
 
 /// <summary>
 ///     The rule that keeps an unlicensed host to one review at a time. It applies to both fan-out axes,

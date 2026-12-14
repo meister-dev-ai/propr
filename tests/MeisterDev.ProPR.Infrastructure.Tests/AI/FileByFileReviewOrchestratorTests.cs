@@ -26,6 +26,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using MeisterDev.ProPR.TestSupport;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -92,7 +93,7 @@ public class FileByFileReviewOrchestratorTests
         IReviewClaimExtractor? reviewClaimExtractor = null,
         IReviewFindingVerifier? reviewFindingVerifier = null)
     {
-        return new FileByFileReviewOrchestrator(
+        return TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepository,
@@ -1545,7 +1546,7 @@ public class FileByFileReviewOrchestratorTests
             {
                 var pr = callInfo.Arg<PullRequest>();
                 var context = callInfo.ArgAt<ReviewSystemContext>(1);
-                var runtime = new ToolAwareAiReviewCore(
+                var runtime = TestToolAwareAiReviewCores.Create(
                     providerManagedClient,
                     DefaultOptions(),
                     Substitute.For<ILogger<ToolAwareAiReviewCore>>());

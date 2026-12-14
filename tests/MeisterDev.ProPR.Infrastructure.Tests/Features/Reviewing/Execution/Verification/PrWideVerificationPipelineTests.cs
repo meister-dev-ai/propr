@@ -17,6 +17,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.PrWideAgentic;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Verification;
 
@@ -25,7 +26,6 @@ public sealed partial class PrWideVerificationPipelineTests
     [Fact]
     public async Task ReviewAsync_UnresolvedPrWideFinding_BecomesSummaryOnlyWithoutDelegatingToFileByFile()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
         var protocolRecorder = CreateProtocolRecorder();
         var reviewTools = CreateReviewTools(false);
         var chatClient = Substitute.For<IChatClient>();
@@ -71,26 +71,17 @@ public sealed partial class PrWideVerificationPipelineTests
                 [new StagePromptVariant("pr_wide_synthesis_user", PromptStageRole.User, PromptCompositionMode.Append, "extra pr-wide synthesis guidance")]),
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(),
-            new DeterministicReviewFindingGate(),
-            [new DomainReviewInvariantFactProvider()],
-            new DeterministicReviewClaimExtractor(),
-            new ReviewContextEvidenceCollector(),
-            new SummaryReconciliationService());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(
+            deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
+            reviewInvariantFactProviders: [new DomainReviewInvariantFactProvider()],
+            reviewClaimExtractor: new DeterministicReviewClaimExtractor(),
+            reviewEvidenceCollector: new ReviewContextEvidenceCollector(),
+            summaryReconciliationService: new SummaryReconciliationService());
 
         var result = await sut.ReviewAsync(CreateJob(), CreatePr(), context, CancellationToken.None, chatClient);
 
         Assert.Empty(result.Comments);
         Assert.Contains("Potential cross-file ordering issue noted.", result.Summary);
-        await fallback.DidNotReceive().ReviewAsync(
-            Arg.Any<ReviewJob>(),
-            Arg.Any<PullRequest>(),
-            Arg.Any<ReviewSystemContext>(),
-            Arg.Any<CancellationToken>(),
-            Arg.Any<IChatClient?>());
 
         await protocolRecorder.Received().RecordPrWideStageEventAsync(
             context.ActiveProtocolId.Value,
@@ -159,7 +150,6 @@ public sealed partial class PrWideVerificationPipelineTests
     [Fact]
     public async Task ReviewAsync_SupportedPrWideFinding_RemainsSummaryOnlyWithoutExplicitBoundedVerificationSupport()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
         var protocolRecorder = CreateProtocolRecorder();
         var reviewTools = CreateReviewTools(true);
         var chatClient = Substitute.For<IChatClient>();
@@ -202,26 +192,17 @@ public sealed partial class PrWideVerificationPipelineTests
             ModelId = "test-model",
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(),
-            new DeterministicReviewFindingGate(),
-            [new DomainReviewInvariantFactProvider()],
-            new DeterministicReviewClaimExtractor(),
-            new ReviewContextEvidenceCollector(),
-            new SummaryReconciliationService());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(
+            deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
+            reviewInvariantFactProviders: [new DomainReviewInvariantFactProvider()],
+            reviewClaimExtractor: new DeterministicReviewClaimExtractor(),
+            reviewEvidenceCollector: new ReviewContextEvidenceCollector(),
+            summaryReconciliationService: new SummaryReconciliationService());
 
         var result = await sut.ReviewAsync(CreateJob(), CreatePr(), context, CancellationToken.None, chatClient);
 
         Assert.Empty(result.Comments);
         Assert.Contains("Potential cross-file ordering issue noted.", result.Summary);
-        await fallback.DidNotReceive().ReviewAsync(
-            Arg.Any<ReviewJob>(),
-            Arg.Any<PullRequest>(),
-            Arg.Any<ReviewSystemContext>(),
-            Arg.Any<CancellationToken>(),
-            Arg.Any<IChatClient?>());
 
         await protocolRecorder.Received().RecordPrWideStageEventAsync(
             context.ActiveProtocolId.Value,
@@ -243,7 +224,6 @@ public sealed partial class PrWideVerificationPipelineTests
     [Fact]
     public async Task ReviewAsync_LocalInvariantContradiction_IsDroppedAfterNativeVerification()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
         var protocolRecorder = CreateProtocolRecorder();
         var reviewTools = CreateReviewTools(true);
         var chatClient = Substitute.For<IChatClient>();
@@ -288,27 +268,18 @@ public sealed partial class PrWideVerificationPipelineTests
             ModelId = "test-model",
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(),
-            new DeterministicReviewFindingGate(),
-            [new DomainReviewInvariantFactProvider()],
-            new DeterministicReviewClaimExtractor(),
-            new ReviewContextEvidenceCollector(),
-            new SummaryReconciliationService(),
-            new DeterministicLocalReviewVerifier());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(
+            deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
+            reviewInvariantFactProviders: [new DomainReviewInvariantFactProvider()],
+            reviewClaimExtractor: new DeterministicReviewClaimExtractor(),
+            reviewEvidenceCollector: new ReviewContextEvidenceCollector(),
+            summaryReconciliationService: new SummaryReconciliationService(),
+            reviewFindingVerifier: new DeterministicLocalReviewVerifier());
 
         var result = await sut.ReviewAsync(CreateJob(), CreatePr(), context, CancellationToken.None, chatClient);
 
         Assert.Empty(result.Comments);
         Assert.DoesNotContain("ReviewComment.Message may be null", result.Summary, StringComparison.Ordinal);
-        await fallback.DidNotReceive().ReviewAsync(
-            Arg.Any<ReviewJob>(),
-            Arg.Any<PullRequest>(),
-            Arg.Any<ReviewSystemContext>(),
-            Arg.Any<CancellationToken>(),
-            Arg.Any<IChatClient?>());
 
         await protocolRecorder.Received().RecordVerificationEventAsync(
             context.ActiveProtocolId.Value,
@@ -344,7 +315,6 @@ public sealed partial class PrWideVerificationPipelineTests
         // Speculative cross-cutting findings are no longer hard-dropped by deterministic phrase screening.
         // They flow to evidence-backed verification, which withholds an unsupported claim to summary-only
         // (missing_verified_claim_support) so it is not published as an actionable comment.
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
         var protocolRecorder = CreateProtocolRecorder();
         var reviewTools = CreateReviewTools(true);
         var chatClient = Substitute.For<IChatClient>();
@@ -387,16 +357,13 @@ public sealed partial class PrWideVerificationPipelineTests
             ModelId = "test-model",
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(),
-            new DeterministicReviewFindingGate(),
-            [new DomainReviewInvariantFactProvider()],
-            new DeterministicReviewClaimExtractor(),
-            new ReviewContextEvidenceCollector(),
-            new SummaryReconciliationService(),
-            new DeterministicLocalReviewVerifier());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(
+            deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
+            reviewInvariantFactProviders: [new DomainReviewInvariantFactProvider()],
+            reviewClaimExtractor: new DeterministicReviewClaimExtractor(),
+            reviewEvidenceCollector: new ReviewContextEvidenceCollector(),
+            summaryReconciliationService: new SummaryReconciliationService(),
+            reviewFindingVerifier: new DeterministicLocalReviewVerifier());
 
         var result = await sut.ReviewAsync(CreateJob(), CreatePr(), context, CancellationToken.None, chatClient);
 
@@ -415,7 +382,6 @@ public sealed partial class PrWideVerificationPipelineTests
     [Fact]
     public async Task ReviewAsync_WhenClaimExtractionReturnsNoClaims_RetainsFindingAsSummaryOnly()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
         var protocolRecorder = CreateProtocolRecorder();
         var reviewTools = CreateReviewTools(true);
         var chatClient = Substitute.For<IChatClient>();
@@ -460,16 +426,13 @@ public sealed partial class PrWideVerificationPipelineTests
             ModelId = "test-model",
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(),
-            new DeterministicReviewFindingGate(),
-            [new DomainReviewInvariantFactProvider()],
-            new EmptyClaimExtractor(),
-            new ReviewContextEvidenceCollector(),
-            new SummaryReconciliationService(),
-            new DeterministicLocalReviewVerifier());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(
+            deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
+            reviewInvariantFactProviders: [new DomainReviewInvariantFactProvider()],
+            reviewClaimExtractor: new EmptyClaimExtractor(),
+            reviewEvidenceCollector: new ReviewContextEvidenceCollector(),
+            summaryReconciliationService: new SummaryReconciliationService(),
+            reviewFindingVerifier: new DeterministicLocalReviewVerifier());
 
         var result = await sut.ReviewAsync(CreateJob(), CreatePr(), context, CancellationToken.None, chatClient);
 
@@ -497,7 +460,6 @@ public sealed partial class PrWideVerificationPipelineTests
         // Because verifiability is the only objection, the finding is routed onward; with no extractable
         // claims it is conservatively retained as summary-only rather than silently discarded. Without the
         // routing, screening would drop it and its summary text would never reach the review summary.
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
         var protocolRecorder = CreateProtocolRecorder();
         var reviewTools = CreateReviewTools(true);
         var chatClient = Substitute.For<IChatClient>();
@@ -542,16 +504,13 @@ public sealed partial class PrWideVerificationPipelineTests
             ModelId = "test-model",
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(),
-            new DeterministicReviewFindingGate(),
-            [new DomainReviewInvariantFactProvider()],
-            new EmptyClaimExtractor(),
-            new ReviewContextEvidenceCollector(),
-            new SummaryReconciliationService(),
-            new DeterministicLocalReviewVerifier());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(
+            deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
+            reviewInvariantFactProviders: [new DomainReviewInvariantFactProvider()],
+            reviewClaimExtractor: new EmptyClaimExtractor(),
+            reviewEvidenceCollector: new ReviewContextEvidenceCollector(),
+            summaryReconciliationService: new SummaryReconciliationService(),
+            reviewFindingVerifier: new DeterministicLocalReviewVerifier());
 
         var result = await sut.ReviewAsync(CreateJob(), CreatePr(), context, CancellationToken.None, chatClient);
 
@@ -572,7 +531,6 @@ public sealed partial class PrWideVerificationPipelineTests
     [Fact]
     public async Task ReviewAsync_TrimmedSeverityText_PreservesExplicitSeverity()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
         var protocolRecorder = CreateProtocolRecorder();
         var reviewTools = CreateReviewTools(true);
         var chatClient = Substitute.For<IChatClient>();
@@ -618,16 +576,13 @@ public sealed partial class PrWideVerificationPipelineTests
             DefaultReviewChatClient = ConfirmingJudge(),
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(),
-            new DeterministicReviewFindingGate(),
-            [],
-            new DeterministicReviewClaimExtractor(),
-            new ReviewContextEvidenceCollector(),
-            new SummaryReconciliationService(),
-            new CompositeReviewFindingVerifier(new DeterministicLocalReviewVerifier(), new EvidenceBackedReviewVerifier()));
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(
+            deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
+            reviewInvariantFactProviders: [],
+            reviewClaimExtractor: new DeterministicReviewClaimExtractor(),
+            reviewEvidenceCollector: new ReviewContextEvidenceCollector(),
+            summaryReconciliationService: new SummaryReconciliationService(),
+            reviewFindingVerifier: new CompositeReviewFindingVerifier(new DeterministicLocalReviewVerifier(), new EvidenceBackedReviewVerifier()));
 
         var result = await sut.ReviewAsync(CreateJob(), CreatePr(), context, CancellationToken.None, chatClient);
 
@@ -647,7 +602,6 @@ public sealed partial class PrWideVerificationPipelineTests
     [Fact]
     public async Task ReviewAsync_APrWideFindingTheJudgeDoesNotConfirm_IsNotPublished()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
         var protocolRecorder = CreateProtocolRecorder();
         var reviewTools = CreateReviewTools(true);
         var chatClient = Substitute.For<IChatClient>();
@@ -696,16 +650,13 @@ public sealed partial class PrWideVerificationPipelineTests
             DefaultReviewChatClient = judge,
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(),
-            new DeterministicReviewFindingGate(),
-            [],
-            new DeterministicReviewClaimExtractor(),
-            new ReviewContextEvidenceCollector(),
-            new SummaryReconciliationService(),
-            new CompositeReviewFindingVerifier(new DeterministicLocalReviewVerifier(), new EvidenceBackedReviewVerifier()));
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(
+            deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
+            reviewInvariantFactProviders: [],
+            reviewClaimExtractor: new DeterministicReviewClaimExtractor(),
+            reviewEvidenceCollector: new ReviewContextEvidenceCollector(),
+            summaryReconciliationService: new SummaryReconciliationService(),
+            reviewFindingVerifier: new CompositeReviewFindingVerifier(new DeterministicLocalReviewVerifier(), new EvidenceBackedReviewVerifier()));
 
         var result = await sut.ReviewAsync(CreateJob(), CreatePr(), context, CancellationToken.None, chatClient);
 

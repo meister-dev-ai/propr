@@ -15,11 +15,6 @@ public sealed partial class PrWideAgenticReviewOrchestrator
 {
     private void AttachGenerationCapture(ReviewJob job, PullRequest pr, ReviewSystemContext context, int ordinal, bool shadow)
     {
-        if (modelEvidenceStore is null)
-        {
-            return;
-        }
-
         context.ModelGenerationObserver = async (stage, started, disposition, candidates, ct) =>
         {
             try

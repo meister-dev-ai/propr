@@ -17,6 +17,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.PrWideAgentic;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -48,32 +49,22 @@ public sealed class PrWideAgenticReviewOrchestratorTests
         var tools = Substitute.For<IReviewContextTools>();
         tools.GetFileContentAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns("configuration.Execute();");
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback, Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(), new DeterministicReviewFindingGate(),
-            reviewClaimExtractor: new DeterministicReviewClaimExtractor(), reviewEvidenceCollector: Substitute.For<IReviewEvidenceCollector>(),
-            summaryReconciliationService: new SummaryReconciliationService(), reviewFindingVerifier: verifier);
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(
+            deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
+            reviewClaimExtractor: new DeterministicReviewClaimExtractor(),
+            reviewEvidenceCollector: Substitute.For<IReviewEvidenceCollector>(),
+            summaryReconciliationService: new SummaryReconciliationService(),
+            reviewFindingVerifier: verifier);
 
         var result = await sut.ReviewAsync(CreateJob(), CreatePr(), new ReviewSystemContext(null, [], tools), CancellationToken.None, chat);
 
         Assert.Empty(result.Comments);
         Assert.Equal(EvidenceJudgeDegradations.OutputLimit, Assert.Single(result.WithheldFindings).ReasonCode);
-        await fallback.DidNotReceiveWithAnyArgs().ReviewAsync(default!, default!, default!, default, default);
     }
 
     [Fact]
     public async Task ReviewAsync_CreatesPlanRunsBoundedInvestigationsAndRecordsStageEvents()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
-        fallback.ReviewAsync(
-                Arg.Any<ReviewJob>(),
-                Arg.Any<PullRequest>(),
-                Arg.Any<ReviewSystemContext>(),
-                Arg.Any<CancellationToken>(),
-                Arg.Any<IChatClient?>())
-            .Returns(new ReviewResult("fallback summary", []));
-
         var protocolRecorder = Substitute.For<IProtocolRecorder>();
         protocolRecorder.RecordPrWideStageEventAsync(
                 Arg.Any<Guid>(),
@@ -107,10 +98,7 @@ public sealed class PrWideAgenticReviewOrchestratorTests
             ProtocolRecorder = protocolRecorder,
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create();
 
         var result = await sut.ReviewAsync(
             CreateJob(),
@@ -119,13 +107,6 @@ public sealed class PrWideAgenticReviewOrchestratorTests
             CancellationToken.None,
             Substitute.For<IChatClient>());
 
-        Assert.Equal("fallback summary", result.Summary);
-        await fallback.Received(1).ReviewAsync(
-            Arg.Any<ReviewJob>(),
-            Arg.Any<PullRequest>(),
-            Arg.Any<ReviewSystemContext>(),
-            Arg.Any<CancellationToken>(),
-            Arg.Any<IChatClient?>());
 
         await protocolRecorder.Received(1).RecordPrWideStageEventAsync(
             context.ActiveProtocolId.Value,
@@ -159,24 +140,22 @@ public sealed class PrWideAgenticReviewOrchestratorTests
             Arg.Is<string?>(error => error == null),
             Arg.Any<CancellationToken>());
 
+        // The investigations read each planned file in one batch; the verification afterwards reads files with its own window.
         await reviewTools.Received(2)
-            .GetFileContentAsync(Arg.Any<string>(), "feature/registration", Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
-        await reviewTools.DidNotReceive()
+            .GetFileContentAsync(Arg.Any<string>(), "feature/registration", 1, new AiReviewOptions().FileBatchLines, Arg.Any<CancellationToken>());
+        // The investigations do not ask the knowledge base. The evidence collection of the verification asks it once, for the
+        // cross-file finding of the investigations.
+        await reviewTools.Received(1)
             .AskProCursorKnowledgeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await reviewTools.Received(1)
+            .AskProCursorKnowledgeAsync(
+                Arg.Is<string>(question => question.StartsWith("Investigate cross-file concern:", StringComparison.Ordinal)),
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task ReviewAsync_WithTooManyChangedFiles_PlansFocusedInvestigationsInsteadOfAllFiles()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
-        fallback.ReviewAsync(
-                Arg.Any<ReviewJob>(),
-                Arg.Any<PullRequest>(),
-                Arg.Any<ReviewSystemContext>(),
-                Arg.Any<CancellationToken>(),
-                Arg.Any<IChatClient?>())
-            .Returns(new ReviewResult("fallback summary", []));
-
         var protocolRecorder = Substitute.For<IProtocolRecorder>();
         protocolRecorder.RecordPrWideStageEventAsync(
                 Arg.Any<Guid>(),
@@ -208,10 +187,7 @@ public sealed class PrWideAgenticReviewOrchestratorTests
             ProtocolRecorder = protocolRecorder,
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create();
 
         await sut.ReviewAsync(
             CreateJob(),
@@ -244,15 +220,6 @@ public sealed class PrWideAgenticReviewOrchestratorTests
     [Fact]
     public async Task ReviewAsync_WithoutActiveProtocolContext_CreatesAndCompletesPrWideProtocolPass()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
-        fallback.ReviewAsync(
-                Arg.Any<ReviewJob>(),
-                Arg.Any<PullRequest>(),
-                Arg.Any<ReviewSystemContext>(),
-                Arg.Any<CancellationToken>(),
-                Arg.Any<IChatClient?>())
-            .Returns(new ReviewResult("fallback summary", []));
-
         var protocolRecorder = Substitute.For<IProtocolRecorder>();
         var prWideProtocolId = Guid.NewGuid();
         protocolRecorder.BeginAsync(
@@ -282,21 +249,20 @@ public sealed class PrWideAgenticReviewOrchestratorTests
             ProtocolRecorder = protocolRecorder,
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create();
+        var job = CreateJob();
 
         await sut.ReviewAsync(
-            CreateJob(),
+            job,
             CreatePr(),
             context,
             CancellationToken.None,
             Substitute.For<IChatClient>());
 
+        // The protocol pass counts attempts from one, so the first attempt of a job without retries is attempt 1.
         await protocolRecorder.Received(1).BeginAsync(
-            Arg.Any<Guid>(),
-            Arg.Any<int>(),
+            job.Id,
+            1,
             Arg.Is<string?>(label => label == "pr-wide-review"),
             Arg.Is<Guid?>(fileResultId => fileResultId == null),
             Arg.Is<AiConnectionModelCategory?>(category => category == AiConnectionModelCategory.HighEffort),
@@ -313,7 +279,7 @@ public sealed class PrWideAgenticReviewOrchestratorTests
             null,
             Arg.Any<CancellationToken>(),
             Arg.Any<long?>(),
-            Arg.Any<CacheObservabilityStatus>(),
+            CacheObservabilityStatus.Unobservable,
             Arg.Any<long?>(),
             Arg.Any<long?>());
 
@@ -329,15 +295,6 @@ public sealed class PrWideAgenticReviewOrchestratorTests
     [Fact]
     public async Task ReviewAsync_WithChatClient_ParsesPlannerArtifactsIntoStageEvents()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
-        fallback.ReviewAsync(
-                Arg.Any<ReviewJob>(),
-                Arg.Any<PullRequest>(),
-                Arg.Any<ReviewSystemContext>(),
-                Arg.Any<CancellationToken>(),
-                Arg.Any<IChatClient?>())
-            .Returns(new ReviewResult("fallback summary", []));
-
         var protocolRecorder = Substitute.For<IProtocolRecorder>();
         protocolRecorder.RecordPrWideStageEventAsync(
                 Arg.Any<Guid>(),
@@ -385,10 +342,7 @@ public sealed class PrWideAgenticReviewOrchestratorTests
             ModelId = "test-model",
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create();
 
         await sut.ReviewAsync(
             CreateJob(),
@@ -412,15 +366,6 @@ public sealed class PrWideAgenticReviewOrchestratorTests
     [Fact]
     public async Task ReviewAsync_WithOwnedProtocolPass_RecordsAiUsageAndCompletesWithAggregatedTotals()
     {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
-        fallback.ReviewAsync(
-                Arg.Any<ReviewJob>(),
-                Arg.Any<PullRequest>(),
-                Arg.Any<ReviewSystemContext>(),
-                Arg.Any<CancellationToken>(),
-                Arg.Any<IChatClient?>())
-            .Returns(new ReviewResult("fallback summary", []));
-
         var protocolRecorder = Substitute.For<IProtocolRecorder>();
         var prWideProtocolId = Guid.NewGuid();
         protocolRecorder.BeginAsync(
@@ -535,12 +480,10 @@ public sealed class PrWideAgenticReviewOrchestratorTests
         {
             ProtocolRecorder = protocolRecorder,
             ModelId = "test-model",
+            DefaultReviewModelId = "default-model",
         };
 
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>());
+        var sut = TestPrWideAgenticReviewOrchestrators.Create();
 
         await sut.ReviewAsync(
             CreateJob(),
@@ -548,6 +491,19 @@ public sealed class PrWideAgenticReviewOrchestratorTests
             context,
             CancellationToken.None,
             chatClient);
+
+        // The pass runs on the chat client handed to the review, so the protocol names the model of that client
+        // and not the default review model of the context.
+        await protocolRecorder.Received(1).BeginAsync(
+            Arg.Any<Guid>(),
+            Arg.Any<int>(),
+            Arg.Any<string?>(),
+            Arg.Any<Guid?>(),
+            Arg.Any<AiConnectionModelCategory?>(),
+            "test-model",
+            Arg.Any<CancellationToken>(),
+            Arg.Any<ReviewPassKind?>(),
+            Arg.Any<string?>());
 
         await protocolRecorder.Received(3).RecordAiCallAsync(
             prWideProtocolId,
@@ -574,134 +530,7 @@ public sealed class PrWideAgenticReviewOrchestratorTests
             null,
             Arg.Any<CancellationToken>(),
             Arg.Any<long?>(),
-            Arg.Any<CacheObservabilityStatus>(),
-            Arg.Any<long?>(),
-            Arg.Any<long?>());
-    }
-
-    [Fact]
-    public async Task ReviewAsync_RecordsDelegatedStageDEventsBeforeCompletingOwnedPrWideProtocolPass()
-    {
-        var fallback = Substitute.For<IFileByFileReviewOrchestrator>();
-        fallback.ReviewAsync(
-                Arg.Any<ReviewJob>(),
-                Arg.Any<PullRequest>(),
-                Arg.Any<ReviewSystemContext>(),
-                Arg.Any<CancellationToken>(),
-                Arg.Any<IChatClient?>())
-            .Returns(
-                new ReviewResult(
-                    "fallback summary",
-                    [
-                        new ReviewComment("src/Web/Program.cs", 12, CommentSeverity.Warning, "Inline issue."),
-                        new ReviewComment(null, null, CommentSeverity.Error, "PR-level issue."),
-                    ]));
-
-        var protocolRecorder = Substitute.For<IProtocolRecorder>();
-        var prWideProtocolId = Guid.NewGuid();
-        protocolRecorder.BeginAsync(
-                Arg.Any<Guid>(),
-                Arg.Any<int>(),
-                Arg.Any<string?>(),
-                Arg.Any<Guid?>(),
-                Arg.Any<AiConnectionModelCategory?>(),
-                Arg.Any<string?>(),
-                Arg.Any<CancellationToken>(), Arg.Any<ReviewPassKind?>(), Arg.Any<string?>())
-            .Returns(prWideProtocolId);
-        protocolRecorder.RecordPrWideStageEventAsync(
-                Arg.Any<Guid>(),
-                Arg.Any<string>(),
-                Arg.Any<string?>(),
-                Arg.Any<string?>(),
-                Arg.Any<string?>(),
-                Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-
-        var reviewTools = Substitute.For<IReviewContextTools>();
-        reviewTools.GetFileContentAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(call => $"content:{call.ArgAt<string>(0)}");
-
-        var context = new ReviewSystemContext(null, [], reviewTools)
-        {
-            ProtocolRecorder = protocolRecorder,
-        };
-
-        var sut = new PrWideAgenticReviewOrchestrator(
-            fallback,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>());
-
-        await sut.ReviewAsync(
-            CreateJob(),
-            CreatePr(),
-            context,
-            CancellationToken.None,
-            Substitute.For<IChatClient>());
-
-        Received.InOrder(() =>
-        {
-            fallback.ReviewAsync(
-                Arg.Any<ReviewJob>(),
-                Arg.Any<PullRequest>(),
-                Arg.Any<ReviewSystemContext>(),
-                Arg.Any<CancellationToken>(),
-                Arg.Any<IChatClient?>());
-
-            protocolRecorder.RecordPrWideStageEventAsync(
-                prWideProtocolId,
-                ReviewProtocolEventNames.PrWideVerificationCompleted,
-                Arg.Any<string?>(),
-                Arg.Any<string?>(),
-                Arg.Is<string?>(error => error == null),
-                Arg.Any<CancellationToken>());
-
-            protocolRecorder.RecordPrWideStageEventAsync(
-                prWideProtocolId,
-                ReviewProtocolEventNames.PrWideFinalGateDecision,
-                Arg.Any<string?>(),
-                Arg.Any<string?>(),
-                Arg.Is<string?>(error => error == null),
-                Arg.Any<CancellationToken>());
-
-            protocolRecorder.RecordPrWideStageEventAsync(
-                prWideProtocolId,
-                ReviewProtocolEventNames.PrWideSummaryReconciled,
-                Arg.Any<string?>(),
-                Arg.Any<string?>(),
-                Arg.Is<string?>(error => error == null),
-                Arg.Any<CancellationToken>());
-
-            protocolRecorder.RecordPrWideStageEventAsync(
-                prWideProtocolId,
-                ReviewProtocolEventNames.PrWidePublicationPrepared,
-                Arg.Any<string?>(),
-                Arg.Any<string?>(),
-                Arg.Is<string?>(error => error == null),
-                Arg.Any<CancellationToken>());
-        });
-
-        await protocolRecorder.Received(1).RecordPrWideStageEventAsync(
-            prWideProtocolId,
-            ReviewProtocolEventNames.PrWidePublicationPrepared,
-            Arg.Any<string?>(),
-            Arg.Is<string?>(output =>
-                output != null &&
-                output.Contains("\"publishableCommentCount\":2", StringComparison.Ordinal) &&
-                output.Contains("\"inlineCommentCount\":1", StringComparison.Ordinal) &&
-                output.Contains("\"prLevelCommentCount\":1", StringComparison.Ordinal)),
-            Arg.Is<string?>(error => error == null),
-            Arg.Any<CancellationToken>());
-        await protocolRecorder.Received(1).SetCompletedAsync(
-            prWideProtocolId,
-            "Completed",
-            Arg.Any<long>(),
-            Arg.Any<long>(),
-            Arg.Any<int>(),
-            Arg.Any<int>(),
-            Arg.Is<int?>(finalConfidence => finalConfidence == null),
-            Arg.Any<CancellationToken>(),
-            Arg.Any<long?>(),
-            Arg.Any<CacheObservabilityStatus>(),
+            CacheObservabilityStatus.Observable,
             Arg.Any<long?>(),
             Arg.Any<long?>());
     }

@@ -99,7 +99,7 @@ import {
     deleteOverride,
     listOverrides,
 } from "@/services/promptOverridesService";
-import type { components } from "@/services/generated/openapi";
+import type { components } from "@/types";
 
 type PromptOverrideDto = components["schemas"]["PromptOverrideDto"];
 

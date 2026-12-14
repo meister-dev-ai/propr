@@ -56,12 +56,12 @@ describe('reviewer performance mock recovery lifecycle', () => {
     expect(view.facets!.confidences!.map(facet => facet.id)).toEqual(expect.arrayContaining(['Unknown', 'Low', 'Medium', 'High', 'Certain']))
     expect(view.series!.map(series => series.id)).toEqual(expect.arrayContaining(['Unknown', 'Low', 'Medium', 'High', 'Certain']))
     expect(view.breakdown!.every(cell => cell.measurement!.coverage!.recallSupported === false)).toBe(true)
-    for (const confidences of [null, [], ['Certain']]) {
-      const last = mockPerformanceResponse({ ...query, views: [{ ...query.views[0], confidences }] }).views![0]!.series![0]!.points!.at(-1)!
-      if (confidences?.length === 0) expect(last.overallPrecision!.counts!.generated!).toBe(0)
-      else expect(last.overallPrecision!.counts!.generated!).toBeGreaterThan(0)
-      if (confidences?.length) expect(last.unavailableReasons).toContain('miss-risk-assessment-unavailable')
-    }
+    const lastPoint = (confidences: string[] | null) =>
+      mockPerformanceResponse({ ...query, views: [{ ...query.views[0], confidences }] }).views![0]!.series![0]!.points!.at(-1)!
+    expect(lastPoint(null).overallPrecision!.counts!.generated!).toBeGreaterThan(0)
+    expect(lastPoint([]).overallPrecision!.counts!.generated!).toBe(0)
+    expect(lastPoint(['Certain']).overallPrecision!.counts!.generated!).toBeGreaterThan(0)
+    expect(lastPoint(['Certain']).unavailableReasons).toContain('miss-risk-assessment-unavailable')
   })
 
   beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))

@@ -124,7 +124,7 @@ public sealed class ToolAwareAiReviewCoreReasoningEffortTests
                 ReasoningLevels: modelLevels),
         };
 
-        var core = new ToolAwareAiReviewCore(
+        var core = TestToolAwareAiReviewCores.Create(
             client,
             Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { MaxIterations = 1 }),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());

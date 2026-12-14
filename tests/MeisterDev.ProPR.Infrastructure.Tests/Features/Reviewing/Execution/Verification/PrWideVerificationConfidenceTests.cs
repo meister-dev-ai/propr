@@ -14,6 +14,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.PrWideAgentic;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Verification;
 
@@ -69,10 +70,13 @@ public sealed partial class PrWideVerificationPipelineTests
             }).ToArray());
         var context = new ReviewSystemContext(null, [], CreateReviewTools(true))
             { ActiveProtocolId = Guid.NewGuid(), ProtocolRecorder = recorder, ModelId = "test-model" };
-        var sut = new PrWideAgenticReviewOrchestrator(
-            Substitute.For<IFileByFileReviewOrchestrator>(),
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()), Substitute.For<ILogger<PrWideAgenticReviewOrchestrator>>(),
-            new DeterministicReviewFindingGate(), [], extractor, collector, new SummaryReconciliationService(), verifier);
+        var sut = TestPrWideAgenticReviewOrchestrators.Create(
+            deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
+            reviewInvariantFactProviders: [],
+            reviewClaimExtractor: extractor,
+            reviewEvidenceCollector: collector,
+            summaryReconciliationService: new SummaryReconciliationService(),
+            reviewFindingVerifier: verifier);
 
         var result = await sut.ReviewAsync(CreateJob(), CreatePr(), context, CancellationToken.None, chat);
 

@@ -4,7 +4,7 @@
 import { onMounted, ref, type Ref } from 'vue'
 import { getActiveRuntime } from '@/app/runtime/runtimeContext'
 import { useSession } from '@/composables/useSession'
-import type { components } from '@/services/generated/openapi'
+import type { components } from '@/types'
 
 type PatPolicy = components['schemas']['PatPolicyResponse']
 

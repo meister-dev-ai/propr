@@ -595,9 +595,9 @@ public sealed class ReviewGroupPromptTests
         return client;
     }
 
-    private static ToolAwareAiReviewCore CreateCore(IChatClient client, AiReviewOptions? options = null)
+    private static IAiReviewCore CreateCore(IChatClient client, AiReviewOptions? options = null)
     {
-        return new ToolAwareAiReviewCore(
+        return TestToolAwareAiReviewCores.Create(
             client, Microsoft.Extensions.Options.Options.Create(options ?? new AiReviewOptions()), NullLogger<ToolAwareAiReviewCore>.Instance);
     }
 }

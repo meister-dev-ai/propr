@@ -1,8 +1,6 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-using MeisterDev.ProPR.Application.Features.Chat;
-using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Domain.Entities;
 
 namespace MeisterDev.ProPR.Application.Features.ExecutionAuthority;
@@ -20,7 +18,7 @@ public interface IExecutionAdmission
     /// <param name="job">The queued review job.</param>
     /// <param name="jobs">The store the caller works with, used to record the pull request author.</param>
     /// <param name="ct">The cancellation token.</param>
-    Task<ExecutionAdmissionResult> AdmitReviewAsync(ReviewJob job, IReviewJobExecutionStore jobs, CancellationToken ct = default);
+    Task<ExecutionAdmissionResult> AdmitReviewAsync(ReviewJob job, IReviewAdmissionJobStore jobs, CancellationToken ct = default);
 
     /// <summary>Asks whether a pending thread pass may begin its next attempt.</summary>
     /// <param name="job">The pending thread pass.</param>
@@ -37,5 +35,5 @@ public interface IExecutionAdmission
     /// <param name="clientId">The client of the conversation.</param>
     /// <param name="pullRequest">The pull request of a PR chat as the pull request list of the client holds it, or null.</param>
     /// <param name="ct">The cancellation token.</param>
-    Task<ExecutionAdmissionResult> AdmitChatTurnAsync(Guid turnId, Guid clientId, ChatIndexedPullRequest? pullRequest, CancellationToken ct = default);
+    Task<ExecutionAdmissionResult> AdmitChatTurnAsync(Guid turnId, Guid clientId, ExecutionPullRequest? pullRequest, CancellationToken ct = default);
 }

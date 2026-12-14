@@ -18,6 +18,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -66,7 +67,7 @@ public sealed class FileByFileReviewOrchestratorLocalVerificationTests
         var file = new ChangedFile("src/Foo.cs", ChangeType.Edit, "return lookup(key);", "@@ -10 +10 @@\n-return old;\n+return lookup(key);");
         var pr = CreatePr(file);
         var storedResults = new List<ReviewFileResult>();
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore, recorder, CreateJobRepository(job, storedResults), CreateSynthesisClient(),
             Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { MaxFileReviewConcurrency = 1, ModelId = "review-model" }),
             Substitute.For<ILogger<FileByFileReviewOrchestrator>>(),
@@ -133,7 +134,7 @@ public sealed class FileByFileReviewOrchestratorLocalVerificationTests
         var storedResults = new List<ReviewFileResult>();
         var jobRepo = CreateJobRepository(job, storedResults);
         var chatClient = CreateSynthesisClient();
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,
@@ -205,7 +206,7 @@ public sealed class FileByFileReviewOrchestratorLocalVerificationTests
         var chatClient = CreateSynthesisClient();
         var filterRegistry = new CommentRelevanceFilterRegistry([new PassThroughCommentRelevanceFilter()], new CommentRelevanceFilterSelection("pass-through"));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,
@@ -265,7 +266,7 @@ public sealed class FileByFileReviewOrchestratorLocalVerificationTests
         var chatClient = CreateSynthesisClient();
         var filterRegistry = new CommentRelevanceFilterRegistry([new PassThroughCommentRelevanceFilter()], new CommentRelevanceFilterSelection("pass-through"));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,
@@ -314,7 +315,7 @@ public sealed class FileByFileReviewOrchestratorLocalVerificationTests
         var jobRepo = CreateJobRepository(job, storedResults);
         var chatClient = CreateSynthesisClient();
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,

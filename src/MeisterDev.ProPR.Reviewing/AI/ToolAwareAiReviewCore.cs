@@ -30,10 +30,9 @@ namespace MeisterDev.ProPR.Infrastructure.AI;
 ///     the AI signals completion or the iteration limit is reached.
 /// </summary>
 internal sealed partial class ToolAwareAiReviewCore(
-    IChatClient? chatClient,
     IOptions<AiReviewOptions> options,
     ILogger<ToolAwareAiReviewCore> logger,
-    IManagedReviewSessionTransportFactory? managedSessionTransportFactory = null) : IAiReviewCore
+    IManagedReviewSessionTransportFactory managedSessionTransportFactory) : IAiReviewCore
 {
     /// <summary>
     ///     Severity vocabulary permitted for review comments. Must stay in lock-step with the
@@ -296,7 +295,7 @@ internal sealed partial class ToolAwareAiReviewCore(
         systemContext.ReviewSession = state.Session;
 
         var managedSessionTransport = usesManagedSessionTransport
-            ? (managedSessionTransportFactory ?? new ManagedReviewSessionTransportFactory()).Create(ResolveEffectiveChatClient(systemContext), transportTools)
+            ? managedSessionTransportFactory.Create(ResolveEffectiveChatClient(systemContext), transportTools)
             : null;
 
         return new TransportSetup(
@@ -355,9 +354,9 @@ internal sealed partial class ToolAwareAiReviewCore(
 
     private IChatClient ResolveEffectiveChatClient(ReviewSystemContext systemContext)
     {
-        // T044: use tier-specific client when configured; fall back to injected default
-        return systemContext.TierChatClient ?? chatClient
-            ?? throw new InvalidOperationException("No chat client available for review execution.");
+        // The review job resolves the chat client of the review model and passes it in the context.
+        return systemContext.TierChatClient
+               ?? throw new InvalidOperationException("No chat client available for review execution.");
     }
 
     private Func<IEnumerable<ChatMessage>, ChatOptions, Task<ChatResponse>> BuildGetResponseDelegate(

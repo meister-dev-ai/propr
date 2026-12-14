@@ -201,7 +201,6 @@ describe('UsageStatisticsView', () => {
         latestVersion: null,
         updateAvailable: false,
         advisories: [
-          // eslint-disable-next-line no-script-url
           { id: 'PROPR-2026-0002', severity: 'high', title: 'Hostile', link: 'javascript:alert(1)' },
         ],
         receivedAt: '2026-08-16T06:00:00Z',

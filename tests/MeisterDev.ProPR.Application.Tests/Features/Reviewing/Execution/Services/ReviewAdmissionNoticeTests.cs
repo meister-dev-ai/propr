@@ -3,6 +3,7 @@
 
 using MeisterDev.ProPR.Application.Features.Admission;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
+using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
@@ -10,7 +11,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
-namespace MeisterDev.ProPR.Application.Tests.Features.Admission;
+namespace MeisterDev.ProPR.Application.Tests.Features.Reviewing.Execution.Services;
 
 /// <summary>
 ///     Who the admission notice is published as: the reviewer identity configured on the client's connection, or the

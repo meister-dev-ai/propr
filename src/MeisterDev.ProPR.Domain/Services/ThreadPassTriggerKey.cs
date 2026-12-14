@@ -5,7 +5,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace MeisterDev.ProPR.Application.Features.Reviewing.Threads;
+namespace MeisterDev.ProPR.Domain.Services;
 
 /// <summary>
 ///     Names the state that made a thread pass due, so a pass that already ran for that state is never

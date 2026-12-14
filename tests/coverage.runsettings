@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Coverage settings for dotnet test. Microsoft.CodeCoverage instruments the product assemblies while the tests run and
+  writes one Cobertura report per test project below TestResults. The CI job "Test" passes this file to dotnet test
+  and merges the reports. The test projects, the test add-ins under tests/ and the EF Core migrations are excluded,
+  because their lines are not product code that a test is meant to exercise. The provider add-ins under src/ ship in
+  the image and are measured.
+
+  MeisterDev.ProPR.Licensing is excluded as well. The instrumentation is written into the assembly file and adds
+  references to the file system and the environment. LicensingIsolationTests reads the metadata of that file and fails
+  on exactly these references.
+-->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="Code Coverage">
+        <Configuration>
+          <Format>Cobertura</Format>
+          <CodeCoverage>
+            <ModulePaths>
+              <Include>
+                <ModulePath>.*[/\\]MeisterDev\.[^/\\]*\.dll$</ModulePath>
+              </Include>
+              <Exclude>
+                <ModulePath>.*\.Tests\.dll$</ModulePath>
+                <ModulePath>.*\.TestSupport\.dll$</ModulePath>
+                <ModulePath>.*[/\\]MeisterDev\.Ai\.Providers\.(Example|NonConforming|Stale|TwoFamily)AddIn\.dll$</ModulePath>
+                <ModulePath>.*[/\\]MeisterDev\.DataProtection\.ExampleAddIn\.dll$</ModulePath>
+                <ModulePath>.*[/\\]MeisterDev\.ProPR\.Licensing\.dll$</ModulePath>
+              </Exclude>
+            </ModulePaths>
+            <Sources>
+              <Exclude>
+                <Source>.*[/\\]Migrations[/\\].*</Source>
+                <Source>.*[/\\]obj[/\\].*</Source>
+              </Exclude>
+            </Sources>
+            <Attributes>
+              <Exclude>
+                <Attribute>^System\.CodeDom\.Compiler\.GeneratedCodeAttribute$</Attribute>
+                <Attribute>^System\.Diagnostics\.CodeAnalysis\.ExcludeFromCodeCoverageAttribute$</Attribute>
+              </Exclude>
+            </Attributes>
+          </CodeCoverage>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

@@ -6,7 +6,7 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.PullRequestIndex;
-using MeisterDev.ProPR.Application.Features.PullRequestView;
+using MeisterDev.ProPR.Application.Features.Reviewing.Diagnostics.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Queries.ResolvePullRequest;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
@@ -71,7 +71,7 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
     IClientScmConnectionRepository? connectionRepository = null,
     IPullRequestReviewSuppressionStore? suppressionStore = null,
     IClientScmScopeRepository? scopeRepository = null,
-    IPullRequestViewReviewReader? jobCoordinateReader = null)
+    IReviewJobCoordinateReader? jobCoordinateReader = null)
 {
     private const string SummaryLabel = "an explicitly requested review";
 
@@ -336,8 +336,9 @@ public sealed partial class SubmitReviewByCoordinatesHandler(
 
             foreach (var repositoryId in repositoryIds)
             {
-                var identity = new PullRequestIdentity(host.Provider, host.HostBaseUrl, repositoryId, command.PullRequestId);
-                foreach (var coordinate in await jobCoordinateReader.ReadJobCoordinatesAsync(command.ClientId, identity, CancellationToken.None))
+                var coordinates = await jobCoordinateReader.ReadJobCoordinatesAsync(
+                    command.ClientId, host.Provider, host.HostBaseUrl, repositoryId, command.PullRequestId, CancellationToken.None);
+                foreach (var coordinate in coordinates)
                 {
                     await this.ClearOnceAsync(
                         new PullRequestReviewSuppressionKey(

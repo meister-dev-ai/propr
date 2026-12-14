@@ -13,6 +13,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -82,7 +83,7 @@ public sealed class FileByFileReviewOrchestratorMemoryTests
                 Arg.Any<CancellationToken>())
             .Returns(draftResult);
 
-        var orchestrator = new FileByFileReviewOrchestrator(
+        var orchestrator = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepository,
@@ -156,7 +157,7 @@ public sealed class FileByFileReviewOrchestratorMemoryTests
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, "{}")));
 
         // No memory service passed (null)
-        var orchestrator = new FileByFileReviewOrchestrator(
+        var orchestrator = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepository,
@@ -219,7 +220,7 @@ public sealed class FileByFileReviewOrchestratorMemoryTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, "synthesis summary")));
 
-        var orchestrator = new FileByFileReviewOrchestrator(
+        var orchestrator = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepository,
@@ -271,7 +272,7 @@ public sealed class FileByFileReviewOrchestratorMemoryTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, "{}")));
 
-        var orchestrator = new FileByFileReviewOrchestrator(
+        var orchestrator = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepository,
@@ -365,7 +366,7 @@ public sealed class FileByFileReviewOrchestratorMemoryTests
 
         // Evidence retention off, so this covers the drop-on-compaction path: bulky evidence that is compacted
         // away is replaced by the working-memory summary rather than replayed.
-        var aiCore = new ToolAwareAiReviewCore(
+        var aiCore = TestToolAwareAiReviewCores.Create(
             mockClient,
             Microsoft.Extensions.Options.Options.Create(
                 new AiReviewOptions
@@ -404,7 +405,7 @@ public sealed class FileByFileReviewOrchestratorMemoryTests
         jobRepository.UpdateFileResultAsync(Arg.Any<ReviewFileResult>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
 
-        var orchestrator = new FileByFileReviewOrchestrator(
+        var orchestrator = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepository,

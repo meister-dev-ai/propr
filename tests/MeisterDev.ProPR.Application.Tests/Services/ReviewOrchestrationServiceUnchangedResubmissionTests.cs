@@ -12,6 +12,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.AI;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -31,11 +32,13 @@ public partial class ReviewOrchestrationServiceTests
         var job = CreateJob();
         StubUnchangedRevision(prScanRepository, prFetcher, job);
 
-        var service = CreateService(jobs, prFetcher, orchestrator, commentPoster, reviewerManager, clientRegistry, prScanRepository, logger);
+        var skippedJobs = ReviewOrchestrationServiceBuilder.DeletingSkippedJobs();
+        var service = CreateService(
+            jobs, prFetcher, orchestrator, commentPoster, reviewerManager, clientRegistry, prScanRepository, logger, skippedJobs: skippedJobs);
 
         await service.ProcessAsync(job, CancellationToken.None);
 
-        await jobs.Received(1).DeleteAsync(job.Id, Arg.Any<CancellationToken>());
+        await skippedJobs.Received(1).DeleteAndSaveReviewWatermarkAsync(job, Arg.Any<string>(), Arg.Any<CancellationToken>());
         await orchestrator.DidNotReceiveWithAnyArgs()
             .ReviewAsync(default!, default!, default!, default, default);
     }

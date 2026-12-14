@@ -14,6 +14,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -162,22 +163,24 @@ public sealed class ReviewOrchestrationServiceTimeLimitTests
         registry.GetCodeReviewPublicationService(Arg.Any<ScmProvider>()).Returns(publicationService);
         registry.GetRegisteredCapabilities(Arg.Any<ScmProvider>()).Returns([]);
 
-        return new ReviewOrchestrationService(
-            store,
-            prFetcher,
-            registry,
-            clientRegistry,
-            prScanRepository,
-            Substitute.For<IProtocolRecorder>(),
-            reviewContextToolsFactory,
-            instructionFetcher,
-            exclusionFetcher,
-            instructionEvaluator,
-            Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            Substitute.For<ILogger<ReviewOrchestrationService>>(),
-            AiConnectionTestFactory.CreateChatRuntimeResolver(),
-            orchestrator,
-            workspaceManager: workspaceManager,
-            timeLimits: timeLimits);
+        return new ReviewOrchestrationServiceBuilder
+        {
+            Jobs = store,
+            PrFetcher = prFetcher,
+            ProviderRegistry = registry,
+            ClientRegistry = clientRegistry,
+            PrScanRepository = prScanRepository,
+            ProtocolRecorder = Substitute.For<IProtocolRecorder>(),
+            ReviewContextToolsFactory = reviewContextToolsFactory,
+            InstructionFetcher = instructionFetcher,
+            ExclusionFetcher = exclusionFetcher,
+            InstructionEvaluator = instructionEvaluator,
+            Options = Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
+            Logger = Substitute.For<ILogger<ReviewOrchestrationService>>(),
+            AiRuntimeResolver = AiConnectionTestFactory.CreateChatRuntimeResolver(),
+            FileByFileReviewOrchestrator = orchestrator,
+            WorkspaceManager = workspaceManager,
+            TimeLimits = timeLimits,
+        }.Build();
     }
 }

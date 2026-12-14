@@ -18,6 +18,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -716,37 +717,28 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
 
         var providerRegistry = CreateProviderRegistry(commentPoster, resolutionSupported, autoResolveNoteCommentId);
 
-        var service = new ReviewOrchestrationService(
-            jobs,
-            prFetcher,
-            providerRegistry,
-            clientRegistry,
-            prScanRepository,
-            protocolRecorder ?? Substitute.For<IProtocolRecorder>(),
-            reviewContextToolsFactory,
-            instructionFetcher,
-            exclusionFetcher,
-            instructionEvaluator,
-            Substitute.For<IOptions<AiReviewOptions>>(),
-            logger ?? Substitute.For<ILogger<ReviewOrchestrationService>>(),
-            AiConnectionTestFactory.CreateChatRuntimeResolver(),
-            orchestrator,
-            workspaceManager: CreateDefaultWorkspaceManager(),
-            postedCommentOriginStore: postedCommentOriginStore,
-            postedFindingIndex: postedFindingIndex,
-            publicApplicationOptions: Microsoft.Extensions.Options.Options.Create(new PublicApplicationOptions { UiOrigin = publicUiOrigin }),
-            codeInsightFindingIngestionService: codeInsightFindingIngestionService);
+        var service = new ReviewOrchestrationServiceBuilder
+        {
+            Jobs = jobs,
+            PrFetcher = prFetcher,
+            ProviderRegistry = providerRegistry,
+            ClientRegistry = clientRegistry,
+            PrScanRepository = prScanRepository,
+            ProtocolRecorder = protocolRecorder ?? Substitute.For<IProtocolRecorder>(),
+            ReviewContextToolsFactory = reviewContextToolsFactory,
+            InstructionFetcher = instructionFetcher,
+            ExclusionFetcher = exclusionFetcher,
+            InstructionEvaluator = instructionEvaluator,
+            Options = Substitute.For<IOptions<AiReviewOptions>>(),
+            Logger = logger ?? Substitute.For<ILogger<ReviewOrchestrationService>>(),
+            AiRuntimeResolver = AiConnectionTestFactory.CreateChatRuntimeResolver(),
+            FileByFileReviewOrchestrator = orchestrator,
+            PostedCommentOriginStore = postedCommentOriginStore,
+            PostedFindingIndex = postedFindingIndex,
+            PublicApplicationOptions = Microsoft.Extensions.Options.Options.Create(new PublicApplicationOptions { UiOrigin = publicUiOrigin }),
+            CodeInsightFindingIngestionService = codeInsightFindingIngestionService,
+        }.Build();
 
         return (service, providerRegistry);
-    }
-
-    private static IReviewRepositoryWorkspaceManager CreateDefaultWorkspaceManager()
-    {
-        var workspace = Substitute.For<IReviewRepositoryWorkspace>();
-        workspace.DisposeAsync().Returns(ValueTask.CompletedTask);
-        var manager = Substitute.For<IReviewRepositoryWorkspaceManager>();
-        manager.PrepareAsync(Arg.Any<ReviewRepositoryWorkspaceRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new ReviewRepositoryWorkspacePreparationResult(workspace, null));
-        return manager;
     }
 }

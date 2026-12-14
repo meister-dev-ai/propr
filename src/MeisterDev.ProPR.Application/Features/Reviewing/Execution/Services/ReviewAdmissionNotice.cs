@@ -1,15 +1,15 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.Features.Admission;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
-using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 
-namespace MeisterDev.ProPR.Application.Features.Admission;
+namespace MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
 
 /// <summary>
 ///     Publishes a refused review's reason through the provider's ordinary review publication path, as a result

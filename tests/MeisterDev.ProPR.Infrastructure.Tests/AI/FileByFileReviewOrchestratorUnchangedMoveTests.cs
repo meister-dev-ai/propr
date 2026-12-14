@@ -11,6 +11,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -161,7 +162,7 @@ public sealed class FileByFileReviewOrchestratorUnchangedMoveTests
         chatClient.GetResponseAsync(Arg.Any<IList<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, "synthesis")));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             recorder,
             repo,

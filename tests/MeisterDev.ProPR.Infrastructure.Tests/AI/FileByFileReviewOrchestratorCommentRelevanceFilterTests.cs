@@ -14,6 +14,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.CommentReleva
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -65,7 +66,7 @@ public sealed class FileByFileReviewOrchestratorCommentRelevanceFilterTests
             ],
             new CommentRelevanceFilterSelection("heuristic-v1"));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,
@@ -109,7 +110,7 @@ public sealed class FileByFileReviewOrchestratorCommentRelevanceFilterTests
         var chatClient = CreateSynthesisClient();
         var filterRegistry = new CommentRelevanceFilterRegistry([], new CommentRelevanceFilterSelection("missing-filter"));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,
@@ -175,7 +176,7 @@ public sealed class FileByFileReviewOrchestratorCommentRelevanceFilterTests
             [new HybridCommentRelevanceFilter(evaluator), new HeuristicCommentRelevanceFilter(), new PassThroughCommentRelevanceFilter()],
             new CommentRelevanceFilterSelection("hybrid-v1"));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,
@@ -240,7 +241,7 @@ public sealed class FileByFileReviewOrchestratorCommentRelevanceFilterTests
             [canceledFilter],
             new CommentRelevanceFilterSelection("canceling-filter"));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,
@@ -281,7 +282,7 @@ public sealed class FileByFileReviewOrchestratorCommentRelevanceFilterTests
         var chatClient = CreateSynthesisClient();
         var filterRegistry = new CommentRelevanceFilterRegistry([], new CommentRelevanceFilterSelection("missing-filter"));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,

@@ -110,6 +110,5 @@ frontend/.env.local
 frontend/.env.*.local
 # Derived from root openapi.json — not checked in
 frontend/openapi.json
-frontend/src/services/generated/
 .vscode/mcp.json
 .zed/settings.json

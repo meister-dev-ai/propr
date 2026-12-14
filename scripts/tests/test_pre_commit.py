@@ -164,7 +164,7 @@ class PreCommitTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual(["python3 scripts/format_changed.py --staged"], self.commands())
         self.assertIn("passed the backend build and tests in an earlier commit", result.stdout)
-        self.assertIn("passed the frontend type-check and tests in an earlier commit", result.stdout)
+        self.assertIn("passed the frontend type-check, lint and tests in an earlier commit", result.stdout)
 
     def test_a_check_that_did_not_run_on_the_tree_runs_in_a_later_commit(self):
         self.stage("src/Feature.cs")

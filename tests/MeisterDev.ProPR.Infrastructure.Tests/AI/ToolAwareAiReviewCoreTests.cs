@@ -225,12 +225,12 @@ public class ToolAwareAiReviewCoreTests
         return new ChatResponse(message);
     }
 
-    private static ToolAwareAiReviewCore CreateSut(
+    private static IAiReviewCore CreateSut(
         IChatClient? chatClient = null,
         IManagedReviewSessionTransportFactory? managedTransportFactory = null,
         int maxIterations = 5)
     {
-        return new ToolAwareAiReviewCore(
+        return TestToolAwareAiReviewCores.Create(
             chatClient,
             DefaultOptions(maxIterations),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>(),
@@ -249,7 +249,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(CreateFinalReviewResponse("Looks good."));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(10),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -286,7 +286,7 @@ public class ToolAwareAiReviewCoreTests
         var context = CreateContext();
         context.ModelId = "client-configured-deployment";
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(modelId: "global-fallback-model"),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -317,7 +317,7 @@ public class ToolAwareAiReviewCoreTests
         var context = CreateContext();
         context.Temperature = 0.22f;
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(modelId: "global-fallback-model"),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -351,7 +351,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(10),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -396,7 +396,7 @@ public class ToolAwareAiReviewCoreTests
                 return new ChatResponse(new ChatMessage(ChatRole.Assistant, lowConfidenceJson));
             });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(3),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -445,7 +445,7 @@ public class ToolAwareAiReviewCoreTests
                 return Task.FromResult(CreateFinalReviewResponse("Done."));
             });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -482,7 +482,7 @@ public class ToolAwareAiReviewCoreTests
                 return CreateFinalReviewResponse("Done.");
             });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -556,7 +556,7 @@ public class ToolAwareAiReviewCoreTests
         var tools = Substitute.For<IReviewContextTools, IProCursorAvailabilityAware>();
         ((IProCursorAvailabilityAware)tools).SupportsProCursorTools.Returns(supportsProCursor);
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             options,
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -591,7 +591,7 @@ public class ToolAwareAiReviewCoreTests
                 CreateMixedTextAndFunctionCallResponse(mixedJson, "call-1", "get_changed_files", "{}"),
                 CreateFunctionCallResponse("call-2", "get_changed_files", "{}"));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(2),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -632,7 +632,7 @@ public class ToolAwareAiReviewCoreTests
                 CreateMixedTextAndFunctionCallResponse(repeatedJson, "call-1", "get_changed_files", "{}"),
                 CreateMixedTextAndFunctionCallResponse(repeatedJson, "call-1", "get_changed_files", "{}"));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(10),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -675,7 +675,7 @@ public class ToolAwareAiReviewCoreTests
                 CreateMixedTextAndFunctionCallResponse(nonJsonText, "call-1", "get_changed_files", "{}"),
                 CreateFinalReviewResponse("Repaired final review."));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(10),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -730,7 +730,7 @@ public class ToolAwareAiReviewCoreTests
                 CreateFunctionCallResponse("call-1", "get_changed_files", "{}"),
                 CreateFinalReviewResponse("Forced final review."));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(10),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -769,7 +769,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -932,7 +932,7 @@ public class ToolAwareAiReviewCoreTests
             MaxContextTokens = CompactionForcingContextTokens,
         };
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             CompactionForcingOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1000,7 +1000,7 @@ public class ToolAwareAiReviewCoreTests
             PerFileHint = new PerFileReviewHint("src/Foo.cs", 1, 1, pr.AllPrFileSummaries),
         };
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1047,7 +1047,7 @@ public class ToolAwareAiReviewCoreTests
             .Returns(string.Empty);
         var context = CreateContext(mockTools);
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1082,7 +1082,7 @@ public class ToolAwareAiReviewCoreTests
             .GetFileContentAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns("if (a < b && c > d)");
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1141,7 +1141,7 @@ public class ToolAwareAiReviewCoreTests
             MaxContextTokens = CompactionForcingContextTokens,
         };
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             options,
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1334,7 +1334,7 @@ public class ToolAwareAiReviewCoreTests
         context.ActiveProtocolId = Guid.NewGuid();
         context.ProtocolRecorder = recorder;
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1378,7 +1378,7 @@ public class ToolAwareAiReviewCoreTests
         context.ActiveProtocolId = Guid.NewGuid();
         context.ProtocolRecorder = recorder;
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1418,7 +1418,7 @@ public class ToolAwareAiReviewCoreTests
         context.ProtocolRecorder = recorder;
 
         var options = Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { CaptureReasoningInProtocol = false });
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             options,
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1468,7 +1468,7 @@ public class ToolAwareAiReviewCoreTests
         context.ProtocolRecorder = recorder;
 
         var options = Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { CaptureReasoningInProtocol = true, MaxReasoningSummaryChars = 512 });
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             options,
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1516,7 +1516,7 @@ public class ToolAwareAiReviewCoreTests
         context.CaptureReasoning = false;
         context.ActiveReasoningLevel = "high";
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { CaptureReasoningInProtocol = true }),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1564,7 +1564,7 @@ public class ToolAwareAiReviewCoreTests
         context.ProtocolRecorder = recorder;
         context.CaptureReasoning = true;
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { CaptureReasoningInProtocol = false }),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1594,7 +1594,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(reasoningMessage));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { CaptureReasoningInProtocol = true }),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1653,7 +1653,7 @@ public class ToolAwareAiReviewCoreTests
         context.ProtocolRecorder = recorder;
         context.CaptureReasoning = false;
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { CaptureReasoningInProtocol = true }),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -1679,7 +1679,7 @@ public class ToolAwareAiReviewCoreTests
         Assert.Equal(128L, context.LoopMetrics!.TotalReasoningTokens);
     }
 
-    private static async Task<List<string?>> RunAndCollectTurnsAsync(ToolAwareAiReviewCore sut, bool captureReasoning)
+    private static async Task<List<string?>> RunAndCollectTurnsAsync(IAiReviewCore sut, bool captureReasoning)
     {
         var turns = new List<string?>();
         var recorder = Substitute.For<IProtocolRecorder>();
@@ -2023,7 +2023,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(10),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2053,7 +2053,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2103,7 +2103,7 @@ public class ToolAwareAiReviewCoreTests
                     },
                 });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2162,7 +2162,7 @@ public class ToolAwareAiReviewCoreTests
                     Usage = new UsageDetails { InputTokenCount = 2048, OutputTokenCount = 50 },
                 });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2221,7 +2221,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(toolOnlyResponse, finalResponse);
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2277,7 +2277,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(toolCallResponse, finalResponse);
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2336,7 +2336,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(toolCallResponse, finalResponse);
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             Microsoft.Extensions.Options.Options.Create(
                 new AiReviewOptions
@@ -2403,7 +2403,7 @@ public class ToolAwareAiReviewCoreTests
                 new ChatResponse(new ChatMessage(ChatRole.Assistant, malformedFinal)),
                 new ChatResponse(new ChatMessage(ChatRole.Assistant, repairedFinal)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(1),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2452,7 +2452,7 @@ public class ToolAwareAiReviewCoreTests
                 return responses.Dequeue();
             });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(1),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2513,7 +2513,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(toolCallResponse, finalResponse);
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2591,7 +2591,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(toolCallResponse, finalResponse);
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2664,7 +2664,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(toolCallResponse, finalResponse);
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2729,7 +2729,7 @@ public class ToolAwareAiReviewCoreTests
             ActiveProtocolId = protocolId,
             ProtocolRecorder = recorder,
         };
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2793,7 +2793,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(chatResponse);
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2850,7 +2850,7 @@ public class ToolAwareAiReviewCoreTests
             PerFileHint = new PerFileReviewHint("src/Foo.cs", 1, 1, pr.AllPrFileSummaries),
         };
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(10),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2919,7 +2919,7 @@ public class ToolAwareAiReviewCoreTests
             ProtocolRecorder = recorder,
         };
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(10),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -2989,7 +2989,7 @@ public class ToolAwareAiReviewCoreTests
             PerFileHint = new PerFileReviewHint("src/Foo.cs", 1, 1, pr.AllPrFileSummaries),
         };
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(10),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3061,11 +3061,11 @@ public class ToolAwareAiReviewCoreTests
             PerFileHint = new PerFileReviewHint("src/Bar.cs", 2, 2, pr.AllPrFileSummaries),
         };
 
-        var sut1 = new ToolAwareAiReviewCore(
+        var sut1 = TestToolAwareAiReviewCores.Create(
             mockClient1,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
-        var sut2 = new ToolAwareAiReviewCore(
+        var sut2 = TestToolAwareAiReviewCores.Create(
             mockClient2,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3103,7 +3103,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3136,7 +3136,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3169,7 +3169,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3200,7 +3200,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3235,7 +3235,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3266,7 +3266,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3320,7 +3320,7 @@ public class ToolAwareAiReviewCoreTests
                             callCount == 1 ? wrongSchemaJson : correctSchemaJson)));
             });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3357,7 +3357,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3392,7 +3392,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3417,7 +3417,7 @@ public class ToolAwareAiReviewCoreTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, json)));
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());
@@ -3457,7 +3457,7 @@ public class ToolAwareAiReviewCoreTests
                 return new ChatResponse(new ChatMessage(ChatRole.Assistant, lowConfidenceJson));
             });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(10), // global max = 10
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());

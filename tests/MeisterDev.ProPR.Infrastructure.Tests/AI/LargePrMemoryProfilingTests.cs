@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit.Abstractions;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -162,8 +163,8 @@ public sealed class LargePrMemoryProfilingTests(ITestOutputHelper output)
             .Returns(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, completion)));
 
         var options = Microsoft.Extensions.Options.Options.Create(new AiReviewOptions());
-        var aiCore = new ToolAwareAiReviewCore(chatClient, options, NullLogger<ToolAwareAiReviewCore>.Instance);
-        var orchestrator = new FileByFileReviewOrchestrator(
+        var aiCore = TestToolAwareAiReviewCores.Create(chatClient, options, NullLogger<ToolAwareAiReviewCore>.Instance);
+        var orchestrator = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepository,

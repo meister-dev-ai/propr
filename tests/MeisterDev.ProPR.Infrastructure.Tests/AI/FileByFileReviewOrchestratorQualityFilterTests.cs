@@ -10,6 +10,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -26,7 +27,7 @@ public class FileByFileReviewOrchestratorQualityFilterTests
 
     private static FileByFileReviewOrchestrator BuildOrchestrator(IChatClient? effectiveClient = null)
     {
-        return new FileByFileReviewOrchestrator(
+        return TestFileByFileReviewOrchestrators.Create(
             Substitute.For<IAiReviewCore>(),
             Substitute.For<IProtocolRecorder>(),
             Substitute.For<IJobRepository>(),

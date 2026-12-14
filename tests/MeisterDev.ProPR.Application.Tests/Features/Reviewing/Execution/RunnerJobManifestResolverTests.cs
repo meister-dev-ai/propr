@@ -633,6 +633,36 @@ public sealed class RunnerJobManifestResolverTests
         Assert.Null(behaviour.Temperature);
     }
 
+    // A member added to the behaviour without a source in the resolver keeps its default on every manifest,
+    // and the runner then reviews with its own value. With every source stated, each member has to differ
+    // from the manifest of a client that states nothing.
+    [Fact]
+    public async Task TheManifest_FillsEveryBehaviourMember_WhenEverySourceIsStated()
+    {
+        var unstated = (await this.CreateResolver().ResolveAsync(RequestFor(JobWithRevision()))).Manifest!.Behaviour!;
+
+        var job = JobWithRevision();
+        job.SetAiConfig(null, "gpt-5.6-luna", 0.25f);
+        job.SetReviewPipelineProfile("pipeline-profile");
+        job.SetFileReviewGrouping(new FileReviewGroupingSettings(true, 12_000));
+        this._clients.GetMultiPassUnionEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(true);
+        this._clients.GetIncludeLinkedItemsInContextEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(true);
+        this._clients.GetTenantReviewLimitsAsync(job.ClientId, Arg.Any<CancellationToken>())
+            .Returns(new TenantReviewLimits(262_144, 131_072));
+        var policies = Substitute.For<ITenantReasoningCapturePolicyProvider>();
+        policies.GetForClientAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(ReasoningCapturePolicy.Enabled);
+
+        var stated = (await this
+                .CreateResolver(reviewOptions: new AiReviewOptions(), reasoningCapturePolicies: policies)
+                .ResolveAsync(RequestFor(job)))
+            .Manifest!.Behaviour!;
+
+        var unchanged = typeof(RunnerReviewBehaviour).GetProperties()
+            .Where(property => Equals(property.GetValue(unstated), property.GetValue(stated)))
+            .Select(property => property.Name);
+        Assert.Empty(unchanged);
+    }
+
     [Fact]
     public async Task ThePassOrdinals_FollowTheConfiguredOrder()
     {

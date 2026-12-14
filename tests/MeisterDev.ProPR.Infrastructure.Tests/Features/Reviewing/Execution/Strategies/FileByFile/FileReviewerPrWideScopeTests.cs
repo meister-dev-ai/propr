@@ -57,7 +57,7 @@ public sealed class FileReviewerPrWideScopeTests
                 return new ReviewResult("summary", [comment]);
             });
 
-        return new FileReviewer(
+        return TestFileReviewers.Create(
             exposureCollector is null ? null : MeisterDev.ProPR.TestSupport.LocalScmPolicies.Registry,
             this._aiCore,
             this._recorder,

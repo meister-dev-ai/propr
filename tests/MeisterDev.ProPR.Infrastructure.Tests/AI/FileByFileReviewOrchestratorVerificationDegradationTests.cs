@@ -15,6 +15,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -130,7 +131,7 @@ public sealed class FileByFileReviewOrchestratorVerificationDegradationTests
         failingCollector.CollectEvidenceAsync(Arg.Any<VerificationWorkItem>(), Arg.Any<IReviewContextTools?>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns<Task<EvidenceBundle>>(_ => throw new InvalidOperationException("ProCursor unavailable."));
 
-        var sut = new FileByFileReviewOrchestrator(
+        var sut = TestFileByFileReviewOrchestrators.Create(
             aiCore,
             protocolRecorder,
             jobRepo,

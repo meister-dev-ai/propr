@@ -17,6 +17,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using MeisterDev.ProPR.TestSupport;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.CommentRelevance;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
+using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
+using MeisterDev.ProPR.ProRV.Abstractions;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing;
 
@@ -102,6 +106,15 @@ public sealed class ReviewingExposureCompositionTests
         services.AddSingleton(repository);
         services.AddSingleton(Substitute.For<IProtocolRecorder>());
         services.AddSingleton<IOptions<AiReviewOptions>>(Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()));
+        services.AddSingleton(TestFileReviewers.ConfidenceFloorOnly(new AiReviewOptions()));
+        services.AddSingleton(TestFileReviewers.NoThreadMemory());
+        services.AddSingleton(TestFileReviewers.NoModelRuntimes());
+        services.AddSingleton(sp => new CommentRelevanceFilterExecutor(null, sp.GetRequiredService<IProtocolRecorder>()));
+        services.AddSingleton(sp => new LocalReviewVerificationExecutor(null, null, sp.GetRequiredService<IProtocolRecorder>()));
+        services.AddSingleton(TestFileReviewers.NoPipelineProfiles());
+        services.AddSingleton(Substitute.For<IProRVPrefilter>());
+        services.AddSingleton(TestFileReviewers.SizeHeuristicClassifier());
+        services.AddSingleton(TestFileReviewers.NoStructuralAnalysis());
         services.Add(registration);
         return services;
     }

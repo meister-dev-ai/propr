@@ -11,6 +11,15 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- The file reviewer is internal to the reviewing assembly, so the test factory is compiled into each test project
+             that builds one. -->
+        <Compile Include="..\MeisterDev.ProPR.Infrastructure.Tests\Features\Reviewing\Execution\Strategies\FileByFile\TestFileReviewers.cs"
+                 Link="Support\TestFileReviewers.cs"/>
+        <Compile Include="..\MeisterDev.ProPR.Infrastructure.Tests\AI\TestToolAwareAiReviewCores.cs"
+                 Link="Support\TestToolAwareAiReviewCores.cs"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="coverlet.collector" Version="8.0.1">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
             <PrivateAssets>all</PrivateAssets>

@@ -1,7 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-import type { components } from '@/services/generated/openapi'
+import type { components } from '@/types'
 
 export type FindingPostDestination = components['schemas']['FindingPostDestination']
 

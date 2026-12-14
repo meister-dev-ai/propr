@@ -2,7 +2,6 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using MeisterDev.ProPR.Application.DTOs;
-using MeisterDev.ProPR.Application.Features.Chat;
 using MeisterDev.ProPR.Application.Features.ExecutionAuthority;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
@@ -196,10 +195,7 @@ public sealed class ExecutionAdmissionTests
     public async Task AChatTurn_CarriesItsPullRequestAndNoAuthor()
     {
         var turnId = Guid.NewGuid();
-        var pullRequest = new ChatIndexedPullRequest(
-            Guid.NewGuid(),
-            new ChatRepository("acme", "shop-project", "17", "acme/shop"),
-            new ChatPullRequest(ScmProvider.GitLab, "https://git.example.test", "17", 7));
+        var pullRequest = new ExecutionPullRequest(ScmProvider.GitLab, "https://git.example.test", "acme", "shop-project", "17", "acme/shop", 7);
         var authority = new RecordingAuthority(AdmissionDecision.Allow);
 
         await this.Admission(authority).AdmitChatTurnAsync(turnId, this._clientId, pullRequest);

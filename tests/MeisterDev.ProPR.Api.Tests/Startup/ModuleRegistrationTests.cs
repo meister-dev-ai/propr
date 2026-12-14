@@ -35,6 +35,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Mentions;
 using MeisterDev.ProPR.Infrastructure.Features.ProCursor.Remote;
 using MeisterDev.ProPR.Infrastructure.Features.PromptCustomization;
 using MeisterDev.ProPR.Infrastructure.Features.PullRequestIndex;
+using MeisterDev.ProPR.Infrastructure.Features.PullRequestView;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.CommentRelevance;
@@ -901,6 +902,7 @@ public sealed class ModuleRegistrationTests
         var services = ComposeHostModules(configuration);
         services.AddLicensingModule(configuration);
         services.AddPullRequestIndexModule(configuration);
+        services.AddPullRequestViewModule(configuration);
         services.AddReviewWorkspaceServices(configuration);
         services.AddChatModule(configuration);
 

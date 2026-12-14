@@ -63,7 +63,7 @@ public sealed class ToolAwareAiReviewCoreSymbolToolTests
                 return Task.FromResult(CreateFinalReviewResponse("Symbol grounded review."));
             });
 
-        var sut = new ToolAwareAiReviewCore(
+        var sut = TestToolAwareAiReviewCores.Create(
             mockClient,
             DefaultOptions(),
             Substitute.For<ILogger<ToolAwareAiReviewCore>>());

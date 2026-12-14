@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 FORMAT_EXTENSIONS = {".cs", ".props", ".targets", ".resx", ".xaml", ".xml", ".config"}
-EXPECTED_VERSION = "2026.2"
+EXPECTED_VERSION = "2026.3"
 FORMAT_BATCH_SIZE = 400
 MAX_FORMATTERS = 4
 

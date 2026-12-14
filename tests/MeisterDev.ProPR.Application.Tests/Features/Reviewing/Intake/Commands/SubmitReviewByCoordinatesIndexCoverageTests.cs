@@ -6,7 +6,7 @@ using MeisterDev.ProPR.Application.Features.Crawling.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.Crawling.Webhooks.Dtos;
 using MeisterDev.ProPR.Application.Features.PullRequestIndex;
-using MeisterDev.ProPR.Application.Features.PullRequestView;
+using MeisterDev.ProPR.Application.Features.Reviewing.Diagnostics.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Diagnostics;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Commands.SubmitReviewByCoordinates;
 using MeisterDev.ProPR.Application.Interfaces;
@@ -263,8 +263,7 @@ public sealed class SubmitReviewByCoordinatesIndexCoverageTests
                     Repository = repository,
                     CodeReview = new CodeReviewRef(repository, CodeReviewPlatformKind.PullRequest, "7", 7),
                 });
-        fixture.JobCoordinates.ReadJobCoordinatesAsync(
-                ClientId, new PullRequestIdentity(ScmProvider.AzureDevOps, azureHost, repositoryId, 7), Arg.Any<CancellationToken>())
+        fixture.JobCoordinates.ReadJobCoordinatesAsync(ClientId, ScmProvider.AzureDevOps, azureHost, repositoryId, 7, Arg.Any<CancellationToken>())
             .Returns([new PrCoordinates(scope, "Shop", repositoryId), new PrCoordinates(scope, projectId, repositoryId)]);
 
         var result = await fixture.Handler().HandleAsync(new SubmitReviewByCoordinatesCommand(ClientId, scope, "Shop", repositoryId, 7));
@@ -422,7 +421,9 @@ public sealed class SubmitReviewByCoordinatesIndexCoverageTests
             this.Connections.GetByClientIdAsync(ClientId, Arg.Any<CancellationToken>()).Returns([Connection(isActive: true)]);
             this.Scopes.GetByConnectionIdAsync(ClientId, ConnectionId, Arg.Any<CancellationToken>()).Returns([Scope(ScopeId, isEnabled: true)]);
             this.Query.GetReviewAsync(Arg.Any<Guid>(), Arg.Any<CodeReviewRef>(), Arg.Any<CancellationToken>()).Returns(OpenPullRequest());
-            this.JobCoordinates.ReadJobCoordinatesAsync(Arg.Any<Guid>(), Arg.Any<PullRequestIdentity>(), Arg.Any<CancellationToken>()).Returns([]);
+            this.JobCoordinates.ReadJobCoordinatesAsync(
+                    Arg.Any<Guid>(), Arg.Any<ScmProvider>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                .Returns([]);
             this.Synchronization.PrepareAsync(Arg.Any<PullRequestSynchronizationRequest>(), Arg.Any<CancellationToken>())
                 .Returns(call => new PreparedPullRequestSynchronization(
                     call.Arg<PullRequestSynchronizationRequest>(),
@@ -445,7 +446,7 @@ public sealed class SubmitReviewByCoordinatesIndexCoverageTests
 
         public IPullRequestReviewSuppressionStore Suppressions { get; } = Substitute.For<IPullRequestReviewSuppressionStore>();
 
-        public IPullRequestViewReviewReader JobCoordinates { get; } = Substitute.For<IPullRequestViewReviewReader>();
+        public IReviewJobCoordinateReader JobCoordinates { get; } = Substitute.For<IReviewJobCoordinateReader>();
 
         public IClientScmScopeRepository Scopes { get; } = Substitute.For<IClientScmScopeRepository>();
 

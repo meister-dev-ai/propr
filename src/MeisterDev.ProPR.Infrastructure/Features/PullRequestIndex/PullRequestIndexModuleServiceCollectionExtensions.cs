@@ -3,10 +3,7 @@
 
 using System.Globalization;
 using MeisterDev.ProPR.Application.Features.PullRequestIndex;
-using MeisterDev.ProPR.Application.Features.PullRequestView;
-using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Queries.ResolvePullRequest;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.PullRequestView;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -28,10 +25,7 @@ public static class PullRequestIndexModuleServiceCollectionExtensions
     private const int MaxHistoryDays = 3650;
     private const int MaxClassificationMinutes = 1440;
 
-    /// <summary>
-    ///     Registers the index services, its store, its refresh queue and the services of the PR view with the store of its
-    ///     temporary copies.
-    /// </summary>
+    /// <summary>Registers the index services, its store and its refresh queue.</summary>
     public static IServiceCollection AddPullRequestIndexModule(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<PullRequestIndexOptions>()
@@ -51,14 +45,6 @@ public static class PullRequestIndexModuleServiceCollectionExtensions
                 }
             });
 
-        // A value that is no whole number counts as absent, so a typing error leaves the default in place and does not
-        // fail every request of the PR view.
-        services.AddOptions<PullRequestViewCopyOptions>()
-            .Configure(options => options.IdleTime = PullRequestViewCopyOptions.IdleTimeFor(
-                int.TryParse(configuration[PullRequestViewCopyOptions.IdleMinutesSetting], NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes)
-                    ? minutes
-                    : null));
-
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<PullRequestIndexRefreshQueue>();
         services.TryAddSingleton<PullRequestTeamAreaCache>();
@@ -73,18 +59,6 @@ public static class PullRequestIndexModuleServiceCollectionExtensions
         services.AddScoped<IPullRequestIndexRepositoryEnumerator, PullRequestIndexRepositoryEnumerator>();
         services.AddScoped<PullRequestIndexRefresher>();
         services.AddScoped<PullRequestHubService>();
-        services.AddScoped<IPullRequestViewReviewReader, EfPullRequestViewReviewReader>();
-        services.AddScoped<PullRequestCoverageResolver>();
-        services.AddScoped<PullRequestViewService>();
-        services.AddScoped<IPullRequestViewCopyStore, PullRequestViewCopyStore>();
-        services.AddScoped<IPullRequestReviewMarkStore, PullRequestReviewMarkStore>();
-        services.AddScoped<IPullRequestReviewDraftStore, PullRequestReviewDraftStore>();
-        services.AddScoped<PullRequestViewContentService>();
-        services.AddScoped<PullRequestCommentService>();
-        services.AddScoped<PullRequestWriteAccess>();
-        services.AddScoped<PullRequestReviewDraftService>();
-        services.AddScoped<IPullRequestPolicyBypassAudit, TenantAuditPolicyBypassWriter>();
-        services.AddScoped<PullRequestActionService>();
         return services;
     }
 }

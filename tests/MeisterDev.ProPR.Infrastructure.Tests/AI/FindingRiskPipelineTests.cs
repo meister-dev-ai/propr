@@ -101,7 +101,7 @@ public sealed class FindingRiskPipelineTests
         var pr = new PullRequest("https://dev.azure.com/org", "project", "repo", "repo", 1, 1, "Review", null, "branch", "main", []);
         var context = new ReviewSystemContext(null, [], null);
         var result = toolAware
-            ? await new ToolAwareAiReviewCore(client, options, NullLogger<ToolAwareAiReviewCore>.Instance).ReviewAsync(pr, context)
+            ? await TestToolAwareAiReviewCores.Create(client, options, NullLogger<ToolAwareAiReviewCore>.Instance).ReviewAsync(pr, context)
             : await new AgentAiReviewCore(client, options).ReviewAsync(pr, context);
 
         AssertRisk(Assert.Single(result.Comments).RiskAssessment);

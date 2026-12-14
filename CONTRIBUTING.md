@@ -20,7 +20,7 @@ Use the `-s` flag when committing:
 
 1. Fork the repository and create a new branch for your changes.
 2. Make your changes and commit them with clear and descriptive messages.
-3. Make sure to use the style and conventions used in the existing codebase. Install the pre-commit hook with `bash scripts/setup-hooks.sh` or `scripts/setup-hooks.ps1`, and install the formatter version that CI uses with `dotnet tool install --global JetBrains.ReSharper.GlobalTools --version 2026.2.0`. The hook also needs Python 3.
+3. Make sure to use the style and conventions used in the existing codebase. Install the pre-commit hook with `bash scripts/setup-hooks.sh` or `scripts/setup-hooks.ps1`, and install the formatter version that CI uses with `dotnet tool install --global JetBrains.ReSharper.GlobalTools --version 2026.3.0.2`. The hook also needs Python 3.
 4. Push your changes to your fork and submit a pull request to the main repository.
 
 ## Licensing Boundaries
