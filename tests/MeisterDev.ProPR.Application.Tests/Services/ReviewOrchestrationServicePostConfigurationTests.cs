@@ -636,7 +636,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
             reviewerId.ToString("D"),
             false);
 
-        var clientRegistry = Substitute.For<IClientRegistry>();
+        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
         clientRegistry.GetReviewerIdentityAsync(createdJob.ClientId, createdJob.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(reviewerIdentity);
         clientRegistry.GetEffectiveReviewerIdentityAsync(createdJob.ClientId, createdJob.ProviderHost, Arg.Any<CancellationToken>())

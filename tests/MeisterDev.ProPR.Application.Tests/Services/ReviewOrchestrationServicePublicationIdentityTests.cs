@@ -236,7 +236,7 @@ public sealed class ReviewOrchestrationServicePublicationIdentityTests
                     Arg.Any<CancellationToken>(), Arg.Any<ReviewRevision?>(), Arg.Any<IReviewRepositoryWorkspace?>())
                 .Returns(pullRequest);
 
-            var clientRegistry = Substitute.For<IClientRegistry>();
+            var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
             clientRegistry.GetScmCommentPostingEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
             clientRegistry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(CommentResolutionBehavior.Silent));

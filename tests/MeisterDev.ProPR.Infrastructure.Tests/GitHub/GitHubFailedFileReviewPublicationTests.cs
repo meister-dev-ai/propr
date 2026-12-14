@@ -252,7 +252,7 @@ public sealed class GitHubFailedFileReviewPublicationTests
 
         private IClientRegistry CreateClientRegistry()
         {
-            var registry = Substitute.For<IClientRegistry>();
+            var registry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
             registry.GetScmCommentPostingEnabledAsync(this._clientId, Arg.Any<CancellationToken>()).Returns(true);
             registry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(CommentResolutionBehavior.Silent);
             registry.GetEffectiveReviewerIdentityAsync(Arg.Any<Guid>(), Arg.Any<ProviderHostRef>(), Arg.Any<CancellationToken>())

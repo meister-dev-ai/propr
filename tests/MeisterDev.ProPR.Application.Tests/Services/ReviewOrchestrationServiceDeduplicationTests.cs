@@ -181,7 +181,7 @@ public class ReviewOrchestrationServiceDeduplicationTests
             .Returns(Task.FromResult(new PullRequestRef("feature/test", "main", PrStatus.Active)));
         var orchestrator = Substitute.For<IFileByFileReviewOrchestrator>();
         var commentPoster = CreatePublicationService();
-        var clientRegistry = Substitute.For<IClientRegistry>();
+        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
 
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 1, 1);
@@ -291,7 +291,7 @@ public class ReviewOrchestrationServiceDeduplicationTests
             .Returns(Task.FromResult(new PullRequestRef("feature/test", "main", PrStatus.Active)));
         var orchestrator = Substitute.For<IFileByFileReviewOrchestrator>();
         var commentPoster = CreatePublicationService();
-        var clientRegistry = Substitute.For<IClientRegistry>();
+        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
 
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 1, 1);
@@ -398,7 +398,7 @@ public class ReviewOrchestrationServiceDeduplicationTests
             .Returns(Task.FromResult(new PullRequestRef("feature/test", "main", PrStatus.Active)));
         var orchestrator = Substitute.For<IFileByFileReviewOrchestrator>();
         var commentPoster = CreatePublicationService();
-        var clientRegistry = Substitute.For<IClientRegistry>();
+        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
 
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 1, 1);

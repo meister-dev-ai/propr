@@ -149,7 +149,7 @@ public sealed class ReviewOrchestrationServiceDiffRetentionTests
                     Arg.Any<IReviewRepositoryWorkspace?>())
                 .Returns(pr);
 
-            var clientRegistry = Substitute.For<IClientRegistry>();
+            var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
             clientRegistry.GetScmCommentPostingEnabledAsync(ClientId, Arg.Any<CancellationToken>())
                 .Returns(true);
             clientRegistry.GetCustomSystemMessageAsync(ClientId, Arg.Any<CancellationToken>())

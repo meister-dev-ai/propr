@@ -231,7 +231,7 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
                 Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
 
-        var clientRegistry = Substitute.For<IClientRegistry>();
+        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
         var reviewerId = Guid.NewGuid();
         var reviewerIdentity = new ReviewerIdentity(
             job.ProviderHost,
@@ -382,7 +382,7 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
                 Arg.Any<ReviewerIdentity>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
-        var clientRegistry = Substitute.For<IClientRegistry>();
+        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
         var reviewerId = Guid.NewGuid();
         var reviewerIdentity = new ReviewerIdentity(
             job.ProviderHost,

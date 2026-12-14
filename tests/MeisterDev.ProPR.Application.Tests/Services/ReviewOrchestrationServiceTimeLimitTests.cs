@@ -135,7 +135,7 @@ public sealed class ReviewOrchestrationServiceTimeLimitTests
                 "Test PR", null, "feature/x", "main",
                 new List<ChangedFile> { new("src/Late.cs", ChangeType.Edit, "content", "diff") }.AsReadOnly()));
 
-        var clientRegistry = Substitute.For<IClientRegistry>();
+        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
         clientRegistry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(CommentResolutionBehavior.Silent));
         clientRegistry.GetEffectiveReviewerIdentityAsync(Arg.Any<Guid>(), Arg.Any<ProviderHostRef>(), Arg.Any<CancellationToken>())

@@ -39,6 +39,16 @@ public interface IClientRegistry
         CancellationToken ct = default);
 
     /// <summary>
+    ///     Returns the review settings of the given client, read together, or <see cref="ClientReviewSettings.Default" />
+    ///     when the client does not exist. A review job in the host reads them once at its start. A job on a runner reads
+    ///     them when ProPR dispatches it and again when the runner returns its result, so its publication follows the
+    ///     settings at that time.
+    /// </summary>
+    /// <param name="clientId">Client identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task<ClientReviewSettings> GetReviewSettingsAsync(Guid clientId, CancellationToken ct = default);
+
+    /// <summary>
     ///     Returns the <see cref="CommentResolutionBehavior" /> configured for the given client,
     ///     or <see cref="CommentResolutionBehavior.Silent" /> if not found.
     /// </summary>

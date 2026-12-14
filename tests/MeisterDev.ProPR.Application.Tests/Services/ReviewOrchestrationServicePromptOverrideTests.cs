@@ -179,7 +179,7 @@ public class ReviewOrchestrationServicePromptOverrideTests
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
                 Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new PullRequestRef("feature/test", "main", PrStatus.Active)));
-        var clientRegistry = Substitute.For<IClientRegistry>();
+        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
 
         prScanRepository.GetAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

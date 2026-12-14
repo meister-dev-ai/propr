@@ -22,6 +22,7 @@ using MeisterDev.ProPR.CodeInsights.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Reviewing.Execution;
 
@@ -116,7 +117,7 @@ public sealed class RunnerJobManifestResolverTests
         Assert.Equal([null, "high"], manifest.Passes.Select(pass => pass.ReasoningLevel));
     }
 
-    private readonly IClientRegistry _clients = Substitute.For<IClientRegistry>();
+    private readonly IClientRegistry _clients = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
     private readonly IRepositoryExclusionFetcher _exclusions = Substitute.For<IRepositoryExclusionFetcher>();
     private readonly IRepositoryInstructionFetcher _instructions = Substitute.For<IRepositoryInstructionFetcher>();
     private readonly IRepositoryInstructionEvaluator _relevance = Substitute.For<IRepositoryInstructionEvaluator>();

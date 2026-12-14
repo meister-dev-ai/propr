@@ -107,6 +107,10 @@ public sealed partial class ReviewOrchestrationService(
             return;
         }
 
+        // The settings of the client apply from the start of the job, so every stage of the review and the publication
+        // work with the same values. The publication reads the posting switch again before it posts.
+        var settings = await clientRegistry.GetReviewSettingsAsync(job.ClientId, ct) ?? ClientReviewSettings.Default;
+
         var reviewerContext = await this.ResolveReviewerAsync(job, ct);
 
         var resolvedReviewRuntime = await this.ResolveAiConnectionAsync(job, ct);
@@ -132,6 +136,7 @@ public sealed partial class ReviewOrchestrationService(
         {
             pipelineResult = await this.RunReviewPipelineAsync(
                 job,
+                settings,
                 reviewedPullRequest,
                 reviewerContext.ConfiguredTriggerReviewer,
                 resolvedReviewRuntime.Value.ChatClient,
@@ -169,7 +174,7 @@ public sealed partial class ReviewOrchestrationService(
                 return;
             }
 
-            await this.HandlePartialReviewFailureAsync(job, reviewedPullRequest.PullRequest, ex, ct);
+            await this.HandlePartialReviewFailureAsync(job, settings, reviewedPullRequest.PullRequest, ex, ct);
             return;
         }
         catch (Exception ex)
@@ -312,6 +317,7 @@ public sealed partial class ReviewOrchestrationService(
 
     private async Task<ReviewPipelineResult?> RunReviewPipelineAsync(
         ReviewJob job,
+        ClientReviewSettings settings,
         ReviewedPullRequest reviewedPullRequest,
         ReviewerIdentity? reviewer,
         IChatClient overrideChatClient,
@@ -333,10 +339,10 @@ public sealed partial class ReviewOrchestrationService(
         // Prepare workspace early using branch names; full content fetch uses it below. Preparation carries
         // the client's repository-size bound and stops the transfer that passes it, which is reported here as
         // the refusal that bound stands for.
-        var workspacePreparation = await this.PrepareWorkspaceForFetchAsync(job, prRef, ct);
+        var workspacePreparation = await this.PrepareWorkspaceForFetchAsync(job, prRef, settings.Admission, ct);
         if (workspacePreparation.Failure?.RepositorySizeBreach is { } sizeBreach)
         {
-            await this.RefuseOversizedRepositoryAsync(job, sizeBreach, ct);
+            await this.RefuseOversizedRepositoryAsync(job, sizeBreach, settings.Admission, ct);
             return null;
         }
 
@@ -398,6 +404,7 @@ public sealed partial class ReviewOrchestrationService(
                 defaultReviewLogicalModelName,
                 defaultReviewConfiguredModelId,
                 workspacePreparation,
+                settings,
                 ct);
 
             if (systemContext is null)
@@ -411,7 +418,7 @@ public sealed partial class ReviewOrchestrationService(
             // The last point on this path at which nothing has been spent: the workspace is prepared, prior work
             // is adopted, and the next step reads files for the model. What the review would take on is measured
             // here and weighed against the bounds the client set.
-            if (await this.RefuseOversizedReviewAsync(job, pr, systemContext, carriedForwardPaths, ct))
+            if (await this.RefuseOversizedReviewAsync(job, pr, systemContext, carriedForwardPaths, settings.Admission, ct))
             {
                 return null;
             }
@@ -460,7 +467,7 @@ public sealed partial class ReviewOrchestrationService(
                 return null;
             }
 
-            var completed = await this.PublishReviewResultAsync(job, pr, result, publicationCompareToIterationId, ct);
+            var completed = await this.PublishReviewResultAsync(job, pr, result, publicationCompareToIterationId, settings.Publication, ct);
 
             // The review archive and the activity of the pull request record completed reviews only, so a publication
             // that a stop ended or whose completion the store refused retains no increment.
@@ -864,7 +871,8 @@ public sealed partial class ReviewOrchestrationService(
                  ?? throw new InvalidOperationException($"Review job {jobId} cannot be published because its pull request could not be read.");
 
         result = ReviewSuggestedFixValidator.Bind(result, pr, job.ReviewRevisionReference?.HeadSha);
-        await this.PublishReviewResultAsync(job, pr, result, null, ct);
+        var settings = await clientRegistry.GetReviewSettingsAsync(job.ClientId, ct) ?? ClientReviewSettings.Default;
+        await this.PublishReviewResultAsync(job, pr, result, null, settings.Publication, ct);
     }
 
     // Returns whether the store completed the job. A refused publication mark, a publication that a stop ended and a
@@ -874,6 +882,7 @@ public sealed partial class ReviewOrchestrationService(
         PullRequest pr,
         ReviewResult result,
         int? compareToIterationId,
+        ClientPublicationSettings publicationSettings,
         CancellationToken ct)
     {
         Guid? protocolId = null;
@@ -954,15 +963,15 @@ public sealed partial class ReviewOrchestrationService(
             // every finding, so a withheld one is still visible in the review record ("no comment posted" is
             // not "no review"). The published summary carries the count, so what was held back is legible on
             // the pull request itself rather than only to someone who opens ProPR.
-            var publicationSettings = new ReviewPublicationSettings(
-                await clientRegistry.GetMinimumSeverityToPostAsync(job.ClientId, ct),
-                await clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, ct),
-                await clientRegistry.GetMinimumRiskSeverityToPostAsync(job.ClientId, ct),
-                await clientRegistry.GetFindingTypeDestinationsAsync(job.ClientId, ct) ?? FindingPostDestinationMap.Default,
-                await clientRegistry.GetMaximumFindingsToPostAsync(job.ClientId, ct));
+            var publicationFilter = new ReviewPublicationSettings(
+                publicationSettings.MinimumSeverityToPost,
+                publicationSettings.WithholdOutOfScopeFindings,
+                publicationSettings.MinimumRiskSeverityToPost,
+                publicationSettings.FindingTypeDestinations,
+                publicationSettings.MaximumFindingsToPost);
             var publicationPolicy = ReviewPublicationPolicy.Apply(
                 preparedResult,
-                publicationSettings,
+                publicationFilter,
                 this.TryBuildReviewRecordLink(job.Id));
             publishResult = publicationPolicy.PublishResult;
 
@@ -970,6 +979,8 @@ public sealed partial class ReviewOrchestrationService(
             // because it restates posted findings: the record keeps it as a withheld finding with that reason.
             var publicationResult = publicationPolicy.RecordResult;
 
+            // The posting switch is read here and not taken from the settings of the job start, so an operator who
+            // switches posting off stops a running job from posting.
             var scmCommentPostingEnabled = await clientRegistry.GetScmCommentPostingEnabledAsync(job.ClientId, ct);
             var publicationIdentity = ResolvePublicationIdentity(job, pr);
             diagnostics = ReviewCommentPostingDiagnosticsDto.Empty(
@@ -986,7 +997,7 @@ public sealed partial class ReviewOrchestrationService(
                         publicationIdentity,
                         compareToIterationId) with
                     {
-                        FindingBadgeStyle = await clientRegistry.GetFindingBadgeStyleAsync(job.ClientId, ct).ConfigureAwait(false),
+                        FindingBadgeStyle = publicationSettings.FindingBadgeStyle,
                         BeforeProviderWrite = endPublicationIfStopped,
                     };
                 if (publishResult.Comments.Any(comment => comment.SuggestedFix is not null))
@@ -1018,6 +1029,7 @@ public sealed partial class ReviewOrchestrationService(
                     job,
                     publishResult,
                     diagnostics,
+                    publicationSettings.AutoResolveSeverities,
                     autoResolvedThreadIds,
                     endPublicationIfStopped,
                     publication.Token);
@@ -1284,10 +1296,9 @@ public sealed partial class ReviewOrchestrationService(
     private async Task<ReviewRepositoryWorkspacePreparationResult> PrepareWorkspaceForFetchAsync(
         ReviewJob job,
         PullRequestRef prRef,
+        ReviewAdmissionPolicy policy,
         CancellationToken ct)
     {
-        var policy = await clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, ct) ?? ReviewAdmissionPolicy.None;
-
         return await workspaceManager.PrepareAsync(
             new ReviewRepositoryWorkspaceRequest(
                 job.Id,
@@ -1387,6 +1398,7 @@ public sealed partial class ReviewOrchestrationService(
         string? defaultReviewLogicalModelName,
         Guid? defaultReviewConfiguredModelId,
         ReviewRepositoryWorkspacePreparationResult preparedWorkspace,
+        ClientReviewSettings settings,
         CancellationToken ct)
     {
         var changedFilePaths = pr.ChangedFiles.Select(f => f.Path).ToList();
@@ -1418,21 +1430,12 @@ public sealed partial class ReviewOrchestrationService(
             return (null, carriedForwardPaths);
         }
 
-        var customSystemMessage = await clientRegistry.GetCustomSystemMessageAsync(job.ClientId, ct);
-        var enableMultiPassUnion = await clientRegistry.GetMultiPassUnionEnabledAsync(job.ClientId, ct);
-        var includeLinkedItemsInContext = await clientRegistry.GetIncludeLinkedItemsInContextEnabledAsync(job.ClientId, ct);
-        var reviewPasses = await clientRegistry.GetReviewPassesAsync(job.ClientId, ct);
-        var baselineReasoningLevel = await clientRegistry.GetBaselineReasoningLevelAsync(job.ClientId, ct);
+        var behaviour = settings.Behaviour;
         var captureReasoning = await this.ResolveTenantReasoningCaptureAsync(job.ClientId, ct);
 
-        // The output language is resolved once for the job and carried on the context, so every prose stage of this
-        // review states the same language rather than each call inheriting whatever language its own input happened
-        // to be in.
-        var outputLanguage = await clientRegistry.GetOutputLanguageAsync(job.ClientId, ct);
-
-        // The tenant's per-file limits, resolved once for the job so every stage of this review reads the same
-        // numbers whether it runs here or on a runner.
-        var tenantReviewLimits = await clientRegistry.GetTenantReviewLimitsAsync(job.ClientId, ct) ?? TenantReviewLimits.None;
+        // The output language and the tenant's per-file limits are carried on the context, so every stage of this
+        // review states the same language and reads the same numbers, whether it runs here or on a runner.
+        var tenantReviewLimits = settings.Limits;
 
         var workspacePreparation = preparedWorkspace;
 
@@ -1471,7 +1474,7 @@ public sealed partial class ReviewOrchestrationService(
             ? await instructionEvaluator.EvaluateRelevanceAsync(fetchedInstructions, changedFilePaths, ct)
             : [];
 
-        var systemContext = new ReviewSystemContext(customSystemMessage, relevantInstructions, reviewTools)
+        var systemContext = new ReviewSystemContext(behaviour.CustomSystemMessage, relevantInstructions, reviewTools)
         {
             FindingTypeVocabulary = await FindingTypeVocabularyLoader.LoadAsync(findingTypeVocabularyProvider, job.ClientId, logger, ct),
             DefaultReviewChatClient = chatClient,
@@ -1482,19 +1485,19 @@ public sealed partial class ReviewOrchestrationService(
             SourceConnectionId = await this.ResolveModelEvidenceSourceConnectionAsync(job, ct),
             RuntimeConnectionId = job.AiConnectionId,
             RuntimeCapabilities = runtimeCapabilities,
-            EnableMultiPassUnion = enableMultiPassUnion,
+            EnableMultiPassUnion = behaviour.EnableMultiPassUnion,
             GroupFileReviews = job.GroupFileReviews,
             GroupFileReviewMaxInputTokens = job.GroupFileReviewMaxInputTokens,
-            IncludeLinkedItemsInContext = includeLinkedItemsInContext,
-            ReviewPasses = reviewPasses,
-            BaselineReasoningLevel = baselineReasoningLevel,
+            IncludeLinkedItemsInContext = behaviour.IncludeLinkedItemsInContext,
+            ReviewPasses = behaviour.ReviewPasses,
+            BaselineReasoningLevel = behaviour.BaselineReasoningLevel,
             ExclusionRules = exclusionRules,
             ModelId = job.AiModel,
             ProtocolRecorder = protocolRecorder,
             Temperature = job.ReviewTemperature,
             PromptOverrides = await LoadPromptOverridesAsync(job.ClientId, promptOverrideService, logger, ct),
             ReviewWorkspace = workspacePreparation.Workspace,
-            OutputLanguage = outputLanguage,
+            OutputLanguage = behaviour.OutputLanguage,
             CaptureReasoning = captureReasoning,
             MaxFileSizeBytes = tenantReviewLimits.MaxFileSizeBytes,
             MaxStructuralParseBytes = tenantReviewLimits.MaxStructuralParseBytes,
@@ -1702,6 +1705,7 @@ public sealed partial class ReviewOrchestrationService(
 
     private async Task HandlePartialReviewFailureAsync(
         ReviewJob job,
+        ClientReviewSettings settings,
         PullRequest? pr,
         PartialReviewFailureException ex,
         CancellationToken ct)
@@ -1752,6 +1756,7 @@ public sealed partial class ReviewOrchestrationService(
                             ExistingThreads: pr?.ExistingThreads),
                         partial,
                         null,
+                        settings.Publication,
                         ct);
                     return;
                 }
@@ -1976,6 +1981,7 @@ public sealed partial class ReviewOrchestrationService(
         ReviewJob job,
         ReviewResult publishResult,
         ReviewCommentPostingDiagnosticsDto diagnostics,
+        IReadOnlyList<CommentSeverity> autoResolveSeverities,
         ISet<string> autoResolvedThreadIds,
         Func<CancellationToken, Task> beforeProviderWrite,
         CancellationToken ct)
@@ -1985,7 +1991,6 @@ public sealed partial class ReviewOrchestrationService(
             return;
         }
 
-        var autoResolveSeverities = await clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, ct);
         if (autoResolveSeverities is not { Count: > 0 })
         {
             return;
@@ -2174,9 +2179,9 @@ public sealed partial class ReviewOrchestrationService(
         PullRequest pr,
         ReviewSystemContext systemContext,
         IReadOnlyList<string> carriedForwardPaths,
+        ReviewAdmissionPolicy policy,
         CancellationToken ct)
     {
-        var policy = await clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, ct) ?? ReviewAdmissionPolicy.None;
         if (!policy.AnyDiffBoundConfigured)
         {
             return false;
@@ -2219,15 +2224,19 @@ public sealed partial class ReviewOrchestrationService(
     /// </summary>
     /// <param name="job">The refused job.</param>
     /// <param name="breach">The size measured when the transfer was stopped, and the bound it passed.</param>
+    /// <param name="policy">The size bounds of the client at the start of the job.</param>
     /// <param name="ct">The cancellation token.</param>
-    private async Task RefuseOversizedRepositoryAsync(ReviewJob job, ReviewRepositorySizeBreach breach, CancellationToken ct)
+    private async Task RefuseOversizedRepositoryAsync(
+        ReviewJob job,
+        ReviewRepositorySizeBreach breach,
+        ReviewAdmissionPolicy policy,
+        CancellationToken ct)
     {
         var decision = ReviewAdmissionEvaluator.RefuseOversizedRepository(breach.MeasuredMegabytes, breach.LimitMegabytes);
 
-        // The breach carries the measured size and the limit only, so the client's bounds are read here. The
-        // refusal records the bounds it was decided under. An automatic trigger compares them with the client's
+        // The breach carries the measured size and the limit only. The refusal records the client's bounds of the
+        // job start, which the workspace preparation applied. An automatic trigger compares them with the client's
         // current bounds before it reviews this head again.
-        var policy = await clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, ct) ?? ReviewAdmissionPolicy.None;
 
         // The refusal is recorded before the notice goes out, so a provider that refuses the comment leaves a
         // job that still says why it did not run. The store answers whether this call was the one that refused

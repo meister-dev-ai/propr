@@ -109,6 +109,91 @@ public sealed class DbClientRegistry(
     }
 
     /// <inheritdoc />
+    public async Task<ClientReviewSettings> GetReviewSettingsAsync(Guid clientId, CancellationToken ct = default)
+    {
+        // One query reads the client row, the limits of its tenant and its review passes. The tenant values are
+        // projected as nullables, so a client whose tenant row is missing reads as a tenant stating no limits.
+        var row = await dbContext.Clients
+            .AsNoTracking()
+            .Where(c => c.Id == clientId)
+            .Select(c => new
+            {
+                c.CustomSystemMessage,
+                c.OutputLanguage,
+                c.EnableMultiPassUnion,
+                c.IncludeLinkedItemsInContext,
+                ReviewPasses = c.ReviewPasses
+                    .OrderBy(pass => pass.Ordinal)
+                    .Select(pass => new ReviewPassSpec(
+                        pass.ConfiguredModelId ?? Guid.Empty,
+                        pass.Lens,
+                        pass.Scope,
+                        pass.Shadow,
+                        pass.ReasoningLevel,
+                        pass.LogicalModelName))
+                    .ToList(),
+                c.BaselineReasoningLevel,
+                c.CommentResolutionBehavior,
+                c.CodeInsightsCollectionEnabled,
+                c.ReviewEveryIncrementEnabled,
+                c.DefaultReviewPipelineProfileId,
+                c.ScmCommentPostingEnabled,
+                c.MinimumSeverityToPost,
+                c.WithholdOutOfScopeFindings,
+                c.MinimumRiskSeverityToPost,
+                c.FindingTypeDestinations,
+                c.MaximumFindingsToPost,
+                c.FindingBadgeStyle,
+                c.AutoResolveSeverities,
+                c.AdmissionMaxChangedFiles,
+                c.AdmissionMaxChangedLines,
+                c.AdmissionMaxDiffBytes,
+                c.AdmissionMaxReviewsPerPullRequestPerHour,
+                c.AdmissionMaxRepositoryMegabytes,
+                MaxFileSizeBytes = c.Tenant == null ? null : c.Tenant.AiMaxFileSizeBytes,
+                MaxStructuralParseBytes = c.Tenant == null ? null : c.Tenant.AiMaxStructuralParseBytes,
+                c.GroupFileReviews,
+                c.GroupFileReviewMaxInputTokens,
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (row is null)
+        {
+            return ClientReviewSettings.Default;
+        }
+
+        return new ClientReviewSettings(
+            new ClientReviewBehaviourSettings(
+                row.CustomSystemMessage,
+                ReviewOutputLanguage.Normalize(row.OutputLanguage),
+                row.EnableMultiPassUnion,
+                row.IncludeLinkedItemsInContext,
+                row.ReviewPasses,
+                row.BaselineReasoningLevel,
+                row.CommentResolutionBehavior,
+                row.CodeInsightsCollectionEnabled,
+                row.ReviewEveryIncrementEnabled,
+                row.DefaultReviewPipelineProfileId),
+            new ClientPublicationSettings(
+                row.ScmCommentPostingEnabled,
+                row.MinimumSeverityToPost,
+                row.WithholdOutOfScopeFindings,
+                row.MinimumRiskSeverityToPost,
+                row.FindingTypeDestinations ?? FindingPostDestinationMap.Default,
+                row.MaximumFindingsToPost,
+                Enum.IsDefined(row.FindingBadgeStyle) ? row.FindingBadgeStyle : FindingBadgeStyle.ShieldsIo,
+                row.AutoResolveSeverities ?? []),
+            new ReviewAdmissionPolicy(
+                row.AdmissionMaxChangedFiles,
+                row.AdmissionMaxChangedLines,
+                row.AdmissionMaxDiffBytes,
+                row.AdmissionMaxReviewsPerPullRequestPerHour,
+                row.AdmissionMaxRepositoryMegabytes),
+            new TenantReviewLimits(row.MaxFileSizeBytes, row.MaxStructuralParseBytes),
+            new FileReviewGroupingSettings(row.GroupFileReviews, row.GroupFileReviewMaxInputTokens));
+    }
+
+    /// <inheritdoc />
     public async Task<CommentResolutionBehavior> GetCommentResolutionBehaviorAsync(
         Guid clientId,
         CancellationToken ct = default)

@@ -455,7 +455,7 @@ public sealed class ReviewOrchestrationServiceCodeInsightCollectionTests
                     Arg.Any<IReviewRepositoryWorkspace?>())
                 .Returns(pr);
 
-            var clientRegistry = Substitute.For<IClientRegistry>();
+            var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
             clientRegistry.GetScmCommentPostingEnabledAsync(ClientId, Arg.Any<CancellationToken>())
                 .Returns(postingEnabled);
             clientRegistry.GetCustomSystemMessageAsync(ClientId, Arg.Any<CancellationToken>())

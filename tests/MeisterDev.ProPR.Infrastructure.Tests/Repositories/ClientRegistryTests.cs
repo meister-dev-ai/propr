@@ -7,6 +7,8 @@ using MeisterDev.Ai.Providers.Declaration;
 using MeisterDev.Ai.Providers.Enums;
 using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Interfaces;
+using MeisterDev.ProPR.Application.Features.Admission.Models;
+using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Data;
@@ -895,6 +897,144 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
             // Left tracked, the next save through this context works on a stale entity.
             this._dbContext.Entry(client).State = EntityState.Detached;
         }
+    }
+
+    /// <summary>
+    ///     A setting that the query leaves out reads as its default and raises no error, so the client below stores a value
+    ///     other than the default for every member of the settings, and the test requires every member to differ from the
+    ///     default.
+    /// </summary>
+    [Fact]
+    public async Task GetReviewSettingsAsync_ReadsEveryStoredSetting()
+    {
+        var tenantId = Guid.NewGuid();
+        this._dbContext.Tenants.Add(
+            new TenantRecord
+            {
+                Id = tenantId,
+                Slug = $"settings-{tenantId:N}",
+                DisplayName = "Settings Tenant",
+                IsActive = true,
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+                AiMaxFileSizeBytes = 262_144,
+                AiMaxStructuralParseBytes = 131_072,
+            });
+        var client = new ClientRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            DisplayName = "Settings Client",
+            IsActive = true,
+            CreatedAt = DateTimeOffset.UtcNow,
+            CustomSystemMessage = "Check the tenant filter.",
+            OutputLanguage = "de",
+            EnableMultiPassUnion = true,
+            IncludeLinkedItemsInContext = false,
+            BaselineReasoningLevel = "high",
+            CommentResolutionBehavior = CommentResolutionBehavior.WithReply,
+            CodeInsightsCollectionEnabled = true,
+            ReviewEveryIncrementEnabled = true,
+            DefaultReviewPipelineProfileId = ReviewPipelineProfileProvider.FileByFileAssertiveProfileId,
+            ScmCommentPostingEnabled = false,
+            MinimumSeverityToPost = CommentSeverity.Error,
+            WithholdOutOfScopeFindings = true,
+            MinimumRiskSeverityToPost = FindingRiskSeverity.High,
+            FindingTypeDestinations = new Dictionary<string, FindingPostDestination>(StringComparer.Ordinal)
+            {
+                [FindingTypeTaxonomy.LogicError] = FindingPostDestination.ReviewOnly,
+            },
+            MaximumFindingsToPost = 5,
+            FindingBadgeStyle = FindingBadgeStyle.Plain,
+            AutoResolveSeverities = [CommentSeverity.Suggestion],
+            AdmissionMaxChangedFiles = 150,
+            AdmissionMaxChangedLines = 20_000,
+            AdmissionMaxDiffBytes = 1_000_000,
+            AdmissionMaxReviewsPerPullRequestPerHour = 4,
+            AdmissionMaxRepositoryMegabytes = 512,
+            GroupFileReviews = true,
+            GroupFileReviewMaxInputTokens = 40_000,
+        };
+        this._dbContext.Clients.Add(client);
+        this._dbContext.ClientReviewPasses.Add(
+            new ClientReviewPassRecord { Id = Guid.NewGuid(), ClientId = client.Id, Ordinal = 0, LogicalModelName = "deep", Lens = "security" });
+        await this._dbContext.SaveChangesAsync();
+        this._seededClientIds.Add(client.Id);
+
+        try
+        {
+            var settings = await this._registry.GetReviewSettingsAsync(client.Id);
+
+            var defaulted = typeof(ClientReviewSettings).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                .SelectMany(groupProperty => DefaultedMembers(
+                    groupProperty.Name,
+                    groupProperty.GetValue(settings)!,
+                    groupProperty.GetValue(ClientReviewSettings.Default)!))
+                .ToList();
+            Assert.Empty(defaulted);
+
+            // Several settings share a type, so the stored values are compared one by one as well: a query that read one
+            // column into the field of another passes the check against the defaults above.
+            var behaviour = settings.Behaviour;
+            Assert.Equal("Check the tenant filter.", behaviour.CustomSystemMessage);
+            Assert.Equal("de", behaviour.OutputLanguage);
+            Assert.True(behaviour.EnableMultiPassUnion);
+            Assert.False(behaviour.IncludeLinkedItemsInContext);
+            var reviewPass = Assert.Single(behaviour.ReviewPasses);
+            Assert.Equal("deep", reviewPass.LogicalModelName);
+            Assert.Equal("high", behaviour.BaselineReasoningLevel);
+            Assert.Equal(CommentResolutionBehavior.WithReply, behaviour.CommentResolutionBehavior);
+            Assert.True(behaviour.CodeInsightsCollectionEnabled);
+            Assert.True(behaviour.ReviewEveryIncrementEnabled);
+            Assert.Equal(ReviewPipelineProfileProvider.FileByFileAssertiveProfileId, behaviour.DefaultReviewPipelineProfileId);
+
+            var publication = settings.Publication;
+            Assert.False(publication.ScmCommentPostingEnabled);
+            Assert.Equal(CommentSeverity.Error, publication.MinimumSeverityToPost);
+            Assert.True(publication.WithholdOutOfScopeFindings);
+            Assert.Equal(FindingRiskSeverity.High, publication.MinimumRiskSeverityToPost);
+            Assert.Equal(
+                FindingPostDestination.ReviewOnly,
+                Assert.Single(publication.FindingTypeDestinations, entry => entry.Key == FindingTypeTaxonomy.LogicError).Value);
+            Assert.Equal(5, publication.MaximumFindingsToPost);
+            Assert.Equal(FindingBadgeStyle.Plain, publication.FindingBadgeStyle);
+            Assert.Equal([CommentSeverity.Suggestion], publication.AutoResolveSeverities);
+
+            Assert.Equal(new ReviewAdmissionPolicy(150, 20_000, 1_000_000, 4, 512), settings.Admission);
+            Assert.Equal(new TenantReviewLimits(262_144, 131_072), settings.Limits);
+            Assert.Equal(new FileReviewGroupingSettings(true, 40_000), settings.Grouping);
+        }
+        finally
+        {
+            await this._dbContext.ClientReviewPasses.Where(row => row.ClientId == client.Id).ExecuteDeleteAsync();
+            await this._dbContext.Clients.Where(row => row.Id == client.Id).ExecuteDeleteAsync();
+            await this._dbContext.Tenants.Where(row => row.Id == tenantId).ExecuteDeleteAsync();
+            this._seededClientIds.Remove(client.Id);
+            this._dbContext.ChangeTracker.Clear();
+        }
+    }
+
+    [Fact]
+    public async Task GetReviewSettingsAsync_UnknownClient_ReturnsTheDefaults()
+    {
+        Assert.Equal(ClientReviewSettings.Default, await this._registry.GetReviewSettingsAsync(Guid.NewGuid()));
+    }
+
+    /// <summary>The members of a group of the settings whose value equals the default.</summary>
+    private static IEnumerable<string> DefaultedMembers(string groupName, object settingsGroup, object defaultGroup)
+    {
+        var type = settingsGroup.GetType();
+        return type.GetConstructors().Single().GetParameters()
+            .Select(parameter => type.GetProperty(parameter.Name!)!)
+            .Where(property => SameValue(property.GetValue(settingsGroup), property.GetValue(defaultGroup)))
+            .Select(property => $"{groupName}.{property.Name}");
+    }
+
+    private static bool SameValue(object? left, object? right)
+    {
+        return left is System.Collections.IEnumerable leftItems and not string && right is System.Collections.IEnumerable rightItems and not string
+            ? leftItems.Cast<object?>().SequenceEqual(rightItems.Cast<object?>())
+            : Equals(left, right);
     }
 
     private async Task<ClientRecord> SeedClientAsync()

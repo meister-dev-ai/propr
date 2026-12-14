@@ -27,8 +27,8 @@ namespace MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
 /// <summary>
 ///     Resolves the job manifest from client configuration at dispatch.
 ///     <para>
-///         Every value here is read exactly once. The in-process pipeline reads the same values from the
-///         same accessors as it goes, which is why a parity test is worth having: the two must agree, or a
+///         Every value here is read exactly once. The in-process pipeline reads the same settings of the
+///         client at the start of its job, which is why a parity test is worth having: the two must agree, or a
 ///         review means one thing locally and another remotely.
 ///     </para>
 /// </summary>
@@ -97,7 +97,10 @@ public sealed partial class RunnerJobManifestResolver(
                     job.ReviewTemperature);
             }
 
-            var passes = await clientRegistry.GetReviewPassesAsync(job.ClientId, ct);
+            // The settings of the client are read once, as the in-process review reads them at the start of its job.
+            var settings = await clientRegistry.GetReviewSettingsAsync(job.ClientId, ct) ?? ClientReviewSettings.Default;
+            var behaviour = settings.Behaviour;
+            var passes = behaviour.ReviewPasses;
 
             // The executor composes no PR-wide generator yet, so a job whose pass list publishes from a
             // pr_wide entry would review less than it was asked to, without reporting it. Refused the same
@@ -111,9 +114,9 @@ public sealed partial class RunnerJobManifestResolver(
             }
 
             var passBindings = await this.ResolvePassModelsAsync(job.ClientId, passes, ct);
-            var baselineLevel = await clientRegistry.GetBaselineReasoningLevelAsync(job.ClientId, ct);
-            var outputLanguage = await clientRegistry.GetOutputLanguageAsync(job.ClientId, ct);
-            var customSystemMessage = await clientRegistry.GetCustomSystemMessageAsync(job.ClientId, ct);
+            var baselineLevel = behaviour.BaselineReasoningLevel;
+            var outputLanguage = behaviour.OutputLanguage;
+            var customSystemMessage = behaviour.CustomSystemMessage;
 
             var exclusions = await exclusionFetcher.FetchAsync(
                 job.OrganizationUrl,
@@ -141,10 +144,10 @@ public sealed partial class RunnerJobManifestResolver(
             var findingVocabulary = await FindingTypeVocabularyLoader.LoadAsync(findingTypeVocabularyProvider, job.ClientId, logger, ct);
             var headroom = await this.ResolveBudgetHeadroomAsync(job, ct);
 
-            // Read once and used twice: the flag is carried in the manifest for the executor's tool gating, and it
-            // decides here whether linked items are discovered at all.
-            var includeLinkedItems = await clientRegistry.GetIncludeLinkedItemsInContextEnabledAsync(job.ClientId, ct);
-            var tenantReviewLimits = await clientRegistry.GetTenantReviewLimitsAsync(job.ClientId, ct) ?? TenantReviewLimits.None;
+            // The flag is carried in the manifest for the executor's tool gating, and it decides here whether linked
+            // items are discovered at all.
+            var includeLinkedItems = behaviour.IncludeLinkedItemsInContext;
+            var tenantReviewLimits = settings.Limits;
             var linkedItems = includeLinkedItems
                 ? await this.DiscoverLinkedItemsAsync(job, request.Conversation, ct)
                 : null;
@@ -202,10 +205,10 @@ public sealed partial class RunnerJobManifestResolver(
                 headroom,
                 CurrentTraceContext(),
 
-                // Read from the same accessors the in-process path reads, at the same point in the job's
-                // life, so the two cannot answer differently for the same client.
+                // Taken from the same settings the in-process path reads at the start of its job, so the two cannot
+                // answer differently for the same client.
                 new RunnerReviewBehaviour(
-                    await clientRegistry.GetMultiPassUnionEnabledAsync(job.ClientId, ct),
+                    behaviour.EnableMultiPassUnion,
                     includeLinkedItems,
                     job.ReviewTemperature,
                     job.ReviewPipelineProfileId,

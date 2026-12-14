@@ -127,7 +127,7 @@ public sealed class ReviewOrchestrationServiceAuthorRecordingTests
                     Arg.Any<IReviewRepositoryWorkspace?>())
                 .Returns(CreatePullRequest(author));
 
-            var clientRegistry = Substitute.For<IClientRegistry>();
+            var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
             clientRegistry.GetScmCommentPostingEnabledAsync(ClientId, Arg.Any<CancellationToken>()).Returns(true);
             clientRegistry.GetCustomSystemMessageAsync(ClientId, Arg.Any<CancellationToken>()).Returns((string?)null);
 

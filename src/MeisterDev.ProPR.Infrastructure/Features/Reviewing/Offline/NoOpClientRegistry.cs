@@ -30,6 +30,11 @@ public sealed class NoOpClientRegistry : IClientRegistry
         return Task.FromResult<ReviewerIdentity?>(null);
     }
 
+    public Task<ClientReviewSettings> GetReviewSettingsAsync(Guid clientId, CancellationToken ct = default)
+    {
+        return Task.FromResult(ClientReviewSettings.Default);
+    }
+
     public Task<CommentResolutionBehavior> GetCommentResolutionBehaviorAsync(Guid clientId, CancellationToken ct = default)
     {
         return Task.FromResult(CommentResolutionBehavior.Silent);
