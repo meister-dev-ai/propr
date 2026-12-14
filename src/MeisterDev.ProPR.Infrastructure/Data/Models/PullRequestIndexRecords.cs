@@ -48,6 +48,12 @@ public sealed class PullRequestIndexSourceRecord
     public string? LastFailure { get; set; }
     public string? DetailsFailure { get; set; }
 
+    /// <summary>
+    ///     Until when no refresh of the source starts, because the provider limited the rate of requests of its connection.
+    ///     A forced refresh does not shorten this time.
+    /// </summary>
+    public DateTimeOffset? ThrottledUntil { get; set; }
+
     /// <summary>The enabled scopes of the client that listed the repository in the last enumeration that found it.</summary>
     public List<Guid> ScopeIds { get; set; } = [];
 
@@ -103,4 +109,27 @@ public sealed class PullRequestIndexEntryRecord
     public DateTimeOffset? ClassificationAttemptedAt { get; set; }
 
     public PullRequestIndexSourceRecord? Source { get; set; }
+}
+
+/// <summary>
+///     A repository that an administrator selected for the pull request list of a client, in one scope of an SCM connection.
+///     The enumeration of the index reads the coordinates and the names from here and makes no provider request.
+/// </summary>
+public sealed class PullRequestListRepositoryRecord
+{
+    public Guid Id { get; set; }
+    public Guid ClientId { get; set; }
+    public Guid ScopeId { get; set; }
+    public string ProviderScopePath { get; set; } = string.Empty;
+    public string ProviderProjectKey { get; set; } = string.Empty;
+    public string RepositoryId { get; set; } = string.Empty;
+    public string RepositoryOwner { get; set; } = string.Empty;
+    public string RepositoryPath { get; set; } = string.Empty;
+    public string RepositoryName { get; set; } = string.Empty;
+    public string OwnerDisplayName { get; set; } = string.Empty;
+    public string DisplayPath { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public ClientRecord? Client { get; set; }
+    public ClientScmScopeRecord? Scope { get; set; }
 }

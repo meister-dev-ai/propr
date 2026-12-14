@@ -175,6 +175,8 @@ public sealed class PullRequestsContentAccessTests(ElevationApiFactory factory) 
             services.RemoveAll<IClientAdminService>();
             services.AddSingleton(clients);
             services.RemoveAll<PullRequestHubService>();
+            services.RemoveAll<IPullRequestListRepositoryStore>();
+            services.AddSingleton(Substitute.For<IPullRequestListRepositoryStore>());
             services.AddScoped<PullRequestHubService>();
         }));
         var http = host.CreateClient(new WebApplicationFactoryClientOptions());

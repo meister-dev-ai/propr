@@ -141,6 +141,21 @@
 
         <LoadingState v-if="loading && !loaded">Loading pull requests…</LoadingState>
         <ErrorState v-else-if="error" data-testid="pull-requests-error">{{ error }}</ErrorState>
+        <EmptyState v-else-if="items.length === 0 && withoutSelection.length > 0" data-testid="pull-requests-no-selection">
+            <strong class="empty-title">No repositories selected</strong>
+            <span class="empty-description">
+                The pull request list shows only the repositories that a client administrator selects in the settings of the
+                client's SCM provider connection, on the Pull Request List page of the connection.
+            </span>
+            <span v-for="status in withoutSelection" :key="status.clientId" class="empty-description empty-link-line">
+                <RouterLink
+                    v-if="hasClientRole(status.clientId, RoleLevel.Administrator)"
+                    :to="`/clients/${status.clientId}/providers`"
+                    data-testid="pull-requests-selection-link"
+                >Select the repositories of {{ status.clientName }}</RouterLink>
+                <template v-else>{{ status.clientName }}: ask a client administrator to select repositories.</template>
+            </span>
+        </EmptyState>
         <EmptyState v-else-if="items.length === 0" data-testid="pull-requests-empty">
             <strong class="empty-title">{{ emptyTitle }}</strong>
             <span class="empty-description">{{ emptyDescription }}</span>
@@ -466,6 +481,13 @@ const unavailableSetNotice = computed(() => {
   if (!set || set.clientAvailable || !set.filters.clientId || clientId.value !== set.filters.clientId) return null
   return `The filter set ${set.name} names a client whose pull requests you can no longer list, so the list stays empty. ` +
     'Select another client and save the changes to the set.'
+})
+// The clients of the list for which no repository is selected for the pull request list. The list shows the hint to
+// select repositories only when this holds for every listed client, so a list left empty by the filters or by
+// repositories without pull requests keeps its usual message.
+const withoutSelection = computed(() => {
+  const statuses = list.value?.clients ?? []
+  return statuses.length > 0 && statuses.every((status) => status.selectedRepositories === 0) ? statuses : []
 })
 const failingClients = computed(() => (list.value?.clients ?? []).filter((status) => status.failures.length > 0))
 const refreshing = computed(() => (list.value?.clients ?? []).some((status) => status.refreshing))
@@ -1248,6 +1270,11 @@ a.pr-title:hover {
 
 .empty-description {
     color: var(--color-text-muted);
+}
+
+.empty-link-line {
+    display: block;
+    margin-top: 0.5rem;
 }
 
 .pr-count {

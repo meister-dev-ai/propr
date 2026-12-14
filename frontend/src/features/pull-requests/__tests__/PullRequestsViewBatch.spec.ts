@@ -81,7 +81,7 @@ function list(items: PullRequestHubItem[]): PullRequestHubList {
   return {
     items,
     total: items.length,
-    clients: [{ clientId: 'acme', clientName: 'Acme Corp', repositories: 1, refreshedAt: '2026-12-04T10:00:00Z', refreshing: false, failures: [], failureCount: 0 }],
+    clients: [{ clientId: 'acme', clientName: 'Acme Corp', repositories: 1, refreshedAt: '2026-12-04T10:00:00Z', refreshing: false, failures: [], failureCount: 0, selectedRepositories: 3 }],
     facets: { owners: [], repositories: [], authors: [], areaPaths: [], teams: [] },
   }
 }

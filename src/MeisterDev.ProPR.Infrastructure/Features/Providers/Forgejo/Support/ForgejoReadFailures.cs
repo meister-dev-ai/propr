@@ -14,7 +14,7 @@ internal static class ForgejoReadFailures
     {
         if (IsThrottled(response))
         {
-            throw new ProviderThrottledException();
+            throw new ProviderThrottledException(ProviderThrottleSignal.RetryAfter(response));
         }
 
         ProviderReadFailures.ThrowIfDeniedOrThrottled(response, connectionWide);

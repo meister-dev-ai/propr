@@ -97,6 +97,9 @@
             <button class="sidebar-nav-link" :class="{ active: detailActiveTab === 'scopes' }" @click="detailActiveTab = 'scopes'">
               <i class="fi fi-rr-folder"></i> Scopes
             </button>
+            <button class="sidebar-nav-link" :class="{ active: detailActiveTab === 'pull-request-list' }" @click="detailActiveTab = 'pull-request-list'">
+              <i class="fi fi-rr-code-pull-request"></i> Pull Request List
+            </button>
             <button class="sidebar-nav-link" :class="{ active: detailActiveTab === 'identity' }" @click="detailActiveTab = 'identity'">
               <i class="fi fi-rr-user"></i> Reviewer Identity
             </button>
@@ -169,6 +172,25 @@
           </section>
         </div>
 
+        <div v-show="detailActiveTab === 'pull-request-list'">
+          <section class="section-card provider-detail-card">
+            <div class="section-card-header">
+              <div>
+                <h3>Pull Request List</h3>
+                <p class="section-subtitle">Select the repositories of {{ selectedConnection?.hostBaseUrl }} that appear in the pull request list.</p>
+              </div>
+            </div>
+            <div class="section-card-body">
+              <PullRequestListRepositoryPicker
+                v-if="selectedConnectionId"
+                :client-id="clientId"
+                :connection-id="selectedConnectionId"
+                :scopes="scopes"
+              />
+            </div>
+          </section>
+        </div>
+
         <div v-show="detailActiveTab === 'identity'">
           <section class="section-card provider-detail-card">
             <div class="section-card-header">
@@ -210,6 +232,7 @@ import ProviderConnectionAuditTrail from '@/components/ProviderConnectionAuditTr
 import ProviderConnectionForm from '@/components/ProviderConnectionForm.vue'
 import ProviderConnectionStatusList from '@/components/ProviderConnectionStatusList.vue'
 import ProviderScopePicker from '@/components/ProviderScopePicker.vue'
+import PullRequestListRepositoryPicker from '@/components/PullRequestListRepositoryPicker.vue'
 import ReviewerIdentityPicker from '@/components/ReviewerIdentityPicker.vue'
 
 const props = defineProps<{

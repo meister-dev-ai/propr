@@ -2,7 +2,9 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Globalization;
+using System.Net;
 using MeisterDev.ProPR.Application.DTOs;
+using MeisterDev.ProPR.Application.Exceptions;
 using MeisterDev.ProPR.Application.Features.PullRequestIndex;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
@@ -59,7 +61,7 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task FirstRefresh_ReadsEveryOpenPullRequestAndTheHistoryWindow_AndReadsDetailsOfOpenOnes()
+    public async Task FirstRefresh_ReadsThePullRequestsChangedWithinTheHistoryInEveryState_AndReadsDetailsOfOpenOnes()
     {
         var (clientId, connectionId) = await this.SeedClientAsync("Client");
         var now = this._clock.GetUtcNow();
@@ -69,6 +71,7 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
             Item(2, CodeReviewState.Merged, now.AddDays(-10), "b1"),
             Item(3, CodeReviewState.Closed, now.AddDays(-60), "c1"),
             Item(4, CodeReviewState.Draft, now.AddHours(-1), "d1"),
+            Item(5, CodeReviewState.Open, now.AddDays(-20), "e1"),
         ]);
         this._provider.Details[4] = new PullRequestIndexDetails(
             PullRequestBuildStatus.Failed,
@@ -80,14 +83,37 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
         await refresher.RefreshSourceAsync(source.Id, default);
 
         var rows = await this.RowsAsync(clientId);
-        Assert.Equal(new[] { 4, 2, 1 }, rows.Select(row => row.Entry.Item.Number));
-        Assert.Equal(new[] { 1, 4 }, this._provider.DetailReads.Order());
+        Assert.Equal(new[] { 4, 2, 5 }, rows.Select(row => row.Entry.Item.Number));
+        Assert.Equal(new[] { 4, 5 }, this._provider.DetailReads.Order());
         var draft = rows.Single(row => row.Entry.Item.Number == 4).Entry;
         Assert.Equal(PullRequestBuildStatus.Failed, draft.BuildStatus);
         Assert.Equal(PullRequestVote.ChangesRequested, Assert.Single(draft.Reviewers).Vote);
         Assert.Equal("d1", draft.DetailsHeadSha);
         Assert.Contains(this._provider.Queries, query => query.OpenOnly);
         Assert.Contains(this._provider.Queries, query => !query.OpenOnly && query.UpdatedSince == now - this._options.History);
+    }
+
+    // Azure DevOps lists every active pull request, also one that nobody touched for months. An open pull request that
+    // last changed before the history window gets no read of its build status and votes, and the refresh removes the
+    // stored copy.
+    [Fact]
+    public async Task LaterRefresh_IgnoresAnOpenPullRequestThatLastChangedBeforeTheHistory_AndRemovesItsStoredCopy()
+    {
+        var (clientId, connectionId) = await this.SeedClientAsync("Client");
+        var start = this._clock.GetUtcNow();
+        this._provider.ListsEveryOpenPullRequest = true;
+        this._provider.Items.AddRange([Item(1, CodeReviewState.Open, start.AddDays(-1), "a1"), Item(2, CodeReviewState.Open, start.AddDays(-1), "b1")]);
+        await this.RefreshAsync(clientId, connectionId);
+        Assert.Equal(new[] { 1, 2 }, this._provider.DetailReads.Order());
+
+        this._clock.Advance(this._options.History);
+        this._provider.Items[1] = Item(2, CodeReviewState.Open, this._clock.GetUtcNow().AddHours(-1), "b2");
+        this._provider.DetailReads.Clear();
+        await this.Refresher(this.Enumerator(clientId, connectionId, "shop"))
+            .RefreshSourceAsync(Assert.Single(await this.Store().ListSourcesAsync([clientId], default)).Id, default);
+
+        Assert.Equal([2], this._provider.DetailReads);
+        Assert.Equal([2], (await this.RowsAsync(clientId)).Select(row => row.Entry.Item.Number));
     }
 
     [Fact]
@@ -201,6 +227,86 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
         Assert.True(await this.Store().TryForceAsync(clientId, this._clock.GetUtcNow(), this._options.ForcedRefreshInterval, default));
     }
 
+    // The provider counts the requests of the account of a connection. After a throttle refusal the refresh makes no
+    // further request, and no repository of the connection is refreshed before the wait time of the Retry-After header,
+    // also not by a forced refresh.
+    [Fact]
+    public async Task AThrottleRefusal_StopsTheRefresh_AndHoldsBackEveryRepositoryOfTheConnectionUntilTheRetryAfterTime()
+    {
+        var (clientId, connectionId) = await this.SeedClientAsync("Client");
+        var now = this._clock.GetUtcNow();
+        this._provider.Items.AddRange(
+        [
+            Item(1, CodeReviewState.Open, now.AddHours(-1), "a1"), Item(2, CodeReviewState.Open, now.AddHours(-2), "b1"),
+            Item(3, CodeReviewState.Open, now.AddHours(-3), "c1"),
+        ]);
+        this._provider.DetailsRefusal = new ScmRequestsThrottledException(TimeSpan.FromMinutes(10));
+        var enumerator = Substitute.For<IPullRequestIndexRepositoryEnumerator>();
+        enumerator.ListAsync(clientId, Arg.Any<CancellationToken>())
+            .Returns(new PullRequestIndexEnumeration([this.Repository(connectionId, "shop"), this.Repository(connectionId, "billing")], null));
+        var refresher = this.Refresher(enumerator, classify: true);
+        await refresher.RefreshClientAsync(clientId, default);
+        var sources = await this.Store().ListSourcesAsync([clientId], default);
+        var shop = sources.Single(source => source.RepositoryName == "shop");
+        var billing = sources.Single(source => source.RepositoryName == "billing");
+
+        await refresher.RefreshSourceAsync(shop.Id, default);
+
+        Assert.Single(this._provider.DetailReads);
+        Assert.Empty(this._classifier.LinkReads);
+        var stored = Assert.Single((await this.Store().ListSourcesAsync([clientId], default)).Where(source => source.Id == shop.Id));
+        Assert.Contains("ProPR reads the repositories of this connection again after", stored.DetailsFailure, StringComparison.Ordinal);
+        Assert.Equal(3, (await this.RowsAsync(clientId)).Count);
+
+        this._provider.Queries.Clear();
+        this._provider.DetailsRefusal = null;
+        Assert.True(await this.Store().TryForceAsync(clientId, this._clock.GetUtcNow(), this._options.ForcedRefreshInterval, default));
+        await refresher.RefreshSourceAsync(billing.Id, default);
+        await refresher.RefreshSourceAsync(shop.Id, default);
+        Assert.Empty(this._provider.Queries);
+
+        this._clock.Advance(TimeSpan.FromMinutes(9));
+        await refresher.RefreshSourceAsync(billing.Id, default);
+        Assert.Empty(this._provider.Queries);
+
+        this._clock.Advance(TimeSpan.FromMinutes(1));
+        await refresher.RefreshSourceAsync(billing.Id, default);
+        Assert.NotEmpty(this._provider.Queries);
+    }
+
+    // A refusal without a Retry-After header, here an HTTP 429 while the list is read, holds the connection back for the
+    // configured delay of five minutes.
+    [Fact]
+    public async Task AThrottleRefusalWithoutAWaitTime_HoldsBackTheConnectionForTheConfiguredDelay()
+    {
+        var (clientId, connectionId) = await this.SeedClientAsync("Client");
+        this._provider.Items.Add(Item(1, CodeReviewState.Open, this._clock.GetUtcNow().AddHours(-1), "a1"));
+        this._provider.DuringList = () => throw new HttpRequestException("Too many requests.", null, HttpStatusCode.TooManyRequests);
+        var refresher = this.Refresher(this.Enumerator(clientId, connectionId, "shop"));
+        await refresher.RefreshClientAsync(clientId, default);
+        var sourceId = Assert.Single(await this.Store().ListSourcesAsync([clientId], default)).Id;
+
+        await refresher.RefreshSourceAsync(sourceId, default);
+
+        Assert.Single(this._provider.Queries);
+        Assert.Empty(this._provider.DetailReads);
+        var source = Assert.Single(await this.Store().ListSourcesAsync([clientId], default));
+        Assert.StartsWith("The provider limited the rate of requests.", source.LastFailure, StringComparison.Ordinal);
+        Assert.Null(source.Watermark);
+
+        this._provider.DuringList = null;
+        this._provider.Queries.Clear();
+        this._clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+        Assert.True(await this.Store().TryForceAsync(clientId, this._clock.GetUtcNow(), this._options.ForcedRefreshInterval, default));
+        await refresher.RefreshSourceAsync(sourceId, default);
+        Assert.Empty(this._provider.Queries);
+
+        this._clock.Advance(TimeSpan.FromSeconds(1));
+        await refresher.RefreshSourceAsync(sourceId, default);
+        Assert.NotEmpty(this._provider.Queries);
+        Assert.Equal(1, Assert.Single(await this.RowsAsync(clientId)).Entry.Item.Number);
+    }
+
     [Fact]
     public async Task SourceLease_IsHeldByOneOwnerUntilItExpires()
     {
@@ -236,6 +342,60 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
         this._clock.Advance(this._options.RepositoryRefreshInterval);
         await refresher.RefreshClientAsync(clientId, default);
         Assert.Equal("acme/shop", Assert.Single(await this.Store().ListSourcesAsync([clientId], default)).RepositoryPath);
+    }
+
+    // The enumeration reads the selection of the pull request list. A repository that an administrator removes from the
+    // selection loses its source at the next enumeration, which the change of the selection makes due at once.
+    [Fact]
+    public async Task Enumeration_ListsOnlyTheSelectedRepositories_AndARepositoryRemovedFromTheSelectionLosesItsSource()
+    {
+        var (clientId, connectionId) = await this.SeedClientAsync("Client");
+        var scopeId = Guid.NewGuid();
+        await using (var db = this.NewContext())
+        {
+            db.ClientScmScopes.Add(
+                new ClientScmScopeRecord
+                {
+                    Id = scopeId, ClientId = clientId, ConnectionId = connectionId, ScopeType = "organization", ExternalScopeId = "acme",
+                    ScopePath = "acme", DisplayName = "acme", IsEnabled = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+                });
+            await db.SaveChangesAsync();
+        }
+
+        var connections = Substitute.For<IClientScmConnectionRepository>();
+        connections.GetByClientIdAsync(clientId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new ClientScmConnectionDto(
+                connectionId, clientId, ScmProvider.Forgejo, this._host, ScmAuthenticationKind.PersonalAccessToken, null, null, "Forgejo", true, "verified",
+                null, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
+        ]);
+        var scopes = Substitute.For<IClientScmScopeRepository>();
+        scopes.GetByConnectionIdAsync(clientId, connectionId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new ClientScmScopeDto(
+                scopeId, clientId, connectionId, "organization", "acme", "acme", "acme", "verified", true, null, null, DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow)
+        ]);
+        var registry = Substitute.For<IScmProviderRegistry>();
+        registry.IsRegistered(ScmProvider.Forgejo).Returns(true);
+        var selections = new PullRequestListRepositoryStore(new ContextFactory(this._dbOptions));
+        var refresher = this.Refresher(new PullRequestIndexRepositoryEnumerator(connections, scopes, registry, selections));
+
+        await refresher.RefreshClientAsync(clientId, default);
+        Assert.Empty(await this.Store().ListSourcesAsync([clientId], default));
+
+        await selections.ReplaceAsync(
+            clientId, scopeId, "acme", [this.Selected(scopeId, "shop"), this.Selected(scopeId, "billing")], this._clock.GetUtcNow(), default);
+        await refresher.RefreshClientAsync(clientId, default);
+        Assert.Equal(
+            new[] { "acme/billing", "acme/shop" },
+            (await this.Store().ListSourcesAsync([clientId], default)).Select(source => source.RepositoryPath).Order());
+
+        this._clock.Advance(TimeSpan.FromMinutes(1));
+        await selections.ReplaceAsync(clientId, scopeId, "acme", [this.Selected(scopeId, "shop")], this._clock.GetUtcNow(), default);
+        await refresher.RefreshClientAsync(clientId, default);
+        Assert.Equal("acme/shop", Assert.Single(await this.Store().ListSourcesAsync([clientId], default)).RepositoryPath);
+        registry.DidNotReceive().GetRepositoryDiscoveryProvider(Arg.Any<ScmProvider>());
     }
 
     // The scopes that listed a repository decide at request time whether the index still covers it. A complete
@@ -284,7 +444,8 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
         reviews.GetLatestAsync(default!, default!, default).ReturnsForAnyArgs(Array.Empty<PullRequestLatestReview>());
         reviews.GetActiveAsync(default!, default!, default).ReturnsForAnyArgs(Array.Empty<PullRequestLatestReview>());
         var service = new PullRequestHubService(
-            this.Store(), reviews, clients, this._queue, Microsoft.Extensions.Options.Options.Create(this._options), this._clock);
+            this.Store(), reviews, clients, this._queue, Microsoft.Extensions.Options.Options.Create(this._options), this._clock,
+            new PullRequestListRepositoryStore(new ContextFactory(this._dbOptions)));
 
         var list = await service.ListAsync(
             PullRequestHubCaller.WithRoles(new Dictionary<Guid, ClientRole> { [first] = ClientRole.ClientUser, [second] = ClientRole.ClientViewer }),
@@ -1131,15 +1292,16 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
     // The prune works on every source of the database, also on the sources of the tests before, so these tests check the
     // rows of their own client and not the number of removed pull requests.
     [Fact]
-    public async Task Prune_RemovesMergedAndClosedPullRequestsChangedBeforeTheHistory_WithoutARefresh()
+    public async Task Prune_RemovesPullRequestsInEveryStateChangedBeforeTheHistory_WithoutARefresh()
     {
         var (clientId, connectionId) = await this.SeedClientAsync("Client");
         var start = this._clock.GetUtcNow();
         this._provider.Items.AddRange(
         [
-            Item(1, CodeReviewState.Open, start.AddDays(-90), "a1"),
+            Item(1, CodeReviewState.Open, start.AddDays(-10), "a1"),
             Item(2, CodeReviewState.Merged, start.AddDays(-10), "b1"),
             Item(3, CodeReviewState.Closed, start.AddDays(-20), "c1"),
+            Item(4, CodeReviewState.Open, start.AddDays(-20), "d1"),
         ]);
         await this.RefreshAsync(clientId, connectionId);
         var watermark = Assert.Single(await this.Store().ListSourcesAsync([clientId], default)).Watermark;
@@ -1157,7 +1319,7 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
     {
         var (clientId, connectionId) = await this.SeedClientAsync("Client");
         var start = this._clock.GetUtcNow();
-        this._provider.Items.AddRange([Item(1, CodeReviewState.Open, start.AddDays(-90), "a1"), Item(2, CodeReviewState.Draft, start.AddDays(-1), "b1")]);
+        this._provider.Items.AddRange([Item(1, CodeReviewState.Open, start, "a1"), Item(2, CodeReviewState.Draft, start, "b1")]);
         await this.RefreshAsync(clientId, connectionId);
         var store = this.Store();
 
@@ -1174,8 +1336,10 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
         var source = Assert.Single(await store.ListSourcesAsync([clientId], default));
         Assert.Null(source.Watermark);
 
-        // Neither pull request changed since the last refresh; only a refresh that lists the open pull requests again finds
-        // them.
+        // The source has no watermark after the prune, so the next refresh reads the repository like a first refresh and
+        // finds the open pull requests that changed within the history window.
+        this._provider.Items.Clear();
+        this._provider.Items.AddRange([Item(1, CodeReviewState.Open, now.AddDays(-5), "a1"), Item(2, CodeReviewState.Draft, now.AddDays(-1), "b1")]);
         this._provider.Queries.Clear();
         await this.Refresher(this.Enumerator(clientId, connectionId, "shop")).RefreshSourceAsync(source.Id, default);
 
@@ -1419,6 +1583,14 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
     private PullRequestIndexRepository Repository(Guid connectionId, string name) =>
         new(connectionId, ScmProvider.Forgejo, this._host, this._host, "acme", $"10{name.Length}", "acme", $"acme/{name}", name, "acme", $"acme/{name}");
 
+    private PullRequestListRepository Selected(Guid scopeId, string name)
+    {
+        var repository = this.Repository(Guid.Empty, name);
+        return new PullRequestListRepository(
+            scopeId, repository.ProviderScopePath, repository.ProviderProjectKey, repository.RepositoryId, repository.RepositoryOwner,
+            repository.RepositoryPath, repository.RepositoryName, repository.OwnerDisplayName, repository.DisplayPath);
+    }
+
     private IPullRequestIndexRepositoryEnumerator Enumerator(Guid clientId, Guid connectionId, string name)
     {
         var enumerator = Substitute.For<IPullRequestIndexRepositoryEnumerator>();
@@ -1556,6 +1728,9 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
 
         public HashSet<int> FailingDetails { get; } = [];
 
+        // Thrown by every read of build status and votes while it is set, such as a throttle refusal of the provider.
+        public Exception? DetailsRefusal { get; set; }
+
         // Runs inside every list call, with the token of the call in CallToken.
         public Func<Task>? DuringList { get; set; }
 
@@ -1600,6 +1775,11 @@ public sealed class PullRequestIndexPostgresTests(PostgresContainerFixture fixtu
             CancellationToken ct)
         {
             this.DetailReads.Add(pullRequest.Number);
+            if (this.DetailsRefusal is { } refusal)
+            {
+                throw refusal;
+            }
+
             if (this.FailingDetails.Contains(pullRequest.Number))
             {
                 throw new InvalidOperationException($"The details of {pullRequest.Number} could not be read.");

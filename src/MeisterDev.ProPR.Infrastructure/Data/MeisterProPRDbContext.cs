@@ -135,6 +135,9 @@ public sealed class MeisterProPRDbContext(DbContextOptions<MeisterProPRDbContext
     /// <summary>The pull requests of the index.</summary>
     public DbSet<PullRequestIndexEntryRecord> PullRequestIndexEntries => this.Set<PullRequestIndexEntryRecord>();
 
+    /// <summary>The repositories that administrators selected for the pull request list.</summary>
+    public DbSet<PullRequestListRepositoryRecord> PullRequestListRepositories => this.Set<PullRequestListRepositoryRecord>();
+
     /// <summary>The temporary copies of pull requests that the PR view read live.</summary>
     public DbSet<PullRequestViewCopyRecord> PullRequestViewCopies => this.Set<PullRequestViewCopyRecord>();
 

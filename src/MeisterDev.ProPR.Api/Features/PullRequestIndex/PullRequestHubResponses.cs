@@ -171,6 +171,10 @@ public sealed record PullRequestHubItemResponse(
 /// <param name="Refreshing">Whether a refresh of the client or of one of its repositories is queued or runs on any ProPR instance.</param>
 /// <param name="Failures">The failures of the last refreshes, at most five.</param>
 /// <param name="FailureCount">How many distinct failures the client has, including those beyond <c>failures</c>.</param>
+/// <param name="SelectedRepositories">
+///     How many repositories an administrator selected for the pull request list in the settings of the SCM connections
+///     of the client. The index reads no repository of a client without a selection.
+/// </param>
 public sealed record PullRequestHubClientStatusResponse(
     Guid ClientId,
     string ClientName,
@@ -178,7 +182,8 @@ public sealed record PullRequestHubClientStatusResponse(
     DateTimeOffset? RefreshedAt,
     bool Refreshing,
     IReadOnlyList<string> Failures,
-    int FailureCount);
+    int FailureCount,
+    int SelectedRepositories);
 
 /// <summary>The filter choices.</summary>
 /// <param name="Owners">The owners, namespaces and projects.</param>
@@ -210,7 +215,7 @@ public sealed record PullRequestHubListResponse(
             list.Total,
             list.Clients.Select(status => new PullRequestHubClientStatusResponse(
                 status.ClientId, status.ClientName, status.Repositories, status.RefreshedAt, status.Refreshing, status.Failures,
-                status.FailureCount)).ToList(),
+                status.FailureCount, status.SelectedRepositories)).ToList(),
             new PullRequestHubFacetsResponse(
                 list.Facets.Owners,
                 list.Facets.Repositories,

@@ -3,7 +3,7 @@
 
 namespace MeisterDev.ProPR.Application.Features.PullRequestIndex;
 
-/// <summary>The repositories that an enumeration of a client's scopes found.</summary>
+/// <summary>The repositories that an enumeration of a client's selected repositories found.</summary>
 /// <param name="Repositories">The repositories, without duplicates.</param>
 /// <param name="Failure">
 ///     The failure of a scope or connection that could not be enumerated, or null when every scope was enumerated.
@@ -11,10 +11,10 @@ namespace MeisterDev.ProPR.Application.Features.PullRequestIndex;
 /// </param>
 public sealed record PullRequestIndexEnumeration(IReadOnlyList<PullRequestIndexRepository> Repositories, string? Failure);
 
-/// <summary>Enumerates the repositories that the enabled scopes of a client's active connections cover.</summary>
+/// <summary>Enumerates the repositories that administrators selected for the pull request list of a client.</summary>
 public interface IPullRequestIndexRepositoryEnumerator
 {
-    /// <summary>Lists the repositories of the client's scopes with the coordinates its review jobs record.</summary>
+    /// <summary>Lists the selected repositories of the client with the coordinates its review jobs record.</summary>
     /// <param name="clientId">The client.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The repositories, and the failure of any scope that could not be enumerated.</returns>

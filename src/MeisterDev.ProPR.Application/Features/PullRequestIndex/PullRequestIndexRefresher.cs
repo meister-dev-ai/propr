@@ -2,7 +2,9 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Globalization;
+using System.Net;
 using MeisterDev.ProPR.Application.DTOs;
+using MeisterDev.ProPR.Application.Exceptions;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
@@ -114,31 +116,37 @@ public sealed partial class PullRequestIndexRefresher(
         var context = new ReviewDiscoveryContext(source.ConnectionId, source.ProviderScopePath);
 
         var read = new Dictionary<int, PullRequestIndexItem>();
+        var throttle = new RefreshThrottle();
         string? failure = null;
         try
         {
             if (source.Watermark is null)
             {
-                await this.ReadAsync(provider, source, repository, context, new PullRequestIndexQuery(history, null, OpenOnly: true), read, ct)
+                await this.ReadAsync(provider, source, repository, context, new PullRequestIndexQuery(history, null, OpenOnly: true), history, read, ct)
                     .ConfigureAwait(false);
             }
 
             var since = source.Watermark ?? history;
-            await this.ReadAsync(provider, source, repository, context, new PullRequestIndexQuery(since, null), read, ct).ConfigureAwait(false);
+            await this.ReadAsync(provider, source, repository, context, new PullRequestIndexQuery(since, null), history, read, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (IsFailure(ex, ct))
         {
             LogSourceFailed(logger, source.ClientId, source.RepositoryPath, ex);
             failure = Describe(ex);
+            this.NoteThrottle(ex, throttle);
         }
 
-        var (merged, written, detailsFailure) = await this.MergeAsync(provider, source, repository, context, read, ct).ConfigureAwait(false);
-        if (classifiers?.FirstOrDefault(candidate => candidate.Provider == source.Provider) is { } classifier)
+        var (merged, written, detailsFailure) = await this.MergeAsync(provider, source, repository, context, read, history, throttle, ct)
+            .ConfigureAwait(false);
+
+        // After the provider limited the rate of requests, the refresh makes no further request; the pull requests that
+        // still need a read stay due for the next refresh.
+        if (throttle.Until is null && classifiers?.FirstOrDefault(candidate => candidate.Provider == source.Provider) is { } classifier)
         {
             // After a failed read, a stored merged or closed pull request may have been reopened without the refresh
             // seeing it, so only a complete read adds the stored merged and closed pull requests that were never
             // classified.
-            var classificationFailure = await this.ClassifyAsync(classifier, source, repository, context, merged, written, failure is null, ct)
+            var classificationFailure = await this.ClassifyAsync(classifier, source, repository, context, merged, written, failure is null, throttle, ct)
                 .ConfigureAwait(false);
             string?[] notes = [detailsFailure, classificationFailure];
             detailsFailure = notes.Any(note => note is not null) ? string.Join(' ', notes.OfType<string>()) : null;
@@ -170,9 +178,35 @@ public sealed partial class PullRequestIndexRefresher(
         }
 
         var completedAt = clock.GetUtcNow();
+        var nextRefreshAt = completedAt + this._options.RefreshInterval;
+        if (throttle.Until is { } until)
+        {
+            // Every repository of the connection waits, because the provider counts the requests of the account of the
+            // connection and not of one repository.
+            var note = string.Create(
+                CultureInfo.InvariantCulture,
+                $"The provider limited the rate of requests. ProPR reads the repositories of this connection again after {until.UtcDateTime:yyyy-MM-dd HH:mm} UTC.");
+            if (failure is not null)
+            {
+                failure = note;
+            }
+            else
+            {
+                detailsFailure = detailsFailure is null ? note : $"{detailsFailure} {note}";
+            }
+
+            nextRefreshAt = until > nextRefreshAt ? until : nextRefreshAt;
+            LogThrottled(logger, source.ClientId, source.ConnectionId, until);
+        }
+
         var completion = await store.CompleteSourceAsync(
             sourceId, owner, entries, watermark, failure, detailsFailure, leasedAt, completedAt,
-            completedAt + this._options.RefreshInterval, completedAt - this._options.History, ct).ConfigureAwait(false);
+            nextRefreshAt, completedAt - this._options.History, ct).ConfigureAwait(false);
+        if (throttle.Until is { } throttledUntil)
+        {
+            await store.ThrottleConnectionAsync(source.ConnectionId, throttledUntil, ct).ConfigureAwait(false);
+        }
+
         return completion == PullRequestIndexCompletion.StoredAndForced;
     }
 
@@ -182,6 +216,7 @@ public sealed partial class PullRequestIndexRefresher(
         RepositoryRef repository,
         ReviewDiscoveryContext context,
         PullRequestIndexQuery query,
+        DateTimeOffset history,
         Dictionary<int, PullRequestIndexItem> read,
         CancellationToken ct)
     {
@@ -191,12 +226,15 @@ public sealed partial class PullRequestIndexRefresher(
             var pageQuery = query with { Continuation = continuation };
             var page = await this.CallAsync(callCt => provider.ListPullRequestsAsync(source.ClientId, repository, context, pageQuery, callCt), ct)
                 .ConfigureAwait(false);
-            // An open pull request is kept even when it is older than the watermark, because it carries the current
-            // head and votes, and Azure DevOps lists every active pull request without an update time. A merged or
-            // closed pull request older than the watermark has not changed since the last refresh.
+            // A pull request that last changed before the history window is not kept in any state. Azure DevOps lists
+            // every active pull request regardless of its age, so this also filters its active list. An open pull request
+            // within the window is kept even when it is older than the watermark, because it carries the current head and
+            // votes, and Azure DevOps lists every active pull request without an update time. A merged or closed pull
+            // request older than the watermark has not changed since the last refresh.
             foreach (var item in page.Items)
             {
-                if (query.OpenOnly || item.State is CodeReviewState.Open or CodeReviewState.Draft || item.UpdatedAt >= query.UpdatedSince)
+                if (item.UpdatedAt >= history &&
+                    (query.OpenOnly || item.State is CodeReviewState.Open or CodeReviewState.Draft || item.UpdatedAt >= query.UpdatedSince))
                 {
                     read[item.Number] = item;
                 }
@@ -216,6 +254,8 @@ public sealed partial class PullRequestIndexRefresher(
         RepositoryRef repository,
         ReviewDiscoveryContext context,
         Dictionary<int, PullRequestIndexItem> read,
+        DateTimeOffset history,
+        RefreshThrottle throttle,
         CancellationToken ct)
     {
         var stored = await store.GetEntriesAsync(source.Id, read.Keys.ToList(), ct).ConfigureAwait(false);
@@ -244,7 +284,9 @@ public sealed partial class PullRequestIndexRefresher(
                 previous?.ClassificationAttemptedAt);
         }
 
-        foreach (var open in await store.GetOpenEntriesAsync(source.Id, ct).ConfigureAwait(false))
+        // A stored open pull request that last changed before the history window gets no detail or work item read; the
+        // completion of the refresh and the prune remove it.
+        foreach (var open in await store.GetOpenEntriesAsync(source.Id, history, ct).ConfigureAwait(false))
         {
             merged.TryAdd(open.Item.Number, open);
         }
@@ -254,7 +296,7 @@ public sealed partial class PullRequestIndexRefresher(
         var failures = 0;
         var failed = 0;
         string? firstFailure = null;
-        foreach (var entry in due)
+        foreach (var entry in due.TakeWhile(_ => throttle.Until is null))
         {
             attempted.Add(entry.Item.Number);
             try
@@ -279,7 +321,7 @@ public sealed partial class PullRequestIndexRefresher(
                 merged[entry.Item.Number] = entry with { DetailsAttemptedAt = clock.GetUtcNow() };
                 failed++;
                 firstFailure ??= Describe(ex);
-                if (++failures >= MaxConsecutiveDetailFailures)
+                if (this.NoteThrottle(ex, throttle) || ++failures >= MaxConsecutiveDetailFailures)
                 {
                     break;
                 }
@@ -305,6 +347,7 @@ public sealed partial class PullRequestIndexRefresher(
         Dictionary<int, PullRequestIndexEntry> merged,
         HashSet<int> written,
         bool includeStoredClosed,
+        RefreshThrottle throttle,
         CancellationToken ct)
     {
         if (includeStoredClosed)
@@ -337,7 +380,7 @@ public sealed partial class PullRequestIndexRefresher(
                 LogClassificationFailed(logger, source.ClientId, source.RepositoryPath, ex);
                 failedNumbers.Add(number);
                 firstFailure ??= Describe(ex);
-                if (++consecutive >= MaxConsecutiveDetailFailures)
+                if (this.NoteThrottle(ex, throttle) || ++consecutive >= MaxConsecutiveDetailFailures)
                 {
                     break;
                 }
@@ -348,6 +391,12 @@ public sealed partial class PullRequestIndexRefresher(
         var unreadItems = new HashSet<int>();
         foreach (var batch in links.Values.SelectMany(ids => ids).Distinct().Chunk(PullRequestIndexAreaPaths.MaxWorkItemsPerRead))
         {
+            if (throttle.Until is not null)
+            {
+                unreadItems.UnionWith(batch);
+                continue;
+            }
+
             try
             {
                 var read = await this.CallAsync(callCt => classifier.ReadWorkItemAreasAsync(source.ClientId, repository, context, batch, callCt), ct)
@@ -362,6 +411,7 @@ public sealed partial class PullRequestIndexRefresher(
                 LogClassificationFailed(logger, source.ClientId, source.RepositoryPath, ex);
                 unreadItems.UnionWith(batch);
                 firstFailure ??= Describe(ex);
+                this.NoteThrottle(ex, throttle);
             }
         }
 
@@ -369,6 +419,12 @@ public sealed partial class PullRequestIndexRefresher(
         var unreadProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var project in areas.Values.Select(area => area.Project).Distinct(StringComparer.OrdinalIgnoreCase))
         {
+            if (throttle.Until is not null)
+            {
+                unreadProjects.Add(project);
+                continue;
+            }
+
             try
             {
                 teamAreas[project] = await this._teamAreas.GetAsync(
@@ -384,6 +440,7 @@ public sealed partial class PullRequestIndexRefresher(
                 LogClassificationFailed(logger, source.ClientId, source.RepositoryPath, ex);
                 unreadProjects.Add(project);
                 firstFailure ??= Describe(ex);
+                this.NoteThrottle(ex, throttle);
             }
         }
 
@@ -461,7 +518,52 @@ public sealed partial class PullRequestIndexRefresher(
     private static string Describe(Exception exception) =>
         exception is OperationCanceledException ? "The provider did not answer in time." : exception.Message;
 
+    // A provider that limits the rate of requests answers HTTP 429, or a 403 or 503 with a Retry-After header; the
+    // providers turn these answers into ScmRequestsThrottledException with the wait time of the header. The refresh then
+    // makes no further request, and the connection waits for that time, for ThrottleDelay when the provider named none,
+    // and at most for MaxThrottleDelay. Returns true when the failure is such a refusal.
+    private bool NoteThrottle(Exception exception, RefreshThrottle throttle)
+    {
+        TimeSpan? wait = null;
+        var throttled = false;
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is ScmRequestsThrottledException refusal)
+            {
+                throttled = true;
+                wait = refusal.RetryAfter;
+                break;
+            }
+
+            if (current is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests })
+            {
+                throttled = true;
+                break;
+            }
+        }
+
+        if (!throttled)
+        {
+            return false;
+        }
+
+        var delay = wait is { } named && named > TimeSpan.Zero ? named : this._options.ThrottleDelay;
+        if (delay > this._options.MaxThrottleDelay)
+        {
+            delay = this._options.MaxThrottleDelay;
+        }
+
+        var until = clock.GetUtcNow() + delay;
+        throttle.Until = throttle.Until is { } earlier && earlier > until ? earlier : until;
+        return true;
+    }
+
     private static DateTimeOffset Max(DateTimeOffset? left, DateTimeOffset right) => left is { } value && value > right ? value : right;
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "The provider limited the rate of requests of connection {ConnectionId} of client {ClientId}; the pull request index waits until {Until}.")]
+    private static partial void LogThrottled(ILogger logger, Guid clientId, Guid connectionId, DateTimeOffset until);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pull request index could not list the repositories of client {ClientId}.")]
     private static partial void LogClientFailed(ILogger logger, Guid clientId, Exception ex);
@@ -478,4 +580,11 @@ public sealed partial class PullRequestIndexRefresher(
         Level = LogLevel.Warning,
         Message = "The pull request index could not read the linked work items, area paths or teams of {Repository} for client {ClientId}.")]
     private static partial void LogClassificationFailed(ILogger logger, Guid clientId, string repository, Exception ex);
+
+    // The earliest time at which the refresh may address the provider of its connection again, or null while the provider
+    // did not limit the rate of requests.
+    private sealed class RefreshThrottle
+    {
+        public DateTimeOffset? Until { get; set; }
+    }
 }

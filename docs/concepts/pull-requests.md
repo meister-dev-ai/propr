@@ -1,7 +1,7 @@
 # Pull requests
 
 The **Pull Requests** tab lists the pull requests of every client you can access. ProPR lists all pull
-requests of the repositories that the enabled scopes of each client cover, in every state, with the
+requests of the repositories that a client administrator selected for each client, in every state, with the
 build status, the votes of the reviewers and the latest ProPR review. A platform administrator sees the
 pull requests of the clients of the System tenant and of the clients that an active elevation covers.
 From the list you start and stop reviews, and merge or close several pull requests in one batch with a license that
@@ -9,33 +9,43 @@ includes [pull request actions](#license-of-comments-and-pull-request-actions).
 
 ## Repositories of a client
 
-ProPR reads the repositories of each enabled scope on the active source control connections of a
-client. For Azure DevOps, a scope names an organization, and ProPR lists the repositories of every
-project in that organization with the credentials of the connection that holds the scope. For GitHub,
-GitLab and Forgejo, a scope names an owner, and ProPR lists the repositories of that owner. On GitHub,
-GitLab and Forgejo, a scope of the type `repository` adds one repository. The list does not contain the
-repository of an Azure DevOps scope of the type `repository`.
+A client administrator selects the repositories of the list on the **Pull Request List** page of a
+source control connection of the client. The page offers the repositories of an enabled scope of the
+connection. For Azure DevOps, a scope names an organization, and you choose a project first. For GitHub,
+GitLab and Forgejo, a scope names an owner, and the page offers the repositories of that owner; a scope
+of the type `repository` offers its one repository. A repository of an Azure DevOps scope of the type
+`repository` cannot be selected.
 
-A client sees the pull requests of its scopes, including pull requests that no crawl configuration or
-webhook configuration reviews. A personal source control token adds no repository to the list.
+The list contains the pull requests of the selected repositories, including pull requests that no crawl
+configuration or webhook configuration reviews. A connection without a selection adds no pull request
+to the list, and when no repository of a client is selected, the tab says so and links to the
+connection settings. When you remove a repository from the selection, disable its scope or deactivate
+its connection, the repository leaves the list at the next refresh. A personal source control token
+adds no repository to the list.
 
 ## Refresh of the list
 
 ProPR keeps the pull requests in an index and answers the list from the index. When you open the tab,
 ProPR refreshes every repository whose last refresh is more than two minutes old. The tab shows
 **Reading pull requests…** while a refresh of a client runs on any ProPR instance and updates the list
-when the refresh has completed. ProPR reads the repositories of a client's scopes again at most every
-ten minutes.
+when the refresh has completed. ProPR reads the selection of a client again at most every ten minutes
+and right after a change of the selection.
 
 **Refresh** makes every repository of the shown clients due at once. ProPR accepts a forced refresh of
 a client once every 30 seconds. For each client that ProPR refused, the tab names the time when the
 next forced refresh is possible. When you force a refresh while a refresh of the same client runs, ProPR
 refreshes the client again after the running refresh has completed.
 
-The first refresh of a repository reads the open pull requests and the pull requests that were merged
-or closed in the last 30 days. Each later refresh reads the pull requests that changed since the
-previous refresh. A merged or closed pull request becomes due for removal from the index 30 days after
-its last change. So do all pull requests of a repository whose last refresh without a failure, or its first
+When a source control host limits the rate of requests, for example with HTTP 429 or the Azure DevOps
+error TF400733, ProPR stops the refresh and reads no repository of that connection until the time that the
+host names in its `Retry-After` header, at most one hour later. Without such a header, ProPR waits five
+minutes. **Refresh** does not shorten this wait, and the failure of the repository names the time.
+
+The list contains the pull requests that changed in the last 30 days, in every state. An open pull
+request that nobody changed for longer stays out of the list, and ProPR reads neither its build status nor
+its votes. The first refresh of a repository reads the pull requests of the last 30 days, and each later
+refresh reads the pull requests that changed since the previous refresh. A pull request becomes due for
+removal from the index 30 days after its last change. So do all pull requests of a repository whose last refresh without a failure, or its first
 listing when no refresh succeeded, lies more than 30 days back, for example because nobody opened the tab;
 the next refresh then reads the repository like a first refresh. Each ProPR instance removes the pull
 requests that are due when it starts and then every hour, also when nobody opens the tab, and a refresh
@@ -148,8 +158,8 @@ review. A thread pass records its
 protocol when it evaluates its first thread, and its row shows **No protocol** when the pass ended before that.
 
 ProPR reads the conversation, the changes and the commits from the provider with the source control connection of the
-client, when a crawl configuration, a webhook configuration or an enabled scope of the client covers the
-repository. ProPR keeps each read as a temporary copy, so several people who view the same pull request
+client, when a crawl configuration or a webhook configuration of the client covers the repository, or when the
+repository is selected for the list. ProPR keeps each read as a temporary copy, so several people who view the same pull request
 cause one read of the provider. While the view is open, ProPR checks the pull request for changes and shows
 new comments without a reload. **Refresh** reads the provider at once. When ProPR cannot read the provider,
 the Conversation tab shows the threads that ProPR retained from its reviews of the pull request, and the

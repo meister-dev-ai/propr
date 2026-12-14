@@ -18417,6 +18417,455 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/clients/{clientId}/provider-connections/{connectionId}/pull-request-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads the repositories of the connection that the pull request list shows. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Client identifier. */
+                    clientId: string;
+                    /** @description Provider-connection identifier. */
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The selected repositories. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestListSelectionResponse"];
+                        "application/json": components["schemas"]["PullRequestListSelectionResponse"];
+                        "text/json": components["schemas"]["PullRequestListSelectionResponse"];
+                    };
+                };
+                /** @description Missing or invalid credentials. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Caller lacks required client access. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Client provider connection not found. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/provider-connections/{connectionId}/pull-request-list/scopes/{scopeId}/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the projects of an organization scope, for a provider with projects such as Azure DevOps. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Client identifier. */
+                    clientId: string;
+                    /** @description Provider-connection identifier. */
+                    connectionId: string;
+                    /** @description Provider-scope identifier. */
+                    scopeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The projects. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ScmDiscoveryProjectOption"][];
+                        "application/json": components["schemas"]["ScmDiscoveryProjectOption"][];
+                        "text/json": components["schemas"]["ScmDiscoveryProjectOption"][];
+                    };
+                };
+                /** @description The scope has no projects, or the provider refused the listing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Missing or invalid credentials. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Caller lacks required client access. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Client provider connection or scope not found. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/provider-connections/{connectionId}/pull-request-list/scopes/{scopeId}/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the repositories of a scope, or of one project of the scope, with their selection. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The project, required for a provider with projects. */
+                    projectId?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Client identifier. */
+                    clientId: string;
+                    /** @description Provider-connection identifier. */
+                    connectionId: string;
+                    /** @description Provider-scope identifier. */
+                    scopeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The repositories. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestListRepositoryOptionResponse"][];
+                        "application/json": components["schemas"]["PullRequestListRepositoryOptionResponse"][];
+                        "text/json": components["schemas"]["PullRequestListRepositoryOptionResponse"][];
+                    };
+                };
+                /** @description The scope needs a project, or the provider refused the listing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Missing or invalid credentials. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Caller lacks required client access. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Client provider connection, scope or project not found. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        /**
+         * Replaces the selected repositories of a scope, or of one project of the scope, with the given repositories. The
+         *     selections of the other projects of the scope stay.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Client identifier. */
+                    clientId: string;
+                    /** @description Provider-connection identifier. */
+                    connectionId: string;
+                    /** @description Provider-scope identifier. */
+                    scopeId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The project and the repositories to select. */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PullRequestListRepositoriesRequest"];
+                    "text/json": components["schemas"]["PullRequestListRepositoriesRequest"];
+                    "application/*+json": components["schemas"]["PullRequestListRepositoriesRequest"];
+                };
+            };
+            responses: {
+                /** @description The selected repositories of the connection after the change. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PullRequestListRepositoryResponse"][];
+                        "application/json": components["schemas"]["PullRequestListRepositoryResponse"][];
+                        "text/json": components["schemas"]["PullRequestListRepositoryResponse"][];
+                    };
+                };
+                /** @description A repository is not in the scope, the scope needs a project, or the provider refused the listing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Missing or invalid credentials. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Caller lacks required client access. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Client provider connection, scope or project not found. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{clientId}/provider-connections/{connectionId}/pull-request-list/repositories/{selectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Removes one repository from the pull request list. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Client identifier. */
+                    clientId: string;
+                    /** @description Provider-connection identifier. */
+                    connectionId: string;
+                    /** @description The identifier of the selected repository. */
+                    selectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The repository was removed. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Missing or invalid credentials. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Caller lacks required client access. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The repository is not selected for this connection. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description The installation has no database. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/pull-requests/resolve": {
         parameters: {
             query?: never;
@@ -38875,6 +39324,12 @@ export interface components {
              * @description How many distinct failures the client has, including those beyond `failures`.
              */
             failureCount?: number;
+            /**
+             * Format: int32
+             * @description How many repositories an administrator selected for the pull request list in the settings of the SCM connections
+             *     of the client. The index reads no repository of a client without a selection.
+             */
+            selectedRepositories?: number;
         };
         /** @description The filter choices. */
         PullRequestHubFacetsResponse: {
@@ -39053,6 +39508,50 @@ export interface components {
             endColumn?: number | null;
             /** @description The selected text, which ProPR appends to the comment as a quote, or null. */
             quote?: string | null;
+        };
+        /** @description The repositories of a scope, or of one project of the scope, to select for the pull request list. */
+        PullRequestListRepositoriesRequest: {
+            /** @description The project, required for a provider with projects. */
+            projectId?: string | null;
+            /** @description The provider identifiers of the repositories; an empty list removes the selection. */
+            repositoryIds?: string[] | null;
+        };
+        /** @description A repository of a scope that can be selected for the pull request list. */
+        PullRequestListRepositoryOptionResponse: {
+            /** @description The provider identifier of the repository. */
+            repositoryId?: string | null;
+            /** @description The path of the repository as the list shows it. */
+            displayPath?: string | null;
+            /** @description The name of the repository. */
+            name?: string | null;
+            /** @description Whether the pull request list shows the repository. */
+            isSelected?: boolean;
+        };
+        /** @description A repository selected for the pull request list. */
+        PullRequestListRepositoryResponse: {
+            /**
+             * Format: uuid
+             * @description The identifier of the selection.
+             */
+            id?: string;
+            /**
+             * Format: uuid
+             * @description The scope of the connection that reaches the repository.
+             */
+            scopeId?: string;
+            /** @description The project of the repository for a provider with projects, otherwise the owner. */
+            projectKey?: string | null;
+            /** @description The provider identifier of the repository. */
+            repositoryId?: string | null;
+            /** @description The path of the repository as the list shows it. */
+            displayPath?: string | null;
+        };
+        /** @description The repositories of a connection that the pull request list shows. */
+        PullRequestListSelectionResponse: {
+            /** @description The name of the project level of the provider, or null when the provider has no projects. */
+            projectLabel?: string | null;
+            /** @description The selected repositories. */
+            repositories?: components["schemas"]["PullRequestListRepositoryResponse"][] | null;
         };
         /** @description A merge or completion that the caller asks for. */
         PullRequestMergeActionRequest: {

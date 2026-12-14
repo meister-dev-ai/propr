@@ -56,6 +56,8 @@ public static class PullRequestIndexModuleServiceCollectionExtensions
         services.AddScoped<IPullRequestIndexStore, PullRequestIndexStore>();
         services.AddScoped<IPullRequestFilterSetStore, PullRequestFilterSetStore>();
         services.AddScoped<IPullRequestReviewLookup, PullRequestReviewLookup>();
+        services.AddScoped<IPullRequestListRepositoryStore, PullRequestListRepositoryStore>();
+        services.AddScoped<PullRequestListRepositoryService>();
         services.AddScoped<IPullRequestIndexRepositoryEnumerator, PullRequestIndexRepositoryEnumerator>();
         services.AddScoped<PullRequestIndexRefresher>();
         services.AddScoped<PullRequestHubService>();

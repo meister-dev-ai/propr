@@ -107,8 +107,8 @@ function list(overrides: Partial<PullRequestHubList> = {}): PullRequestHubList {
     items: [item()],
     total: 1,
     clients: [
-      { clientId: 'client-a', clientName: 'Alpha', repositories: 2, refreshedAt: '2026-12-04T10:00:00Z', refreshing: false, failures: [], failureCount: 0 },
-      { clientId: 'client-b', clientName: 'Beta', repositories: 1, refreshedAt: '2026-12-04T10:00:00Z', refreshing: false, failures: ['acme/infra: access denied'], failureCount: 1 },
+      { clientId: 'client-a', clientName: 'Alpha', repositories: 2, refreshedAt: '2026-12-04T10:00:00Z', refreshing: false, failures: [], failureCount: 0, selectedRepositories: 3 },
+      { clientId: 'client-b', clientName: 'Beta', repositories: 1, refreshedAt: '2026-12-04T10:00:00Z', refreshing: false, failures: ['acme/infra: access denied'], failureCount: 1, selectedRepositories: 3 },
     ],
     facets: { owners: ['acme'], repositories: ['acme/shop'], authors: [{ login: 'alice', displayName: 'Alice Example' }], areaPaths: [], teams: [] },
     ...overrides,
@@ -170,10 +170,43 @@ describe('PullRequestsView', () => {
     expect(wrapper.get('[data-testid="pull-requests-failure"]').text()).toContain('acme/infra: access denied')
   })
 
+  it('tells that no repository is selected and links to the connection settings when no client has a selection', async () => {
+    readableClients.add('client-a')
+    listPullRequests.mockResolvedValue(list({
+      items: [],
+      total: 0,
+      clients: [
+        { clientId: 'client-a', clientName: 'Alpha', repositories: 0, refreshedAt: '2026-12-04T10:00:00Z', refreshing: false, failures: [], failureCount: 0, selectedRepositories: 0 },
+      ],
+    }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="pull-requests-empty"]').exists()).toBe(false)
+    const message = wrapper.get('[data-testid="pull-requests-no-selection"]')
+    expect(message.text()).toContain('settings of the client\'s SCM provider connection')
+    expect(message.get('[data-testid="pull-requests-selection-link"]').attributes('data-to')).toBe(JSON.stringify('/clients/client-a/providers'))
+  })
+
+  it('keeps the usual empty message when repositories are selected but the filters or the time window leave the list empty', async () => {
+    listPullRequests.mockResolvedValue(list({ items: [], total: 0 }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="pull-requests-no-selection"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="pull-requests-empty"]').text()).toContain('have no pull requests in these states')
+
+    route.query = { search: 'nothing-matches' }
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="pull-requests-no-selection"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="pull-requests-empty"]').text()).toContain('No pull request matches the filters.')
+  })
+
   it('counts every failure of a client in the sidebar, also beyond the five that the list carries', async () => {
     const failures = ['a', 'b', 'c', 'd', 'e'].map((name) => `acme/${name}: access denied`)
     listPullRequests.mockResolvedValue(list({
-      clients: [{ clientId: 'client-a', clientName: 'Alpha', repositories: 9, refreshedAt: '2026-12-04T10:00:00Z', refreshing: false, failures, failureCount: 7 }],
+      clients: [{ clientId: 'client-a', clientName: 'Alpha', repositories: 9, refreshedAt: '2026-12-04T10:00:00Z', refreshing: false, failures, failureCount: 7, selectedRepositories: 3 }],
     }))
     const wrapper = mountView()
     await flushPromises()

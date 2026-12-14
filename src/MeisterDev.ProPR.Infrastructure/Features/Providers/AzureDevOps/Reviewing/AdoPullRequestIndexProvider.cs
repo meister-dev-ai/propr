@@ -422,7 +422,7 @@ internal sealed class AdoPullRequestIndexProvider(
     {
         if (AdoReadFailures.IsThrottled(exception))
         {
-            return new ProviderThrottledException();
+            return new ProviderThrottledException(ProviderThrottleSignal.RetryAfter(exception));
         }
 
         if (AdoReadFailures.DeniedStatus(exception) is { } status)

@@ -304,7 +304,8 @@ public sealed class PullRequestIndexStore(IDbContextFactory<MeisterProPRDbContex
     {
         await using var db = await contexts.CreateDbContextAsync(ct).ConfigureAwait(false);
         var leased = await db.PullRequestIndexSources
-            .Where(source => source.Id == sourceId && source.NextRefreshAt <= now && (source.LeaseOwner == null || source.LeaseUntil <= now))
+            .Where(source => source.Id == sourceId && source.NextRefreshAt <= now && (source.ThrottledUntil == null || source.ThrottledUntil <= now) &&
+                             (source.LeaseOwner == null || source.LeaseUntil <= now))
             .ExecuteUpdateAsync(
                 update => update
                     .SetProperty(source => source.LeaseOwner, owner)
@@ -318,6 +319,22 @@ public sealed class PullRequestIndexStore(IDbContextFactory<MeisterProPRDbContex
 
         var record = await db.PullRequestIndexSources.AsNoTracking().SingleAsync(source => source.Id == sourceId, ct).ConfigureAwait(false);
         return ToSource(record);
+    }
+
+    /// <inheritdoc />
+    public async Task ThrottleConnectionAsync(Guid connectionId, DateTimeOffset until, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.PullRequestIndexSources
+            .Where(source => source.ConnectionId == connectionId)
+            .ExecuteUpdateAsync(
+                update => update
+                    .SetProperty(
+                        source => source.ThrottledUntil,
+                        source => source.ThrottledUntil != null && source.ThrottledUntil > until ? source.ThrottledUntil : until)
+                    .SetProperty(source => source.NextRefreshAt, source => source.NextRefreshAt > until ? source.NextRefreshAt : until),
+                ct)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -341,11 +358,12 @@ public sealed class PullRequestIndexStore(IDbContextFactory<MeisterProPRDbContex
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PullRequestIndexEntry>> GetOpenEntriesAsync(Guid sourceId, CancellationToken ct)
+    public async Task<IReadOnlyList<PullRequestIndexEntry>> GetOpenEntriesAsync(Guid sourceId, DateTimeOffset changedSince, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct).ConfigureAwait(false);
         var records = await db.PullRequestIndexEntries.AsNoTracking()
-            .Where(entry => entry.SourceId == sourceId && (entry.State == CodeReviewState.Open || entry.State == CodeReviewState.Draft))
+            .Where(entry => entry.SourceId == sourceId && (entry.State == CodeReviewState.Open || entry.State == CodeReviewState.Draft) &&
+                            entry.UpdatedAt >= changedSince)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return records.Select(ToEntry).ToList();
@@ -453,8 +471,7 @@ public sealed class PullRequestIndexStore(IDbContextFactory<MeisterProPRDbContex
         }
 
         await db.PullRequestIndexEntries
-            .Where(entry => entry.SourceId == sourceId && (entry.State == CodeReviewState.Merged || entry.State == CodeReviewState.Closed) &&
-                            entry.UpdatedAt < pruneBefore)
+            .Where(entry => entry.SourceId == sourceId && entry.UpdatedAt < pruneBefore)
             .ExecuteDeleteAsync(ct)
             .ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
@@ -483,8 +500,6 @@ public sealed class PullRequestIndexStore(IDbContextFactory<MeisterProPRDbContex
 
     private async Task<(int Selected, int Removed)> PruneBatchAsync(DateTimeOffset before, DateTimeOffset now, CancellationToken ct)
     {
-        var merged = (int)CodeReviewState.Merged;
-        var closed = (int)CodeReviewState.Closed;
         await using var db = await contexts.CreateDbContextAsync(ct).ConfigureAwait(false);
         await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
@@ -500,7 +515,7 @@ public sealed class PullRequestIndexStore(IDbContextFactory<MeisterProPRDbContex
                          AND (s.watermark IS NOT NULL OR s.lease_owner IS NOT NULL
                               OR EXISTS (SELECT 1 FROM pull_request_index_entries e WHERE e.source_id = s.id)))
                         OR EXISTS (SELECT 1 FROM pull_request_index_entries e
-                                   WHERE e.source_id = s.id AND e.state IN ({merged}, {closed}) AND e.updated_at < {before}))
+                                   WHERE e.source_id = s.id AND e.updated_at < {before}))
                  ORDER BY s.id
                  LIMIT {PruneBatchSize}
                  FOR UPDATE OF s SKIP LOCKED
@@ -523,9 +538,7 @@ public sealed class PullRequestIndexStore(IDbContextFactory<MeisterProPRDbContex
         if (currentIds.Count > 0)
         {
             removed += await db.PullRequestIndexEntries
-                .Where(entry => currentIds.Contains(entry.SourceId) &&
-                                (entry.State == CodeReviewState.Merged || entry.State == CodeReviewState.Closed) &&
-                                entry.UpdatedAt < before)
+                .Where(entry => currentIds.Contains(entry.SourceId) && entry.UpdatedAt < before)
                 .ExecuteDeleteAsync(ct)
                 .ConfigureAwait(false);
         }

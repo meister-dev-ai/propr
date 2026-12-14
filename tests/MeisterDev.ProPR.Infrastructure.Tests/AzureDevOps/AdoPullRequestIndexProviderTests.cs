@@ -316,7 +316,8 @@ public sealed class AdoPullRequestIndexProviderTests
         switch (status)
         {
             case HttpStatusCode.TooManyRequests:
-                await Assert.ThrowsAsync<ProviderThrottledException>(operation);
+                var throttled = await Assert.ThrowsAsync<ProviderThrottledException>(operation);
+                Assert.Equal(TimeSpan.FromSeconds(30), throttled.RetryAfter);
                 break;
             case HttpStatusCode.NotFound:
                 var failure = await Assert.ThrowsAsync<InvalidOperationException>(operation);
@@ -329,6 +330,24 @@ public sealed class AdoPullRequestIndexProviderTests
                 Assert.Equal(status == HttpStatusCode.Unauthorized, ProviderReadFailures.IsConnectionDenied(denial));
                 break;
         }
+    }
+
+    // The client library turns an Azure DevOps error body with an unknown exception type into a VssServiceException
+    // without the status code. The throttling error TF400733 is still reported as a throttle refusal, without a wait time.
+    [Fact]
+    public async Task ListPullRequestsAsync_ReportsTheThrottlingErrorTF400733AsAThrottleRefusal()
+    {
+        this._git.GetPullRequestsAsync(
+                "project", this._repositoryId, Arg.Any<GitPullRequestSearchCriteria>(),
+                Arg.Any<int?>(), Arg.Any<int?>(), Arg.Any<int?>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .Returns<Task<List<GitPullRequest>>>(_ => throw new VssServiceException(
+                "TF400733: The request has been canceled: Request was blocked due to exceeding usage of resource 'Concurrency'."));
+
+        var throttled = await Assert.ThrowsAsync<ProviderThrottledException>(() => this.CreateProvider().ListPullRequestsAsync(
+            this._clientId, this.Repository(), this.Context(), new PullRequestIndexQuery(Watermark, null), CancellationToken.None));
+
+        Assert.Null(throttled.RetryAfter);
+        Assert.DoesNotContain("Concurrency", throttled.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -500,7 +519,8 @@ public sealed class AdoPullRequestIndexProviderTests
         switch (status)
         {
             case HttpStatusCode.TooManyRequests:
-                await Assert.ThrowsAsync<ProviderThrottledException>(operation);
+                var throttled = await Assert.ThrowsAsync<ProviderThrottledException>(operation);
+                Assert.Equal(TimeSpan.FromSeconds(30), throttled.RetryAfter);
                 break;
             case HttpStatusCode.NotFound:
                 var failure = await Assert.ThrowsAsync<InvalidOperationException>(operation);

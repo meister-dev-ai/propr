@@ -105,6 +105,8 @@ export interface PullRequestHubClientStatus {
   failures: string[]
   /** How many distinct failures the client has, including those beyond `failures`. */
   failureCount: number
+  /** How many repositories a client administrator selected for the pull request list. */
+  selectedRepositories: number
 }
 
 export interface PullRequestHubList {
@@ -215,6 +217,7 @@ function toStatus(status: GeneratedStatus): PullRequestHubClientStatus {
     refreshing: status.refreshing ?? false,
     failures: status.failures ?? [],
     failureCount: status.failureCount ?? status.failures?.length ?? 0,
+    selectedRepositories: status.selectedRepositories ?? 0,
   }
 }
 

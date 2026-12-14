@@ -57,6 +57,7 @@ internal sealed class PullRequestIndexSourceEntityTypeConfiguration : IEntityTyp
         builder.Property(source => source.LeaseUntil).HasColumnName("lease_until");
         builder.Property(source => source.LastFailure).HasColumnName("last_failure").HasMaxLength(1024);
         builder.Property(source => source.DetailsFailure).HasColumnName("details_failure").HasMaxLength(1024);
+        builder.Property(source => source.ThrottledUntil).HasColumnName("throttled_until");
         // A source stored before the scopes were recorded has none and covers no review until the next enumeration
         // finds its repository.
         builder.Property(source => source.ScopeIds)
@@ -136,5 +137,43 @@ internal sealed class PullRequestIndexEntryEntityTypeConfiguration : IEntityType
 
         builder.HasIndex(entry => new { entry.SourceId, entry.State }).HasDatabaseName("ix_pull_request_index_entries_source_state");
         builder.HasIndex(entry => entry.UpdatedAt).HasDatabaseName("ix_pull_request_index_entries_updated_at");
+    }
+}
+
+internal sealed class PullRequestListRepositoryEntityTypeConfiguration : IEntityTypeConfiguration<PullRequestListRepositoryRecord>
+{
+    public void Configure(EntityTypeBuilder<PullRequestListRepositoryRecord> builder)
+    {
+        builder.ToTable("pull_request_list_repositories");
+        builder.HasKey(repository => repository.Id);
+        builder.Property(repository => repository.Id).HasColumnName("id").ValueGeneratedNever();
+        builder.Property(repository => repository.ClientId).HasColumnName("client_id").IsRequired();
+        builder.Property(repository => repository.ScopeId).HasColumnName("scope_id").IsRequired();
+
+        // The lengths are those of the pull request index sources, which take these values.
+        builder.Property(repository => repository.ProviderScopePath).HasColumnName("provider_scope_path").HasMaxLength(512).IsRequired();
+        builder.Property(repository => repository.ProviderProjectKey).HasColumnName("provider_project_key").HasMaxLength(512).IsRequired();
+        builder.Property(repository => repository.RepositoryId).HasColumnName("repository_id").HasMaxLength(256).IsRequired();
+        builder.Property(repository => repository.RepositoryOwner).HasColumnName("repository_owner").HasMaxLength(512).IsRequired();
+        builder.Property(repository => repository.RepositoryPath).HasColumnName("repository_path").HasMaxLength(512).IsRequired();
+        builder.Property(repository => repository.RepositoryName).HasColumnName("repository_name").HasMaxLength(256).IsRequired();
+        builder.Property(repository => repository.OwnerDisplayName).HasColumnName("owner_display_name").HasMaxLength(512).IsRequired();
+        builder.Property(repository => repository.DisplayPath).HasColumnName("display_path").HasMaxLength(512).IsRequired();
+        builder.Property(repository => repository.CreatedAt).HasColumnName("created_at").IsRequired();
+
+        // A deleted client or scope drops its selection.
+        builder.HasOne(repository => repository.Client)
+            .WithMany()
+            .HasForeignKey(repository => repository.ClientId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne(repository => repository.Scope)
+            .WithMany()
+            .HasForeignKey(repository => repository.ScopeId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasIndex(repository => new { repository.ScopeId, repository.ProviderProjectKey, repository.RepositoryId })
+            .IsUnique()
+            .HasDatabaseName("ux_pull_request_list_repositories_scope_repository");
+        builder.HasIndex(repository => repository.ClientId).HasDatabaseName("ix_pull_request_list_repositories_client_id");
     }
 }

@@ -162,5 +162,6 @@ public sealed class PullRequestHubServiceSuppressionTests
     private PullRequestHubService Service() =>
         new(
             this._store, this._reviews, this._clients, new PullRequestIndexRefreshQueue(),
-            Microsoft.Extensions.Options.Options.Create(new PullRequestIndexOptions()), this._clock, this._suppressions);
+            Microsoft.Extensions.Options.Options.Create(new PullRequestIndexOptions()), this._clock,
+            Substitute.For<IPullRequestListRepositoryStore>(), this._suppressions);
 }

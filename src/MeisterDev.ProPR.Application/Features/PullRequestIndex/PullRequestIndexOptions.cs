@@ -16,9 +16,9 @@ public sealed class PullRequestIndexOptions
     public TimeSpan ForcedRefreshInterval { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    ///     How far back the first refresh of a repository reads merged and closed pull requests. It is also how long the
-    ///     index keeps a merged or closed pull request after its last change, and the pull requests of a repository after
-    ///     its last refresh without a failure.
+    ///     How far back the index reads pull requests. A pull request in any state that last changed before this window is
+    ///     not read, gets no build status, votes or work items read, and is removed from the index. It is also how long the
+    ///     index keeps the pull requests of a repository after its last refresh without a failure.
     /// </summary>
     public TimeSpan History { get; set; } = TimeSpan.FromDays(30);
 
@@ -70,6 +70,15 @@ public sealed class PullRequestIndexOptions
     ///     repository, which records the failure and releases its lease.
     /// </summary>
     public TimeSpan ProviderCallTimeout { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    ///     How long the index leaves the repositories of a connection alone after the provider limited the rate of its
+    ///     requests without naming a wait time in a Retry-After header.
+    /// </summary>
+    public TimeSpan ThrottleDelay { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>The longest wait that the index accepts from a Retry-After header, so a wrong header cannot stop the list for days.</summary>
+    public TimeSpan MaxThrottleDelay { get; set; } = TimeSpan.FromHours(1);
 
     /// <summary>
     ///     How long ProPR keeps the area paths and teams of an open Azure DevOps pull request before it reads the linked work

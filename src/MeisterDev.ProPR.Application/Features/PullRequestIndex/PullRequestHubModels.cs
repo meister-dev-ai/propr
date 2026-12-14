@@ -295,6 +295,7 @@ public sealed record PullRequestHubItem(
 ///     votes in that refresh. The list holds at most five failures.
 /// </param>
 /// <param name="FailureCount">How many distinct failures the client has, including those beyond the list.</param>
+/// <param name="SelectedRepositories">How many repositories an administrator selected for the pull request list of the client.</param>
 public sealed record PullRequestHubClientStatus(
     Guid ClientId,
     string ClientName,
@@ -302,7 +303,8 @@ public sealed record PullRequestHubClientStatus(
     DateTimeOffset? RefreshedAt,
     bool Refreshing,
     IReadOnlyList<string> Failures,
-    int FailureCount);
+    int FailureCount,
+    int SelectedRepositories = 0);
 
 /// <summary>
 ///     The owners, repository paths and authors of the pull requests of the listed clients in the selected states and

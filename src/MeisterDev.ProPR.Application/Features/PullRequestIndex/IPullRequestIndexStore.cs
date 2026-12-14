@@ -155,16 +155,27 @@ public interface IPullRequestIndexStore
     Task<bool> UpdateStateAfterActionAsync(Guid sourceId, int number, CodeReviewState state, string? title, DateTimeOffset at, CancellationToken ct);
 
     /// <summary>
-    ///     Takes the lease for refreshing a source when the refresh is due and no other owner holds the lease.
+    ///     Takes the lease for refreshing a source when the refresh is due, the provider does not hold back the requests of
+    ///     its connection, and no other owner holds the lease.
     /// </summary>
-    /// <returns>The source with its watermark, or null when the refresh is not due or another owner holds the lease.</returns>
+    /// <returns>
+    ///     The source with its watermark, or null when the refresh is not due, the connection is throttled, or another owner
+    ///     holds the lease.
+    /// </returns>
     Task<PullRequestIndexSource?> TryLeaseSourceAsync(Guid sourceId, Guid owner, DateTimeOffset now, DateTimeOffset leaseUntil, CancellationToken ct);
+
+    /// <summary>
+    ///     Holds back every source of a connection until <paramref name="until" />, because the provider limited the rate of
+    ///     the requests of the connection. A later time already stored stays, and a forced refresh does not start a source
+    ///     before that time.
+    /// </summary>
+    Task ThrottleConnectionAsync(Guid connectionId, DateTimeOffset until, CancellationToken ct);
 
     /// <summary>Reads the stored pull requests of a source with the given numbers.</summary>
     Task<IReadOnlyDictionary<int, PullRequestIndexEntry>> GetEntriesAsync(Guid sourceId, IReadOnlyCollection<int> numbers, CancellationToken ct);
 
-    /// <summary>Reads the stored open and draft pull requests of a source.</summary>
-    Task<IReadOnlyList<PullRequestIndexEntry>> GetOpenEntriesAsync(Guid sourceId, CancellationToken ct);
+    /// <summary>Reads the stored open and draft pull requests of a source that last changed at or after <paramref name="changedSince" />.</summary>
+    Task<IReadOnlyList<PullRequestIndexEntry>> GetOpenEntriesAsync(Guid sourceId, DateTimeOffset changedSince, CancellationToken ct);
 
     /// <summary>
     ///     Reads at most <paramref name="limit" /> stored merged and closed pull requests of a source whose area paths and
@@ -173,8 +184,8 @@ public interface IPullRequestIndexStore
     Task<IReadOnlyList<PullRequestIndexEntry>> GetUnclassifiedClosedEntriesAsync(Guid sourceId, int limit, CancellationToken ct);
 
     /// <summary>
-    ///     Stores the pull requests a refresh read, sets the watermark and the next refresh time, removes merged and
-    ///     closed pull requests last changed before <paramref name="pruneBefore" />, and releases the lease. It also
+    ///     Stores the pull requests a refresh read, sets the watermark and the next refresh time, removes the pull
+    ///     requests last changed before <paramref name="pruneBefore" /> in every state, and releases the lease. It also
     ///     removes the pause of automatic reviews of every pull request that <paramref name="entries" /> lists as merged
     ///     or closed, when a user recorded the pause before <paramref name="leasedAt" />. A refresh with a failure passes
     ///     the old watermark. Does nothing when the caller no longer holds the
@@ -199,7 +210,7 @@ public interface IPullRequestIndexStore
         CancellationToken ct);
 
     /// <summary>
-    ///     Removes the merged and closed pull requests last changed before <paramref name="before" />, and every pull
+    ///     Removes the pull requests last changed before <paramref name="before" /> in every state, and every pull
     ///     request of a source whose last refresh without a failure, or its creation when no refresh succeeded, lies before
     ///     <paramref name="before" />. Such a source loses its watermark, so its next refresh reads it like a first
     ///     refresh. A pruned source also loses an expired lease, so a refresh that still runs on it stores nothing and

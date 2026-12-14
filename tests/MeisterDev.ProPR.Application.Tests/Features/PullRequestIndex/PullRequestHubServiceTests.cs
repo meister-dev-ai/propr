@@ -21,6 +21,7 @@ public sealed class PullRequestHubServiceTests
     private readonly IPullRequestReviewLookup _reviews = Substitute.For<IPullRequestReviewLookup>();
     private readonly IClientAdminService _clients = Substitute.For<IClientAdminService>();
     private readonly PullRequestIndexRefreshQueue _queue = new();
+    private readonly IPullRequestListRepositoryStore _selections = Substitute.For<IPullRequestListRepositoryStore>();
     private readonly Guid _clientId = Guid.NewGuid();
     private readonly Guid _otherClientId = Guid.NewGuid();
 
@@ -33,6 +34,18 @@ public sealed class PullRequestHubServiceTests
         this._store.ListSourcesAsync(default, default).ReturnsForAnyArgs(Array.Empty<PullRequestIndexSource>());
         this._store.QueryAsync(default!, default).ReturnsForAnyArgs(new PullRequestIndexListPage([], 0));
         this._store.GetFacetsAsync(default!, default, default, default).ReturnsForAnyArgs(new PullRequestHubFacets([], [], []));
+        this._selections.CountAsync(default!, default).ReturnsForAnyArgs(new Dictionary<Guid, int>());
+    }
+
+    [Fact]
+    public async Task List_GivesTheNumberOfSelectedRepositoriesOfEachClient_AndZeroForAClientWithoutASelection()
+    {
+        this._selections.CountAsync(default!, default).ReturnsForAnyArgs(new Dictionary<Guid, int> { [this._clientId] = 3 });
+
+        var list = await this.Service().ListAsync(Everyone(), Query(), default);
+
+        Assert.Equal(3, list.Clients.Single(status => status.ClientId == this._clientId).SelectedRepositories);
+        Assert.Equal(0, list.Clients.Single(status => status.ClientId == this._otherClientId).SelectedRepositories);
     }
 
     [Fact]
@@ -501,5 +514,7 @@ public sealed class PullRequestHubServiceTests
     }
 
     private PullRequestHubService Service() =>
-        new(this._store, this._reviews, this._clients, this._queue, Microsoft.Extensions.Options.Options.Create(new PullRequestIndexOptions()), this._clock);
+        new(
+            this._store, this._reviews, this._clients, this._queue, Microsoft.Extensions.Options.Options.Create(new PullRequestIndexOptions()), this._clock,
+            this._selections);
 }

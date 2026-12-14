@@ -12,7 +12,7 @@ internal static class ProviderReadFailures
     {
         if (ProviderThrottleSignal.IsThrottled(response))
         {
-            throw new ProviderThrottledException();
+            throw new ProviderThrottledException(ProviderThrottleSignal.RetryAfter(response));
         }
 
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)

@@ -16,7 +16,7 @@ internal static class AdoReadFailures
     {
         if (IsThrottled(response))
         {
-            throw new ProviderThrottledException();
+            throw new ProviderThrottledException(ProviderThrottleSignal.RetryAfter(response));
         }
 
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -94,7 +94,10 @@ internal static class AdoReadFailures
 
         for (var current = exception; current is not null; current = current.InnerException)
         {
-            if (current is VssServiceResponseException { HttpStatusCode: HttpStatusCode.TooManyRequests })
+            // The client library turns an Azure DevOps error body that names no known exception type into a
+            // VssServiceException without the status code, so the throttling error TF400733 is recognized by its code.
+            if (current is VssServiceResponseException { HttpStatusCode: HttpStatusCode.TooManyRequests } ||
+                (current is VssServiceException && current.Message.Contains("TF400733", StringComparison.Ordinal)))
             {
                 return true;
             }

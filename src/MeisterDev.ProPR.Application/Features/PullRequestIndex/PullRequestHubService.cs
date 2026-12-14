@@ -20,6 +20,7 @@ public sealed class PullRequestHubService(
     PullRequestIndexRefreshQueue queue,
     IOptions<PullRequestIndexOptions> options,
     TimeProvider clock,
+    IPullRequestListRepositoryStore selectionStore,
     IPullRequestReviewSuppressionStore? suppressionStore = null)
 {
     private const int MaxFailuresPerClient = 5;
@@ -80,8 +81,12 @@ public sealed class PullRequestHubService(
             .Where(copies => copies.Count > 0)
             .Select(copies => Merge(copies, accessible, caller.Roles, reviews, suppressions))
             .ToList();
+        var selected = await selectionStore.CountAsync(clientIds, ct).ConfigureAwait(false);
         var statuses = clientIds
-            .Select(clientId => this.Status(clientId, accessible[clientId], states.GetValueOrDefault(clientId), sources, now))
+            .Select(clientId => this.Status(clientId, accessible[clientId], states.GetValueOrDefault(clientId), sources, now) with
+            {
+                SelectedRepositories = selected.GetValueOrDefault(clientId),
+            })
             .OrderBy(status => status.ClientName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 

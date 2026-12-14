@@ -623,11 +623,12 @@ profile and author checks from running.
 
 | Variable | What it does | Default | Accepted | Example stack |
 |---|---|---|---|---|
-| `PULL_REQUEST_INDEX_HISTORY_DAYS` | How many days back the first refresh of a repository reads merged and closed pull requests, how long ProPR keeps a merged or closed pull request in the list after its last change, and how long it keeps the pull requests of a repository after its last refresh without a failure. An hourly cleanup removes the pull requests that are due also when nobody opens the list | `30` | 1–3650 | no |
+| `PULL_REQUEST_INDEX_HISTORY_DAYS` | How many days back the list shows pull requests in every state, how long ProPR keeps a pull request in the list after its last change, and how long it keeps the pull requests of a repository after its last refresh without a failure. An hourly cleanup removes the pull requests that are due also when nobody opens the list | `30` | 1–3650 | no |
 | `PULL_REQUEST_VIEW_COPY_IDLE_MINUTES` | How many minutes after the last view ProPR deletes the temporary copy of a pull request that the PR view read from the provider. `0` keeps no copy | `15` | 0–1440 | no |
 | `PULL_REQUEST_INDEX_WORK_ITEM_MINUTES` | How many minutes ProPR keeps the area paths and teams of an open Azure DevOps pull request before it reads the linked work items again. A new head commit or update time makes the read due earlier. `0` reads them on every refresh | `10` | 0–1440 | no |
 
-The first refresh of a repository reads the open pull requests of any age. A longer period makes the
+Azure DevOps lists every active pull request of a repository regardless of its age. ProPR keeps the ones
+that changed within the period and makes no further request for the others. A longer period makes the
 first refresh of a large repository read more pages from the provider. A refresh of one repository reads
 no further page once it has read 2,000 pull requests, and no setting changes this number. GitHub, GitLab
 and Forgejo list the newest changes first, so ProPR reads the oldest of more than 2,000 changes only

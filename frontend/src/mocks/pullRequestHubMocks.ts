@@ -385,11 +385,12 @@ export function listMockPullRequests(url: URL) {
 
   const refreshing = (id: string) => Date.now() < (refreshingUntil.get(id) ?? 0)
   const clients = [
-    { clientId: '1', clientName: 'Acme Corp', repositories: 3, refreshedAt: minutesAgo(1), refreshing: refreshing('1'), failures: [] as string[], failureCount: 0 },
+    { clientId: '1', clientName: 'Acme Corp', repositories: 3, refreshedAt: minutesAgo(1), refreshing: refreshing('1'), failures: [] as string[], failureCount: 0, selectedRepositories: 3 },
     {
       clientId: '3', clientName: 'Umbrella Corp', repositories: 2, refreshedAt: minutesAgo(1), refreshing: refreshing('3'),
       failures: ['umbrella/infra: The provider refused the request because the connection lacks access to the repository.'],
       failureCount: 1,
+      selectedRepositories: 2,
     },
   ].filter((status) => !clientId || status.clientId === clientId)
 
