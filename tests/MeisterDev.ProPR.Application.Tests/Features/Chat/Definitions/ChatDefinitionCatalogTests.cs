@@ -3,6 +3,7 @@
 
 using MeisterDev.ProPR.Application.Features.Chat;
 using MeisterDev.ProPR.Application.Features.Chat.Definitions;
+using MeisterDev.ProPR.Application.Features.Chat.Tools;
 using static MeisterDev.ProPR.Application.Tests.Features.Chat.ChatTestData;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Chat.Definitions;
@@ -24,7 +25,25 @@ public sealed class ChatDefinitionCatalogTests
         var listed = await this._definitions.Catalog().ListAsync(Client());
 
         Assert.Equal(["Tone"], listed.Instructions.Select(instruction => instruction.Name));
-        Assert.Equal(["Migration", "Explain the findings of ProPR"], listed.Skills.Select(skill => skill.Name));
+        Assert.Equal(["Migration", "Explain the findings of ProPR", "Triage the findings of ProPR"], listed.Skills.Select(skill => skill.Name));
+    }
+
+    // A client without definitions of its own offers the skill for the triage of findings in every turn, and the system
+    // prompt lists it with its description, so the model loads it for a request to go through the findings.
+    [Fact]
+    public async Task EveryTurnOffersTheTriageOfTheFindings()
+    {
+        var catalog = this._definitions.Catalog();
+        var (selection, _) = await catalog.SelectAsync(Client(), null, null);
+        var setup = (await catalog.ReadAsync(selection!.Definitions)).Setup!;
+        var triage = Assert.Single(setup.Skills, skill => skill.Reference.Id == BuiltInSkills.TriageFindingsId);
+        var tools = new ChatToolSet([], 1, null);
+
+        var prompt = ChatSystemPrompt.Build(Client(), null, tools, setup);
+
+        Assert.Equal("Triage the findings of ProPR", triage.Name);
+        Assert.Contains($"- {triage.Name}: {triage.Description}", prompt, StringComparison.Ordinal);
+        Assert.NotEmpty((await catalog.ReadSkillAsync(triage.Reference))!.Text);
     }
 
     [Fact]
@@ -148,7 +167,10 @@ public sealed class ChatDefinitionCatalogTests
         var setup = (await catalog.ReadAsync(selection!.Definitions)).Setup!;
 
         Assert.Equal(
-            ["Migration (tenant)", "migration (client)", "Prepare a review (client)", "Explain the findings of ProPR", "Prepare a review (ProPR)"],
+            [
+                "Migration (tenant)", "migration (client)", "Prepare a review (client)", "Explain the findings of ProPR", "Prepare a review (ProPR)",
+                "Triage the findings of ProPR"
+            ],
             setup.Skills.Select(skill => skill.Name));
         Assert.Equal("migration (client)", setup.SelectedSkill!.Name);
     }

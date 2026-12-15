@@ -50,6 +50,8 @@
                     </button>
                     <ReviewMarkCheckbox
                         v-if="marks"
+                        class="retained-folder-mark"
+                        :class="{ 'retained-folder-mark--idle': folderState(row.path) === 'none' }"
                         :state="folderState(row.path)"
                         :path="row.path"
                         :disabled="!marks.canMark()"
@@ -71,31 +73,27 @@
                         :aria-pressed="row.file.filePath === selectedFilePath"
                         @click="emit('select', row.file)"
                     >
-                        <v-icon size="small" class="retained-file-icon" :icon="iconForChangeType(row.file.changeType)" />
+                        <ChangeKindMark :change-type="row.file.changeType" data-testid="retained-file-change-type" />
                         <span class="retained-file-name" :title="row.file.filePath ?? ''">
                             {{ row.name }}
                         </span>
                         <span class="retained-file-badges">
-                            <v-chip v-if="findingCount && findingCount(row.file.filePath ?? '') > 0" size="x-small" variant="tonal" :title="`${findingCount(row.file.filePath ?? '')} finding(s)`" data-testid="retained-file-finding-badge">
-                                <v-icon size="x-small" icon="mdi-alert-circle-outline" start />{{ findingCount(row.file.filePath ?? '') }}
-                            </v-chip>
-                            <v-chip
-                                v-if="row.file.changeType"
-                                size="x-small"
-                                variant="tonal"
-                                class="retained-file-change-chip"
-                                :data-testid="`retained-file-change-type`"
+                            <span
+                                v-if="findingCount && findingCount(row.file.filePath ?? '') > 0"
+                                class="retained-file-count retained-file-count--findings"
+                                :title="countLabel(findingCount(row.file.filePath ?? ''), 'finding')"
+                                data-testid="retained-file-finding-badge"
                             >
-                                {{ row.file.changeType }}
-                            </v-chip>
-                            <v-chip
+                                <v-icon size="x-small" icon="mdi-alert-circle-outline" />{{ findingCount(row.file.filePath ?? '') }}
+                            </span>
+                            <span
                                 v-if="row.file.isBinary"
-                                size="x-small"
-                                variant="tonal"
-                                class="retained-file-binary-chip"
+                                class="retained-file-count"
+                                title="Binary file"
+                                data-testid="retained-file-binary"
                             >
-                                binary
-                            </v-chip>
+                                <v-icon size="x-small" icon="mdi-file-cog-outline" aria-label="Binary file" />
+                            </span>
                             <v-icon
                                 v-if="row.file.filePath && marks?.isOutdated(row.file.filePath)"
                                 size="x-small"
@@ -105,17 +103,14 @@
                                 aria-label="Changed since your review"
                                 title="Changed since your review"
                             />
-                            <v-chip
+                            <span
                                 v-if="commentCount(row.file.filePath) > 0"
-                                size="x-small"
-                                variant="flat"
-                                class="retained-file-comment-chip"
+                                class="retained-file-count retained-file-count--comments"
                                 data-testid="retained-file-comment-badge"
-                                :title="`${threadCount(row.file.filePath)} thread(s), ${commentCount(row.file.filePath)} comment(s)`"
+                                :title="`${countLabel(threadCount(row.file.filePath), 'thread')}, ${countLabel(commentCount(row.file.filePath), 'comment')}`"
                             >
-                                <v-icon size="x-small" icon="mdi-comment-text-outline" start />
-                                {{ commentCount(row.file.filePath) }}
-                            </v-chip>
+                                <v-icon size="x-small" icon="mdi-comment-text-outline" />{{ commentCount(row.file.filePath) }}
+                            </span>
                         </span>
                     </button>
                     <ReviewMarkCheckbox
@@ -135,6 +130,7 @@
 import { computed, ref, watch } from 'vue'
 import { reviewedState, type BrowserReviewMarks, type ReviewedState } from '@/features/reviews/browserReviewMarks'
 import type { RetainedFile } from '@/features/reviews/composables/useRetainedPrData'
+import ChangeKindMark from './ChangeKindMark.vue'
 import ReviewMarkCheckbox from './ReviewMarkCheckbox.vue'
 import { buildRetainedFileTree, filePathsByFolder, flattenRetainedFileTree, folderPathsForFile, type RetainedTreeRow } from './retainedFileTree'
 
@@ -246,19 +242,8 @@ function threadCount(filePath: string | null | undefined): number {
     return props.threadCount(filePath)
 }
 
-function iconForChangeType(changeType: string | null | undefined): string {
-    switch ((changeType ?? '').toLowerCase()) {
-        case 'added':
-            return 'mdi-file-plus-outline'
-        case 'deleted':
-            return 'mdi-file-remove-outline'
-        case 'renamed':
-            return 'mdi-file-move-outline'
-        case 'copied':
-            return 'mdi-file-multiple-outline'
-        default:
-            return 'mdi-file-document-outline'
-    }
+function countLabel(count: number, noun: string): string {
+    return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
 </script>
 
@@ -403,11 +388,6 @@ function iconForChangeType(changeType: string | null | undefined): string {
     background: rgba(34, 211, 238, 0.12);
 }
 
-.retained-file-icon {
-    color: var(--color-accent);
-    flex: 0 0 auto;
-}
-
 .retained-file-name {
     flex: 1;
     min-width: 2.5rem;
@@ -426,7 +406,7 @@ function iconForChangeType(changeType: string | null | undefined): string {
 }
 
 .retained-file-item--reviewed .retained-file-name,
-.retained-file-item--reviewed .retained-file-icon {
+.retained-file-item--reviewed .change-kind-mark {
     opacity: 0.55;
 }
 
@@ -437,15 +417,38 @@ function iconForChangeType(changeType: string | null | undefined): string {
     color: var(--color-warning);
 }
 
-.retained-file-change-chip {
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    font-weight: 700;
+.retained-file-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+    color: var(--color-text-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
 }
 
-.retained-file-comment-chip {
-    background: rgba(168, 85, 247, 0.18);
+.retained-file-count--findings {
+    color: var(--color-warning);
+}
+
+.retained-file-count--comments {
     color: var(--color-suggestion, var(--color-accent));
-    font-weight: 700;
+}
+
+/* A folder checkbox marks every file of the folder. With a pointer that can hover, the box of a folder without a
+   reviewed file shows while the pointer is over the row or the box has the focus, so the tree shows one box per file.
+   The hidden box takes no pointer input, so a tap on a device with touch and a hovering pointer does not mark the
+   folder through a box that the user cannot see. The keyboard still reaches it. */
+@media (hover: hover) {
+    .retained-folder-mark--idle {
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .retained-folder-header:hover .retained-folder-mark--idle,
+    .retained-folder-mark--idle:focus-visible {
+        opacity: 1;
+        pointer-events: auto;
+    }
 }
 </style>

@@ -516,7 +516,7 @@ describe('useChatPanel', () => {
     await panel.openConversation('k1')
     expect(panel.chat.lastUsage.value?.costUsd).toBeCloseTo(0.03)
     await panel.openConversation('k2')
-    expect(panel.chat.lastUsage.value).toEqual({ inputTokens: 20, outputTokens: 10, costUsd: null })
+    expect(panel.chat.lastUsage.value).toEqual({ calls: 2, lastCallInputTokens: 10, inputTokens: 20, outputTokens: 10, costUsd: null })
   })
 
   it('opens the conversation that the user chose while the panel loads the newest one', async () => {

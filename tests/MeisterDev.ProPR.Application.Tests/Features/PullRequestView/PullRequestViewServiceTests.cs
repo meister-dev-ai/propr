@@ -468,7 +468,7 @@ public sealed class PullRequestViewServiceTests
         this.IndexBoth();
         this._reviews.ReadJobsAsync(default!, default!, default, default, default)
             .ReturnsForAnyArgs(new PullRequestViewJobPage([], new PullRequestViewJobTotals(3, 0, 0, [], [AlphaId], true, false)));
-        var reader = new ChatPullRequestReader(null!, null!, this.Service());
+        var reader = new ChatPullRequestReader(null!, null!, this.Service(), Substitute.For<IJobRepository>());
         var context = new ChatToolContext(
             new ChatClientContext(AlphaId, "Alpha", Guid.NewGuid(), ChatPolicy.Allowed, null), Guid.NewGuid(), ClientRole.ClientUser, null);
 
@@ -478,6 +478,28 @@ public sealed class PullRequestViewServiceTests
         await this._reviews.Received(1).ReadJobsAsync(
             Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { AlphaId })), Arg.Any<PullRequestIdentity>(), 0, 10,
             Arg.Any<CancellationToken>());
+    }
+
+    // The chat reads the stored result of a review of the client of the conversation, and no result of a review of another
+    // client, also when the model names its identifier.
+    [Fact]
+    public async Task ReviewResult_ForTheChat_ComesOnlyFromAReviewOfTheClientOfTheConversation()
+    {
+        var jobs = Substitute.For<IJobRepository>();
+        var own = new MeisterDev.ProPR.Domain.Entities.ReviewJob(Guid.NewGuid(), AlphaId, "https://dev.azure.com/org", "proj", "repo", 42, 1);
+        var foreign = new MeisterDev.ProPR.Domain.Entities.ReviewJob(Guid.NewGuid(), BetaId, "https://dev.azure.com/org", "proj", "repo", 42, 1);
+        var result = new ReviewResult("Summary.", [new ReviewComment("src/a.cs", 1, CommentSeverity.Warning, "A finding.")]);
+        own.ApplyResult(result);
+        foreign.ApplyResult(result);
+        jobs.GetById(own.Id).Returns(own);
+        jobs.GetById(foreign.Id).Returns(foreign);
+        var reader = new ChatPullRequestReader(null!, null!, this.Service(), jobs);
+        var context = new ChatToolContext(
+            new ChatClientContext(AlphaId, "Alpha", Guid.NewGuid(), ChatPolicy.Allowed, null), Guid.NewGuid(), ClientRole.ClientUser, null);
+
+        Assert.Same(result, await reader.GetReviewResultAsync(context, own.Id));
+        Assert.Null(await reader.GetReviewResultAsync(context, foreign.Id));
+        Assert.Null(await reader.GetReviewResultAsync(context, Guid.NewGuid()));
     }
 
     // A page number near the maximum of an integer reads past the last job. It does not wrap around to the first page.

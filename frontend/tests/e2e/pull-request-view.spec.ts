@@ -67,8 +67,8 @@ async function middlesOf(page: Page, selector: string) {
 // The tabs and the controls of the header lie inside the window, and the tabs show all their buttons.
 async function expectHeaderInsideTheWindow(page: Page) {
   const width = page.viewportSize()!.width
-  const rights = await page.locator('.header-row').evaluate((row) =>
-    Array.from(row.querySelectorAll('.pr-tabs [role="tab"], .header-actions > *')).map((element) => element.getBoundingClientRect().right))
+  const rights = await page.locator('.header-stack').evaluate((stack) =>
+    Array.from(stack.querySelectorAll('.pr-tabs [role="tab"], .header-actions > *')).map((element) => element.getBoundingClientRect().right))
   for (const right of rights) expect(right).toBeLessThanOrEqual(width)
   expect(await page.locator('.pr-tabs').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
 }
@@ -88,21 +88,12 @@ async function expectTabsBelowTheTitle(page: Page, title: string) {
   await expectHeaderInsideTheWindow(page)
 }
 
-// The back link, the title, every tab and every control share one row.
-async function expectHeaderInOneRow(page: Page, title: string) {
-  const line = await middle(page.getByTestId('pr-view-title'))
-  for (const part of await middlesOf(page, '[data-testid="pr-back-link"], .pr-tabs [role="tab"], .header-actions > *')) {
-    expect(Math.abs(part.middle - line), part.name).toBeLessThan(4)
-  }
-  await expectReadableTitle(page, title)
-  await expectHeaderInsideTheWindow(page)
-}
 
 async function openCartFromList(page: Page) {
   await page.getByTestId('nav-pull-requests').click()
   await page.waitForURL('**/pull-requests')
   const cart = page.getByTestId('pull-request-row').filter({ hasText: 'Validate the cart total' })
-  await cart.getByTestId('pull-request-view').click()
+  await cart.getByTestId('pull-request-title').click()
   await page.waitForURL(/\/pull-requests\/view\?/)
   await expect(page.getByTestId('pr-view-title')).toHaveText('Validate the cart total before the checkout starts')
 }
@@ -123,7 +114,7 @@ test('opens a pull request from the Pull Requests tab and returns to the list wi
   await page.getByTestId('pull-requests-state-merged').click()
   await expect(page).toHaveURL(/\/pull-requests\?state=open(%2C|,)draft(%2C|,)merged$/)
   const cart = page.getByTestId('pull-request-row').filter({ hasText: 'Validate the cart total' })
-  await cart.getByTestId('pull-request-view').click()
+  await cart.getByTestId('pull-request-title').click()
   await page.waitForURL(/\/pull-requests\/view\?/)
 
   const url = new URL(page.url())
@@ -140,7 +131,7 @@ test('opens a pull request from the Pull Requests tab and returns to the list wi
   await expect(page.getByTestId('nav-pull-requests')).toHaveClass(/router-link-active/)
   await expect(page.getByTestId('pr-tab-conversation')).toHaveClass(/tab-active/)
 
-  // The title of pull request #42 and the client select leave too little width for the tabs beside a readable title.
+  // The tabs stand in their own row below the title at every width.
   await expect(async () => expectTabsBelowTheTitle(page, 'Validate the cart total before the checkout starts')).toPass()
   await page.screenshot({ path: `${SCREENSHOTS}/pr-view-header-from-pull-requests-1600.png` })
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -153,20 +144,8 @@ test('opens a pull request from the Pull Requests tab and returns to the list wi
   const narrow = (await more.boundingBox())!
   expect(narrow.x + narrow.width).toBeLessThanOrEqual(600)
   await page.screenshot({ path: `${SCREENSHOTS}/pr-view-header-from-pull-requests-600.png` })
-  // Between the widths of the two layouts the title of #42 stands beside the tabs and ends with an ellipsis. At every
-  // width the title shows at least 40 characters while the tabs stand beside it.
-  let shortenedBesideTheTabs = 0
-  for (let width = 1680; width <= 1880; width += 8) {
-    await page.setViewportSize({ width, height: 1000 })
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    const titleBottom = await page.locator('.pr-title-row').evaluate((element) => element.getBoundingClientRect().bottom)
-    const tabsTop = await page.getByTestId('pr-tab-conversation').evaluate((element) => element.getBoundingClientRect().top)
-    if (tabsTop > titleBottom) continue
-    const heading = page.getByTestId('pr-view-title')
-    expect(await shownTitleCharacters(heading), `title beside the tabs at ${width} px`).toBeGreaterThanOrEqual(40)
-    if (await heading.evaluate((element) => element.scrollWidth > element.clientWidth)) shortenedBesideTheTabs++
-  }
-  expect(shortenedBesideTheTabs).toBeGreaterThan(0)
+  await page.setViewportSize({ width: 1880, height: 1000 })
+  await expect(async () => expectTabsBelowTheTitle(page, 'Validate the cart total before the checkout starts')).toPass()
   await page.setViewportSize({ width: 1600, height: 1000 })
 
   await page.getByTestId('pr-back-link').click()
@@ -176,14 +155,14 @@ test('opens a pull request from the Pull Requests tab and returns to the list wi
   expect(pageErrors).toEqual([])
 })
 
-test('keeps the back link, a short title, the tabs and the controls in one row on a wide window', async ({ page }) => {
+test('keeps the back link, a short title and the controls in one row with the tabs below on a wide window', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (error) => pageErrors.push(error.message))
   await login(page)
   await page.goto('/pull-requests/view?' + new URLSearchParams({ provider: 'forgejo', host: 'https://git.example.com', repository: '7', number: '44', clientId: '1' }))
   await expect(page.getByTestId('pr-view-title')).toHaveText('Show the shipping costs in the cart')
   await expect(page.getByTestId('pr-readiness-line')).toBeVisible()
-  await expect(async () => expectHeaderInOneRow(page, 'Show the shipping costs in the cart')).toPass()
+  await expect(async () => expectTabsBelowTheTitle(page, 'Show the shipping costs in the cart')).toPass()
   await page.screenshot({ path: `${SCREENSHOTS}/pr-view-header-short-title-1600.png` })
   expect(pageErrors).toEqual([])
 })
@@ -266,7 +245,7 @@ test('links the job page as Details in the Reviews tab for a review that ended b
   await login(page)
   await page.getByTestId('nav-pull-requests').click()
   await page.waitForURL('**/pull-requests')
-  await page.getByTestId('pull-request-row').filter({ hasText: 'Move invoice numbering' }).getByTestId('pull-request-view').click()
+  await page.getByTestId('pull-request-row').filter({ hasText: 'Move invoice numbering' }).getByTestId('pull-request-title').click()
   await page.waitForURL(/\/pull-requests\/view\?/)
 
   await page.getByTestId('pull-request-start').click()
@@ -310,7 +289,7 @@ test('offers Stop in the list and in the header while an older review runs after
     .toHaveAttribute('aria-label', 'Stop the review. ProPR starts no automatic review of this pull request until the next push.')
   await page.screenshot({ path: `${SCREENSHOTS}/pull-requests-older-review-stop-1600.png` })
 
-  await cart.getByTestId('pull-request-view').click()
+  await cart.getByTestId('pull-request-title').click()
   await page.waitForURL(/\/pull-requests\/view\?/)
   await expect(page.getByTestId('pull-request-stop')).toBeVisible()
   await page.getByTestId('pr-tab-reviews').click()
@@ -369,6 +348,7 @@ test('shows the conversation of a pull request with its description, badges, ima
   await expect(threads).toHaveCount(1)
   await selection.selectOption('all')
 
+  await conversation.getByTestId('conversation-more-filters').click()
   const author = conversation.getByTestId('conversation-author')
   await author.selectOption({ label: 'ProPR' })
   await expect(threads).toHaveCount(3)
@@ -382,6 +362,7 @@ test('shows the conversation of a pull request with its description, badges, ima
 
   await conversation.getByLabel('Filter finding severity').selectOption('error')
   await expect(threads).toHaveCount(1)
+  await expect(conversation.getByTestId('conversation-more-filters-chip')).toHaveText(['Classification: Error'])
   await expect(threads.first()).toContainText('A code with a negative percentage raises the total.')
   await conversation.getByTestId('conversation-clear-filters').click()
   await expect(threads).toHaveCount(8)
@@ -402,7 +383,7 @@ test('shows the badge line without a finding record, groups the activity of an A
   await login(page)
   await page.getByTestId('nav-pull-requests').click()
   await page.waitForURL('**/pull-requests')
-  await page.getByTestId('pull-request-row').filter({ hasText: 'Show the pull requests of all clients in one list' }).getByTestId('pull-request-view').click()
+  await page.getByTestId('pull-request-row').filter({ hasText: 'Show the pull requests of all clients in one list' }).getByTestId('pull-request-title').click()
   await page.waitForURL(/\/pull-requests\/view\?/)
 
   const conversation = page.getByTestId('pr-panel-conversation')

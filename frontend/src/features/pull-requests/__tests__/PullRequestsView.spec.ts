@@ -31,10 +31,12 @@ const replace = vi.fn((location: { query: Record<string, string> }) => {
   return Promise.resolve()
 })
 
+const push = vi.fn(() => Promise.resolve())
+
 vi.mock('vue-router', () => ({
   RouterLink: { props: ['to'], template: '<a class="router-link" :data-to="JSON.stringify(to)"><slot /></a>' },
   useRoute: () => route,
-  useRouter: () => ({ replace, afterEach: () => () => {}, onError: () => () => {} }),
+  useRouter: () => ({ replace, push, afterEach: () => () => {}, onError: () => () => {} }),
   onBeforeRouteLeave: () => {},
   onBeforeRouteUpdate: () => {},
 }))
@@ -144,6 +146,7 @@ describe('PullRequestsView', () => {
     route.name = 'pull-requests'
     route.query = {}
     replace.mockClear()
+    push.mockClear()
   })
 
   afterEach(() => {
@@ -158,7 +161,8 @@ describe('PullRequestsView', () => {
 
     expect(listPullRequests).toHaveBeenCalledWith(expect.objectContaining({ states: ['open', 'draft'] }))
     const row = wrapper.get('[data-testid="pull-request-row"]')
-    expect(row.get('[data-testid="pull-request-title"]').attributes('href')).toBe('https://git.example.com/acme/shop/pulls/42')
+    expect(row.get('[data-testid="pull-request-title"]').attributes('title')).toBe('Validate the cart total')
+    expect(row.get('[data-testid="pull-request-provider-link"]').attributes('href')).toBe('https://git.example.com/acme/shop/pulls/42')
     expect(row.get('[data-testid="pull-request-build"]').attributes('aria-label')).toBe('Build failed')
     expect(row.get('[data-testid="pull-request-votes"]').text()).toBe('Changes requested')
     expect(row.get('[data-testid="pull-request-clients"]').text()).toBe('2 clients')
@@ -219,7 +223,7 @@ describe('PullRequestsView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const to = JSON.parse(wrapper.get('[data-testid="pull-request-view"]').attributes('data-to')!)
+    const to = JSON.parse(wrapper.get('[data-testid="pull-request-title"]').attributes('data-to')!)
     expect(to).toEqual({
       name: 'pull-request-view',
       query: { provider: 'forgejo', host: 'https://git.example.com', repository: '7', number: '42', clientId: 'client-b', from: 'pull-requests' },
@@ -567,6 +571,7 @@ describe('PullRequestsView', () => {
     await option('alice').trigger('change')
     await flushPromises()
     listPullRequests.mockResolvedValue(list({ items: [], total: 0, facets: { owners: [], repositories: [], authors: [{ login: 'bob', displayName: 'Bob' }], areaPaths: [], teams: [] } }))
+    await wrapper.get('[data-testid="pull-requests-more-filters"]').trigger('click')
     await wrapper.get('[data-testid="pull-requests-provider"]').setValue('github')
     await flushPromises()
 
@@ -627,6 +632,7 @@ describe('PullRequestsView', () => {
     listPullRequests.mockResolvedValue(list())
     const wrapper = mountView()
     await flushPromises()
+    await wrapper.get('[data-testid="pull-requests-more-filters"]').trigger('click')
     expect(wrapper.find('[data-testid="pull-requests-area-path"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="pull-requests-team"]').exists()).toBe(false)
 
@@ -668,6 +674,7 @@ describe('PullRequestsView', () => {
     expect(wrapper.get('[data-testid="pull-requests-filter-sets"]').text()).toContain('Payments')
     expect(wrapper.find('[data-testid="pull-requests-filter-set-changed"]').exists()).toBe(false)
 
+    await wrapper.get('[data-testid="pull-requests-more-filters"]').trigger('click')
     await wrapper.get('[data-testid="pull-requests-votes"]').setValue('approved')
     await flushPromises()
     expect(wrapper.get('[data-testid="pull-requests-filter-set-changed"]').text()).toBe('(changed)')
@@ -740,5 +747,100 @@ describe('PullRequestsView', () => {
 
     expect(wrapper.get('[data-testid="pull-requests-filter-sets"]').text()).toContain('Payments')
     expect(wrapper.find('[data-testid="pull-requests-filter-set-changed"]').exists()).toBe(false)
+  })
+
+  it('counts the active filters of the More filters menu and removes one through its chip', async () => {
+    route.query = { provider: 'forgejo', owner: 'acme', vote: 'approved' }
+    listPullRequests.mockResolvedValue(list())
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="pull-requests-more-filters-count"]').text()).toBe('3')
+    const chips = wrapper.findAll('[data-testid="pull-requests-more-filters-chip"]')
+    expect(chips.map((chip) => chip.text())).toEqual(['Provider: Forgejo', 'Organization: acme', 'Votes: Approved'])
+
+    await chips[1]!.trigger('click')
+    await flushPromises()
+
+    expect(listPullRequests).toHaveBeenLastCalledWith(expect.objectContaining({ owner: '', providers: ['forgejo'], votes: ['approved'] }))
+    expect(replace).toHaveBeenLastCalledWith({ name: 'pull-requests', query: { provider: 'forgejo', vote: 'approved' } })
+    expect(wrapper.get('[data-testid="pull-requests-more-filters-count"]').text()).toBe('2')
+
+    for (const key of ['provider', 'vote']) {
+      await wrapper.get(`[data-testid="pull-requests-more-filters-chip"][data-key="${key}"]`).trigger('click')
+    }
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pull-requests-more-filters-count"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pull-requests-more-filters-chip"]').exists()).toBe(false)
+  })
+
+  it('names the area path and team in their chips and clears them through the chips', async () => {
+    route.query = { areaPath: 'Shop', team: 't1' }
+    listPullRequests.mockResolvedValue(list({
+      facets: { ...list().facets, areaPaths: ['Shop'], teams: [{ id: 't1', name: 'Payments', project: 'Shop' }] },
+    }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    const chips = wrapper.findAll('[data-testid="pull-requests-more-filters-chip"]')
+    expect(chips.map((chip) => chip.text())).toEqual(['Area path: Shop', 'Team: Payments'])
+    await chips[0]!.trigger('click')
+    await chips[1]!.trigger('click')
+    await flushPromises()
+
+    expect(listPullRequests).toHaveBeenLastCalledWith(expect.objectContaining({ areaPath: '', team: '' }))
+  })
+
+  it('explains in the More filters menu when the list offers no area path or team', async () => {
+    listPullRequests.mockResolvedValue(list())
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="pull-requests-more-filters"]').trigger('click')
+
+    expect(wrapper.get('[data-testid="pull-requests-more-filters-panel"]').text()).toContain('appear when the list contains Azure DevOps pull requests')
+  })
+
+  it('opens the PR view on a click on the row, and leaves a click on a control of the row to that control', async () => {
+    listPullRequests.mockResolvedValue(list())
+    const wrapper = mountView()
+    await flushPromises()
+
+    const row = wrapper.get('[data-testid="pull-request-row"]')
+    await row.get('.pr-updated').trigger('click')
+    expect(push).toHaveBeenCalledWith({
+      name: 'pull-request-view',
+      query: { provider: 'forgejo', host: 'https://git.example.com', repository: '7', number: '42', clientId: 'client-b', from: 'pull-requests' },
+    })
+
+    push.mockClear()
+    await row.get('[data-testid="pull-request-provider-link"]').trigger('click')
+    await row.get('[data-testid="pull-request-select"]').trigger('click')
+    await row.get('.pr-actions').trigger('click')
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('does not open a view on a click on a row whose clients the user cannot read, and links the title to the provider', async () => {
+    readableClients.clear()
+    listPullRequests.mockResolvedValue(list())
+    const wrapper = mountView()
+    await flushPromises()
+
+    const row = wrapper.get('[data-testid="pull-request-row"]')
+    await row.get('.pr-updated').trigger('click')
+
+    expect(push).not.toHaveBeenCalled()
+    expect(row.get('[data-testid="pull-request-title"]').attributes('href')).toBe('https://git.example.com/acme/shop/pulls/42')
+    expect(row.get('[data-testid="pull-request-review"]').attributes('title')).toMatch(/^ProPR review: Reviewed, submitted /)
+  })
+
+  it('names the branches and the client of a row in the tooltip of its second line', async () => {
+    listPullRequests.mockResolvedValue(list({ items: [item({ clients: [item().clients[1]!] })] }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    const meta = wrapper.get('[data-testid="pull-request-row"] .pr-meta')
+    expect(meta.attributes('title')).toBe('acme/shop · feature/cart → main · Beta')
+    expect(meta.text()).toContain('Beta')
   })
 })

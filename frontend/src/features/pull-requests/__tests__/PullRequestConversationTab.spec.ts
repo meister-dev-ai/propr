@@ -147,6 +147,7 @@ describe('PullRequestConversationTab', () => {
 
   it('filters by ProPR, by people and by one person', async () => {
     const wrapper = mountTab()
+    await wrapper.get('[data-testid="conversation-more-filters"]').trigger('click')
     const author = wrapper.get('[data-testid="conversation-author"]')
     expect(author.findAll('option').map((option) => option.text())).toEqual(['Any author', 'ProPR', 'People', 'Alice Example', 'Bob Example', 'Carol Example'])
 
@@ -257,6 +258,32 @@ describe('PullRequestConversationTab', () => {
     expect(wrapper.emitted('locate')?.[0]?.[0]).toMatchObject({ filePath: 'src/cart.ts', line: 40 })
   })
 
+  it('keeps the search and Show visible and lists the filters of the panel as removable chips with a count', async () => {
+    const wrapper = mountTab({ findings: [finding()], showFindingFilters: true })
+    expect(wrapper.find('[data-testid="conversation-search"]').isVisible()).toBe(true)
+    expect(wrapper.find('[data-testid="conversation-selection"]').isVisible()).toBe(true)
+    expect(wrapper.find('[data-testid="conversation-author"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="conversation-more-filters-count"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="conversation-more-filters"]').trigger('click')
+    await wrapper.get('[data-testid="conversation-author"]').setValue('propr')
+    await wrapper.get('[aria-label="Filter finding severity"]').setValue('warning')
+    await wrapper.get('[aria-label="Filter finding impact"]').setValue('high')
+
+    expect(wrapper.get('[data-testid="conversation-more-filters-count"]').text()).toBe('3')
+    expect(wrapper.get('[data-testid="conversation-more-filters"]').attributes('aria-label')).toBe('Filters, 3 active')
+    const chips = () => wrapper.findAll('[data-testid="conversation-more-filters-chip"]')
+    expect(chips().map((chip) => chip.text())).toEqual(['Author: ProPR', 'Classification: Warning', 'Impact: High'])
+
+    await chips()[0]!.trigger('click')
+    expect(chips().map((chip) => chip.text())).toEqual(['Classification: Warning', 'Impact: High'])
+    expect((wrapper.get('[data-testid="conversation-author"]').element as HTMLSelectElement).value).toBe('')
+
+    await wrapper.get('[data-testid="conversation-clear-filters"]').trigger('click')
+    expect(chips()).toHaveLength(0)
+    expect(wrapper.find('[data-testid="conversation-more-filters-count"]').exists()).toBe(false)
+  })
+
   it('offers the finding filters and the classification counts with Code Insights only', async () => {
     const without = mountTab({ findings: [finding()] })
     expect(without.find('[aria-label="Filter finding severity"]').exists()).toBe(false)
@@ -264,6 +291,7 @@ describe('PullRequestConversationTab', () => {
 
     const wrapper = mountTab({ findings: [finding()], showFindingFilters: true })
     expect(wrapper.get('[data-testid="conversation-classification-counts"]').text()).toBe('1 warning')
+    await wrapper.get('[data-testid="conversation-more-filters"]').trigger('click')
 
     await wrapper.get('[aria-label="Filter finding severity"]').setValue('warning')
     expect(streamThreads(wrapper)).toEqual(['The total can be negative.'])

@@ -5,10 +5,11 @@
 <template>
     <div class="page-view pr-review-page" role="main">
         <div class="header-stack">
-            <div ref="headerRowRef" class="header-row" :class="{ 'header-row--tabs-below': tabsBelow }">
-                <a ref="backLinkRef" class="back-link" :href="backHref" data-testid="pr-back-link" @click="goBack">← {{ backLabel }}</a>
-                <div ref="titleRowRef" class="pr-title-row">
-                    <h2 ref="titleRef" class="pr-title" :title="title" data-testid="pr-view-title">{{ title }}</h2>
+            <!-- First row: the back link, the title with its number and state, and the actions on the right. -->
+            <div class="header-row">
+                <a class="back-link" :href="backHref" data-testid="pr-back-link" @click="goBack">← {{ backLabel }}</a>
+                <div class="pr-title-row">
+                    <h2 class="pr-title" :title="title" data-testid="pr-view-title">{{ title }}</h2>
                     <span v-if="number != null" class="pr-number">#{{ number }}</span>
                     <span v-if="overview?.state" class="state-badge" :class="'state-' + overview.state" data-testid="pr-view-state">
                         {{ stateLabel(overview.state) }}
@@ -22,42 +23,18 @@
                     </span>
                     <PullRequestPausedMarker v-if="headerItem" :item="headerItem" />
                 </div>
-                <div v-if="overview" ref="tabsRef" class="pr-tabs" role="tablist" aria-label="Pull request sections" @keydown="onTabKeydown">
-                    <button
-                        v-for="tab in visibleTabs"
-                        :id="'pr-tab-' + tab.slug"
-                        :key="tab.id"
-                        type="button"
-                        role="tab"
-                        class="tab-btn pr-tab-btn"
-                        :class="{ 'tab-active': activeTab === tab.id }"
-                        :aria-selected="activeTab === tab.id"
-                        :aria-controls="'pr-panel-' + tab.slug"
-                        :tabindex="activeTab === tab.id ? 0 : -1"
-                        :data-testid="'pr-tab-' + tab.slug"
-                        @click="selectTab(tab.id)"
-                    >{{ tab.label }}<span v-if="tab.count" class="pr-tab-count" :title="tab.countTitle" data-testid="pr-tab-count">{{ tab.count }}</span></button>
-                </div>
-                <div ref="headerActionsRef" class="header-actions">
-                    <label v-if="clients.length > 1" class="client-select">
-                        <span class="client-select-label">Client</span>
-                        <select v-model="selectedClientId" data-testid="pr-client-select" aria-label="Client through which the pull request is shown">
-                            <option v-for="client in clients" :key="client.clientId" :value="client.clientId">
-                                {{ client.clientName }}{{ client.contentReadable ? '' : ' (elevation required)' }}
-                            </option>
-                        </select>
-                    </label>
+                <div class="header-actions">
                     <button
                         v-if="overview"
                         type="button"
-                        class="btn-ghost"
+                        class="btn-ghost header-icon-button"
                         data-testid="pr-view-refresh"
                         :disabled="refreshing || refreshBlocked"
-                        title="Read the pull request and its conversation from the provider again"
+                        :title="refreshing ? 'Refreshing…' : 'Read the pull request and its conversation from the provider again'"
+                        :aria-label="refreshing ? 'Refreshing' : 'Refresh'"
                         @click="refresh"
                     >
-                        <i class="fi fi-rr-refresh" aria-hidden="true"></i>
-                        {{ refreshing ? 'Refreshing…' : 'Refresh' }}
+                        <i class="fi fi-rr-refresh" :class="{ 'header-icon-spin': refreshing }" aria-hidden="true"></i>
                     </button>
                     <PullRequestRowActions
                         v-if="headerItem"
@@ -125,39 +102,70 @@
                     />
                 </div>
             </div>
-            <div v-if="overview" class="pr-meta-row" data-testid="pr-view-meta">
-                <span class="pr-origin">
-                    <span class="pr-repo">{{ overview.repositoryPath }}</span>
-                    <span v-if="overview.sourceBranch || overview.targetBranch" class="pr-branches" data-testid="pr-view-branches" :title="`${overview.sourceBranch ?? '—'} → ${overview.targetBranch ?? '—'}`">
-                        <code>{{ overview.sourceBranch ?? '—' }}</code> → <code>{{ overview.targetBranch ?? '—' }}</code>
+            <!--
+                Second row, one muted line: where the pull request comes from, its merge status, build and votes, and on
+                the right the client, the account and the link to the provider. The client selector also stands while
+                the overview loads or after its read failed, so the user can switch to another client.
+            -->
+            <div v-if="overview || clients.length > 1" class="pr-meta-row" data-testid="pr-view-meta">
+                <template v-if="overview">
+                    <span class="pr-origin">
+                        <span class="pr-repo" :title="overview.repositoryPath">{{ overview.repositoryPath }}</span>
+                        <span v-if="overview.sourceBranch || overview.targetBranch" class="pr-branches" data-testid="pr-view-branches" :title="`${overview.sourceBranch ?? '—'} → ${overview.targetBranch ?? '—'}`">
+                            <code>{{ overview.sourceBranch ?? '—' }}</code> → <code>{{ overview.targetBranch ?? '—' }}</code>
+                        </span>
+                        <span v-if="overview.author" class="pr-author" :title="overview.author.displayName">by {{ overview.author.displayName }}</span>
                     </span>
-                    <span v-if="overview.author" class="pr-author">by {{ overview.author.displayName }}</span>
-                </span>
-                <PullRequestReadinessLine
-                    :actions="actions"
-                    :merge="merge"
-                    :state-actions="stateActions"
-                    @load-new-commits="loadNewCommits"
-                />
-                <!-- The checks of the readiness cover the build, so the build of the list stands only without them. -->
-                <span v-if="buildShown" class="pr-chip pr-build">
-                    <i :class="buildStatusIcon(overview.buildStatus)" aria-hidden="true"></i> {{ buildStatusLabel(overview.buildStatus) }}
-                </span>
-                <span v-if="votesShown" class="pr-chip pr-votes" :title="reviewersTitle(overview.reviewers)" data-testid="pr-view-votes">
-                    {{ voteSummaryLabel(overview.votes) }}
-                </span>
+                    <PullRequestReadinessLine
+                        :actions="actions"
+                        :merge="merge"
+                        :state-actions="stateActions"
+                        @load-new-commits="loadNewCommits"
+                    />
+                    <!-- The checks of the readiness cover the build, so the build of the list stands only without them. -->
+                    <span
+                        v-if="buildShown"
+                        class="pr-chip pr-build"
+                        :class="'build-' + overview.buildStatus"
+                        role="img"
+                        :title="buildStatusLabel(overview.buildStatus)"
+                        :aria-label="buildStatusLabel(overview.buildStatus)"
+                        data-testid="pr-view-build"
+                    >
+                        <i :class="buildStatusIcon(overview.buildStatus)" aria-hidden="true"></i>
+                    </span>
+                    <span v-if="votesShown" class="pr-chip pr-votes" :title="reviewersTitle(overview.reviewers)" data-testid="pr-view-votes">
+                        {{ voteSummaryLabel(overview.votes) }}
+                    </span>
+                </template>
                 <span class="pr-meta-end">
-                    <PullRequestAccountMenu :comments="comments" :actions="actions" :merge="merge" />
-                    <a
-                        v-if="overview.webUrl"
-                        class="pr-provider-link"
-                        :href="overview.webUrl"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-testid="pr-view-provider-link"
-                    >Open in {{ providerLabel(overview.identity.provider) }} ↗</a>
+                    <select
+                        v-if="clients.length > 1"
+                        v-model="selectedClientId"
+                        class="client-select"
+                        data-testid="pr-client-select"
+                        aria-label="Client through which the pull request is shown"
+                        title="Client through which the pull request is shown"
+                    >
+                        <option v-for="client in clients" :key="client.clientId" :value="client.clientId">
+                            {{ client.clientName }}{{ client.contentReadable ? '' : ' (elevation required)' }}
+                        </option>
+                    </select>
+                    <template v-if="overview">
+                        <PullRequestAccountMenu :comments="comments" :actions="actions" :merge="merge" />
+                        <a
+                            v-if="overview.webUrl"
+                            class="pr-provider-link"
+                            :href="overview.webUrl"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            :title="`Open in ${providerLabel(overview.identity.provider)}`"
+                            :aria-label="`Open in ${providerLabel(overview.identity.provider)}`"
+                            data-testid="pr-view-provider-link"
+                        ><i class="fi fi-rr-arrow-up-right-from-square" aria-hidden="true"></i></a>
+                    </template>
                 </span>
-                <span v-if="overview.source === 'reviewJob'" class="pr-source-note">
+                <span v-if="overview?.source === 'reviewJob'" class="pr-source-note">
                     The pull request list of this client does not list the pull request. The title and the branches come from the newest review job.
                 </span>
             </div>
@@ -176,16 +184,14 @@
             <p v-if="blockError" class="error block-error">{{ blockError }}</p>
 
             <!--
-                The one place a person is told the pull request has moved on. Automatic triggers review only
-                the first increment, so without this the branch sits ahead of its review with nothing saying so.
+                The one place a person is told the pull request has moved on. Automatic triggers review only the first
+                increment, so without this notice the branch is ahead of its review without a hint. The notice takes one
+                line; the detail ends with an ellipsis when the line is full, and its title holds the whole text.
             -->
-            <div v-if="pendingReview" class="pending-review" role="status">
-                <div class="pending-review__text">
-                    <strong>New commits since the last review.</strong>
-                    <span>
-                        {{ pendingReviewDescription }}
-                    </span>
-                </div>
+            <div v-if="pendingReview" class="pending-review" role="status" data-testid="pr-pending-review">
+                <i class="fi fi-rr-info pending-review__icon" aria-hidden="true"></i>
+                <strong class="pending-review__label">New commits since the last review.</strong>
+                <span class="pending-review__detail" :title="pendingReviewDescription">{{ pendingReviewDescription }}</span>
                 <button
                     v-if="canRequestReview"
                     type="button"
@@ -193,12 +199,30 @@
                     :disabled="requestingReview"
                     @click="requestReview()"
                 >
-                    <i class="fi fi-rr-play"></i>
+                    <i class="fi fi-rr-play" aria-hidden="true"></i>
                     {{ requestingReview ? 'Requesting…' : 'Review current state' }}
                 </button>
             </div>
             <p v-if="requestReviewMessage" class="pending-review__result">{{ requestReviewMessage }}</p>
             <p v-if="requestReviewError" class="error">{{ requestReviewError }}</p>
+
+            <!-- The tabs take their own row below the header, apart from the actions. -->
+                <div v-if="overview" class="pr-tabs" role="tablist" aria-label="Pull request sections" @keydown="onTabKeydown">
+                    <button
+                        v-for="tab in visibleTabs"
+                        :id="'pr-tab-' + tab.slug"
+                        :key="tab.id"
+                        type="button"
+                        role="tab"
+                        class="tab-btn pr-tab-btn"
+                        :class="{ 'tab-active': activeTab === tab.id }"
+                        :aria-selected="activeTab === tab.id"
+                        :aria-controls="'pr-panel-' + tab.slug"
+                        :tabindex="activeTab === tab.id ? 0 : -1"
+                        :data-testid="'pr-tab-' + tab.slug"
+                        @click="selectTab(tab.id)"
+                    >{{ tab.label }}<span v-if="tab.count" class="pr-tab-count" :title="tab.countTitle" data-testid="pr-tab-count">{{ tab.count }}</span></button>
+                </div>
         </div>
 
         <p v-if="loading && !overview" class="loading">Loading…</p>
@@ -359,7 +383,6 @@ import { usePullRequestMerge } from '@/features/pull-requests/usePullRequestMerg
 import { usePullRequestStateActions } from '@/features/pull-requests/usePullRequestStateActions'
 import { usePullRequestReviewDrafts } from '@/features/pull-requests/usePullRequestReviewDrafts'
 import { usePullRequestConversation } from '@/features/pull-requests/usePullRequestConversation'
-import { usePullRequestHeaderLayout } from '@/features/pull-requests/usePullRequestHeaderLayout'
 import type { PullRequestRowMessage } from '@/features/pull-requests/usePullRequestRowMessages'
 import PullRequestChangesTab from '@/features/pull-requests/components/PullRequestChangesTab.vue'
 import PullRequestCommitsTab from '@/features/pull-requests/components/PullRequestCommitsTab.vue'
@@ -435,12 +458,6 @@ let overviewPollTimer: ReturnType<typeof setTimeout> | null = null
 let unmounted = false
 
 const title = computed(() => overview.value?.title || (number.value != null ? `Pull request #${number.value}` : 'Pull request'))
-const headerRowRef = ref<HTMLElement>()
-const backLinkRef = ref<HTMLElement>()
-const titleRowRef = ref<HTMLElement>()
-const titleRef = ref<HTMLElement>()
-const tabsRef = ref<HTMLElement>()
-const headerActionsRef = ref<HTMLElement>()
 
 // The same rule as the top-level Code Quality area: client access, which this whole view already requires, plus the
 // licence.
@@ -1330,7 +1347,6 @@ async function refreshListAndReload(): Promise<void> {
     }
 }
 
-// The layout of the header watches the tabs, whose labels use values that the code above declares.
 const buildShown = computed(() => {
     const readiness = actions.access.value?.readiness
     // After a failed read the readiness line shows the failure, so the build of the list stands again.
@@ -1339,10 +1355,6 @@ const buildShown = computed(() => {
         && !readiness?.checksState && !readiness?.blockers.some((blocker) => blocker.kind === 'checks')
 })
 const votesShown = computed(() => overview.value?.source === 'index' && overview.value.votes !== 'none')
-const { tabsBelow } = usePullRequestHeaderLayout(
-    { row: headerRowRef, back: backLinkRef, titleRow: titleRowRef, title: titleRef, tabs: tabsRef, controls: headerActionsRef },
-    [title, visibleTabs],
-)
 </script>
 
 <style scoped>
@@ -1431,11 +1443,23 @@ const { tabsBelow } = usePullRequestHeaderLayout(
     flex-wrap: wrap;
 }
 
-/* When the tabs do not fit beside a readable title, they form a second row below the title, the state and the
- * controls. usePullRequestHeaderLayout decides this from the widths of the parts. */
-.header-row--tabs-below .pr-tabs {
-    order: 1;
-    flex: 0 0 100%;
+/* The refresh button shows an icon; its title and accessible name state the action. */
+.header-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.3rem 0.45rem;
+    line-height: 1;
+}
+
+.header-icon-spin {
+    animation: header-icon-spin 1s linear infinite;
+}
+
+@keyframes header-icon-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .block-error {
@@ -1449,29 +1473,39 @@ const { tabsBelow } = usePullRequestHeaderLayout(
     flex-wrap: nowrap;
 }
 
+/* The notice takes one line. When the label and the action do not fit beside each other, the action wraps to a second
+ * line, so a narrow viewport does not clip it. */
 .pending-review {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
     flex-wrap: wrap;
-    margin-top: 0.75rem;
-    padding: 0.65rem 0.9rem;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.4rem;
+    padding: 0.25rem 0.35rem 0.25rem 0.6rem;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-xs);
     background: var(--color-accent-soft);
-}
-
-.pending-review__text {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    font-size: 0.85rem;
-}
-
-.pending-review__text span {
-    color: var(--color-text-muted);
     font-size: 0.8rem;
+}
+
+.pending-review__icon {
+    flex: 0 0 auto;
+    color: var(--color-accent);
+}
+
+.pending-review__label {
+    flex: 0 0 auto;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.pending-review__detail {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .pending-review__action {
@@ -1479,9 +1513,11 @@ const { tabsBelow } = usePullRequestHeaderLayout(
     align-items: center;
     gap: 0.4rem;
     font: inherit;
-    font-size: 0.82rem;
+    flex: 0 0 auto;
+    margin-left: auto;
+    font-size: 0.78rem;
     font-weight: 600;
-    padding: 0.4rem 0.85rem;
+    padding: 0.2rem 0.65rem;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-xs);
     background: var(--color-surface);
@@ -1543,7 +1579,7 @@ const { tabsBelow } = usePullRequestHeaderLayout(
     gap: 0.3rem;
     min-width: 0;
     overflow-x: auto;
-    margin: 0;
+    margin: 0.5rem 0 0;
     padding: 2px;
 }
 @media (max-width: 700px) {
@@ -1553,14 +1589,18 @@ const { tabsBelow } = usePullRequestHeaderLayout(
     .header-row {
         gap: 0.35rem 0.6rem;
     }
-    .pr-tabs {
-        order: 2;
-        width: 100%;
-    }
     /* The title shrinks with an ellipsis, so the back link, the title and the actions share the first line. */
     .pr-title-row {
         flex: 1 1 0;
         flex-wrap: nowrap;
+    }
+    /* The label wraps, and the detail takes a line of its own below it. */
+    .pending-review__label {
+        flex: 1 1 auto;
+        white-space: normal;
+    }
+    .pending-review__detail {
+        flex-basis: 100%;
     }
 }
 
@@ -1568,8 +1608,8 @@ const { tabsBelow } = usePullRequestHeaderLayout(
     flex: 0 0 auto;
     margin: 0;
     white-space: nowrap;
-    padding: 0.55rem 1.1rem;
-    font-size: 0.95rem;
+    padding: 0.35rem 0.9rem;
+    font-size: 0.85rem;
     font-weight: 600;
 }
 .pr-tab-count {
@@ -1582,17 +1622,11 @@ const { tabsBelow } = usePullRequestHeaderLayout(
     font-variant-numeric: tabular-nums;
 }
 
-/* The title row takes the width that the back link, the tabs and the controls leave, up to the width of its content, and
- * a longer title ends with an ellipsis. Beside the tabs the title keeps at least 40 characters, because the tabs move
- * below the title before it gets shorter. When the tabs stand below, the title row keeps at least 12rem for the number
- * and the badges, and on a narrower window the controls move below the title. */
+/* The title row takes the width that the back link and the controls leave, and a longer title ends with an ellipsis.
+ * The title row keeps at least 12rem for the number and the badges; on a narrower window the controls move below the
+ * title. */
 .pr-title-row {
     flex: 1 1 0;
-    min-width: 0;
-    max-width: max-content;
-}
-
-.header-row--tabs-below .pr-title-row {
     min-width: 12rem;
 }
 
@@ -1602,7 +1636,6 @@ const { tabsBelow } = usePullRequestHeaderLayout(
 
 .pr-title-row h2.pr-title {
     min-width: 0;
-    max-width: 40rem;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -1651,22 +1684,15 @@ const { tabsBelow } = usePullRequestHeaderLayout(
     margin-left: 0;
 }
 
-/* The margin of the global label rule would move the select above the middle of the other controls. */
+/* The client select stands compact at the right end of the second row. */
 .client-select {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
+    width: auto;
+    max-width: 12rem;
+    min-height: 0;
     margin: 0;
-    font-size: 0.8rem;
-}
-
-.client-select-label {
-    color: var(--color-text-muted);
-}
-
-.client-select select {
     font: inherit;
-    padding: 0.25rem 0.4rem;
+    font-size: 0.78rem;
+    padding: 0.15rem 1.4rem 0.15rem 0.4rem;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-xs);
     background: var(--color-surface);
@@ -1678,23 +1704,26 @@ const { tabsBelow } = usePullRequestHeaderLayout(
     align-items: center;
     gap: 0.4rem 0.5rem;
     flex-wrap: wrap;
-    margin-top: 0.5rem;
+    margin-top: 0.3rem;
     font-size: 0.8rem;
     color: var(--color-text-muted);
 }
 
 .pr-origin {
     display: inline-flex;
+    flex: 0 1 auto;
     align-items: baseline;
-    gap: 0.75rem;
+    gap: 0.6rem;
     min-width: 0;
-    margin-right: 0.5rem;
+    margin-right: 0.25rem;
+    white-space: nowrap;
 }
 
 .pr-repo {
-    flex: 0 0 auto;
-    color: var(--color-text);
-    font-weight: 600;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* A long branch name ends with an ellipsis, and its title holds the full names. */
@@ -1711,7 +1740,11 @@ const { tabsBelow } = usePullRequestHeaderLayout(
 }
 
 .pr-author {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .pr-chip {
@@ -1727,18 +1760,34 @@ const { tabsBelow } = usePullRequestHeaderLayout(
 .pr-meta-end {
     display: inline-flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.5rem;
     margin-left: auto;
 }
 
 .pr-provider-link {
-    color: var(--color-accent);
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.3rem;
+    border-radius: var(--radius-xs);
+    color: var(--color-text-muted);
     text-decoration: none;
-    white-space: nowrap;
 }
 
-.pr-provider-link:hover {
-    text-decoration: underline;
+.pr-provider-link:hover,
+.pr-provider-link:focus-visible {
+    color: var(--color-accent);
+}
+
+.build-succeeded {
+    color: var(--color-success);
+}
+
+.build-failed {
+    color: var(--color-danger);
+}
+
+.build-pending {
+    color: var(--color-warning);
 }
 
 .pr-source-note {

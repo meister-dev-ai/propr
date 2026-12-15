@@ -222,9 +222,28 @@ public sealed class ChatAvailabilityServiceTests
         Assert.Equal(model.Id, listed.Id);
         Assert.Equal("gpt-chat", listed.Name);
         Assert.True(listed.IsDefault);
+        Assert.Equal(ChatPrompt.DefaultContextTokens, listed.ContextTokens);
         Assert.Equal(new ChatScopeSummary(1, 2, 0), answer.Scope);
         Assert.Equal(14, answer.RetentionDays);
         Assert.Equal(ChatInstallationOptions.MaxMessageCharacters, answer.MaxMessageCharacters);
+    }
+
+    // The chat shows the input of the last model call as a share of the input tokens that the model accepts.
+    [Theory]
+    [InlineData(200_000, 400_000, 200_000)]
+    [InlineData(null, 400_000, 400_000)]
+    public async Task AModelNamesTheInputTokensThatItAccepts(int? maxInputTokens, int? maxContextTokens, int expected)
+    {
+        this.GivenClient(ChatPolicy.Allowed);
+        this.GivenRole(ClientRole.ClientUser);
+        this.GivenScope();
+        var model = Model("gpt-chat") with { MaxInputTokens = maxInputTokens, MaxContextTokens = maxContextTokens };
+        var connection = ClientConnection(model);
+        this.GivenModels(connection, new ChatModelUseRow(model.Id, connection.Id, true, null));
+
+        var answer = await this.Sut().GetAsync(ClientId, UserId);
+
+        Assert.Equal(expected, Assert.Single(answer!.Models).ContextTokens);
     }
 
     // The memberships of the caller list another client of the tenant; that membership gives no chat in this client.

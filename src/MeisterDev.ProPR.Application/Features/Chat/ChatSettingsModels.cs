@@ -213,13 +213,17 @@ public sealed record ChatAccess(ChatClientContext Client, Guid? UserId, string? 
 /// <param name="IsDefault">Whether the model is the default chat model of the client.</param>
 /// <param name="ConnectionId">The AI connection of the model.</param>
 /// <param name="ConnectionName">The name of the AI connection.</param>
+/// <param name="ContextTokens">
+///     The input tokens that the model accepts. The chat shows the input of the last model call as a share of this window.
+/// </param>
 public sealed record ChatAvailableModel(
     Guid Id,
     string Name,
     string ProviderFamily,
     bool IsDefault,
     Guid ConnectionId,
-    string ConnectionName);
+    string ConnectionName,
+    int ContextTokens);
 
 /// <summary>The extent of the chat scope of a client at the time of the request.</summary>
 /// <param name="ScmScopes">The number of enabled SCM scopes in the chat scope.</param>

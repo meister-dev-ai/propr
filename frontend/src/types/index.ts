@@ -34035,6 +34035,11 @@ export interface components {
             connectionId?: string;
             /** @description The name of the AI connection. */
             connectionName?: string | null;
+            /**
+             * Format: int32
+             * @description The input tokens that the model accepts. The chat shows the input of the last model call as a share of this window.
+             */
+            contextTokens?: number;
         };
         /** @description A skill that a user can select for a message, and that the model can load. */
         ChatAvailableSkill: {

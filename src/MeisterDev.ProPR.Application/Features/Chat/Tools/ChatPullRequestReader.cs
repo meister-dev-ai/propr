@@ -4,6 +4,8 @@
 
 using MeisterDev.ProPR.Application.Features.PullRequestIndex;
 using MeisterDev.ProPR.Application.Features.PullRequestView;
+using MeisterDev.ProPR.Application.Interfaces;
+using MeisterDev.ProPR.Domain.ValueObjects;
 
 namespace MeisterDev.ProPR.Application.Features.Chat.Tools;
 
@@ -53,11 +55,24 @@ public interface IChatPullRequestReader
     /// <param name="limit">The most reviews.</param>
     /// <param name="ct">Cancellation token.</param>
     Task<PullRequestViewReviews> ListReviewsAsync(ChatToolContext context, PullRequestIdentity pullRequest, int limit, CancellationToken ct = default);
+
+    /// <summary>
+    ///     Reads the stored result of a review job of the client: the findings that the review kept and the findings that
+    ///     verification or the final gate withheld. Returns null when the job does not exist, belongs to another client or has
+    ///     no result.
+    /// </summary>
+    /// <param name="context">The caller of the tools.</param>
+    /// <param name="jobId">The review job, as <see cref="ListReviewsAsync" /> lists it.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task<ReviewResult?> GetReviewResultAsync(ChatToolContext context, Guid jobId, CancellationToken ct = default);
 }
 
 /// <summary>Reads the pull requests through the services of the Pull Requests tab and the PR view.</summary>
-public sealed class ChatPullRequestReader(PullRequestHubService hub, PullRequestViewContentService content, PullRequestViewService views)
-    : IChatPullRequestReader
+public sealed class ChatPullRequestReader(
+    PullRequestHubService hub,
+    PullRequestViewContentService content,
+    PullRequestViewService views,
+    IJobRepository jobs) : IChatPullRequestReader
 {
     /// <inheritdoc />
     public Task<PullRequestHubList> ListAsync(ChatToolContext context, PullRequestHubQuery query, CancellationToken ct = default)
@@ -109,6 +124,14 @@ public sealed class ChatPullRequestReader(PullRequestHubService hub, PullRequest
     {
         ArgumentNullException.ThrowIfNull(context);
         return views.ListReviewsAsync(CallerOf(context), pullRequest, null, 1, limit, ct);
+    }
+
+    /// <inheritdoc />
+    public Task<ReviewResult?> GetReviewResultAsync(ChatToolContext context, Guid jobId, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var job = jobs.GetById(jobId);
+        return Task.FromResult(job is not null && job.ClientId == context.Client.ClientId ? job.Result : null);
     }
 
     // The caller reaches the client of the conversation only, also when the user has roles in other clients.

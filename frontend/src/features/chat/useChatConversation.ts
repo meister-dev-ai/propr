@@ -3,6 +3,7 @@
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
 import { computed, ref, shallowRef } from 'vue'
+import type { ChatTurnUsage } from '@/features/chat/chatContextMeter'
 import type { ChatTurnEvent } from '@/features/chat/chatStream'
 import { applyTurnEvent, endNote, newLiveTurn, turnsOf, type ChatLiveTurn, type ChatTurnSetup, type ChatTurnView } from '@/features/chat/chatTurns'
 import { followChatTurn, type ChatTurnFollower } from '@/features/chat/useChatTurnEvents'
@@ -107,13 +108,18 @@ export function useChatConversation(onFollowedEnd: (followed: ChatFollowedTurn, 
     }]
   })
   const active = computed(() => live.value !== null)
-  /** The tokens and the cost of the model calls of the last turn, or null before the first answer. */
-  const lastUsage = computed(() => {
+  /**
+   * The tokens and the cost of the model calls of the last turn, or null before the first answer. The input of the last call
+   * holds the whole conversation that the model read, so it measures how much of the context window the conversation fills.
+   */
+  const lastUsage = computed<ChatTurnUsage | null>(() => {
     const turnId = messages.value.findLast(message => message.usage)?.turnId
     if (!turnId) return null
     const calls = messages.value.flatMap(message => (message.turnId === turnId && message.usage ? [message.usage] : []))
     const costs = calls.flatMap(call => (call.costUsd === null ? [] : [call.costUsd]))
     return {
+      calls: calls.length,
+      lastCallInputTokens: calls[calls.length - 1]!.inputTokens,
       inputTokens: calls.reduce((sum, call) => sum + call.inputTokens, 0),
       outputTokens: calls.reduce((sum, call) => sum + call.outputTokens, 0),
       // Without the price of one call, the cost of the answer is not known.

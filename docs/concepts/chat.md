@@ -267,7 +267,8 @@ The model reads the pull requests and the repositories of the client with these 
 | `get_pull_request_conversation` | The threads, comments and review summaries of one pull request with author, time, file, line and status. The model can limit the result to threads with an open status or to threads with a comment of ProPR. If ProPR cannot read from the provider, the result holds the threads that ProPR retained and the reason. |
 | `list_pull_request_files` | Up to 300 changed files of one pull request per call with the kind of the change and, where the provider lists them, the numbers of added and deleted lines. |
 | `get_pull_request_file_diff` | The diff of one changed file at the current head commit of the pull request. |
-| `get_propr_reviews` | The newest 10 ProPR reviews of one pull request in the client, with status, times, head commit and number of findings. The findings themselves are comments in the conversation of the pull request. |
+| `get_propr_reviews` | The newest 10 ProPR reviews of one pull request in the client, with identifier, status, times, head commit and number of findings. |
+| `get_propr_review_findings` | The findings that ProPR stored for one review of a pull request, by default for the newest completed review. Each finding has a key that stays the same for the review, its file and line, its text, classification, kinds, risk with impact and likelihood, confidence with its reason and the pass that found it. A published finding carries the key of its thread. A finding that verification or the final gate withheld carries the reason, and the result holds it for users whose role shows the trace of a review in the console. The model can limit the result to published, not posted or withheld findings. |
 | `get_file_tree` | Up to 2,000 paths of the files of a repository, optionally below a path prefix. |
 | `get_file_content` | The lines of a file with their numbers, optionally from a first to a last line. For a symbolic link, the result holds the path of its target. ProPR refuses a file with a binary format and a file above the file size limit of the tenant. For a tenant without a limit, `AI_MAX_FILE_SIZE_BYTES` applies. |
 | `search_code` | Up to 50 lines that contain a text or an identifier or that match a regular expression, with path and line number. |
@@ -286,8 +287,8 @@ offers the tools `use_skill`, `read_skill_file` and `get_repository_instructions
 files or bound instructions. A message with an agent has only the tools of the tool groups of the agent in addition to
 these three. The tools that prepare comments need the capabilities `ai-tasks` and `pull-request-actions`.
 
-ProPR returns a long conversation, a long diff, a long file or a long text of a skill in parts, and the model calls the
-tool again for the next part. The later parts of a conversation or a diff come from the text that ProPR read for the
+ProPR returns a long conversation, a long list of findings, a long diff, a long file or a long text of a skill in parts, and the model calls the
+tool again for the next part. The later parts of a conversation, a list of findings or a diff come from the text that ProPR read for the
 first part, also when someone comments or pushes in between. The same applies to a long list of changed files, which
 continues with a further call. The variable `CHAT_MAX_TOOL_RESULT_CHARACTERS` sets the length of a result.
 

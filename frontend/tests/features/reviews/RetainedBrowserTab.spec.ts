@@ -531,6 +531,40 @@ describe.each(sources.all)('RetainedBrowserTab with the $name', (source) => {
     reopened.unmount()
   })
 
+  it('keeps the search and the findings filter visible and the finding metadata filters in the panel with chips', async () => {
+    getMock.mockImplementation((path: string) => Promise.resolve(okResponse(
+      path.endsWith('/files') ? [{ filePath: 'src/Auth.ts' }, { filePath: 'src/Cache.ts' }] : [],
+    )))
+    const wrapper = await mountWithLoadedData()
+    expect(wrapper.find('[data-testid="browser-more-filters"]').exists()).toBe(false)
+    const finding = {
+      id: 'f1', clientId: 'client-1', repositoryId: 'repo-a', pullRequestId: 42, jobId: 'job-1',
+      filePath: 'src/Auth.ts', lineNumber: 7, severity: 'Warning', message: 'Validate the token.',
+      coreTags: ['security'], disposition: null, rejectionReason: null,
+      providerThreadId: 'thread-1', observedAt: '2026-01-01T00:00:00Z',
+    }
+    await wrapper.setProps({ findings: [finding], showFindingFilters: true })
+
+    expect(wrapper.find('input[aria-label="Search files"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="browser-presence-filter"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="Filter finding kinds"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="browser-file-count"]').text()).toBe('2 / 2')
+
+    await wrapper.get('[data-testid="browser-more-filters"]').trigger('click')
+    await wrapper.get('[aria-label="Filter finding kinds"]').setValue('security')
+    await wrapper.get('[aria-label="Filter finding outcomes"]').setValue('falsepositive')
+    const chips = () => wrapper.findAll('[data-testid="browser-more-filters-chip"]')
+    expect(chips().map(chip => chip.text())).toEqual(['Kind: Security', 'Outcome: False positive'])
+    expect(wrapper.get('[data-testid="browser-more-filters-count"]').text()).toBe('2')
+
+    await chips()[1]!.trigger('click')
+    expect(chips().map(chip => chip.text())).toEqual(['Kind: Security'])
+    expect(wrapper.get('[data-testid="browser-file-count"]').text()).toBe('1 / 2')
+    await wrapper.get('[data-testid="browser-clear-filters"]').trigger('click')
+    expect(chips()).toHaveLength(0)
+    wrapper.unmount()
+  })
+
   it('identifies a refresh and retained metadata after a refresh failure', async () => {
     getMock.mockImplementation((path: string) => Promise.resolve(okResponse(
       path.endsWith('/files') ? [{ filePath: 'src/Auth.ts' }] : [],

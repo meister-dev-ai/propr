@@ -40,7 +40,7 @@ public sealed class RepositoryChatTools(
     public const int MaxListedPaths = 2_000;
 
     private const string RefDescription =
-        "The branch. Without it, the tool reads the default branch, and in a conversation about a pull request the head of that pull request.";
+        "The name of a branch. Without it, the tool reads the default branch, and in a conversation about a pull request the head of that pull request. The tool cannot read a single commit. The head commit of the pull request reads the same as no ref.";
 
     private const string PathPrefixDescription = "The start of the paths to include, such as src/checkout/.";
 
@@ -269,7 +269,7 @@ public sealed class RepositoryChatTools(
     private Task<ChatToolAnswer> ReadAsync(
         string tool,
         string repository,
-        string? branch,
+        string? reference,
         CancellationToken ct,
         Func<ChatScopeRepository, IChatRepositoryFiles, Task<ChatToolAnswer>> read) =>
         GuardAsync(
@@ -281,28 +281,64 @@ public sealed class RepositoryChatTools(
                     return refusal!;
                 }
 
-                var wanted = string.IsNullOrWhiteSpace(branch) ? null : branch.Trim();
-                var files = this._opened.GetValueOrDefault((resolved.Path, wanted)) ?? this.OpenedAt(resolved, wanted);
-                if (files is null)
+                var wanted = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim();
+                IChatRepositoryFiles? head = null;
+                if (wanted is not null && IsCommitId(wanted) && this.IsOfThePullRequest(resolved))
                 {
-                    var opening = await this.OpenAsync(resolved, wanted, ct).ConfigureAwait(false);
-                    if (opening.Files is null)
+                    // The model can take the head commit of the pull request from another result, such as the list of reviews, and
+                    // pass it as ref. The checkout resolves branches and the head of the pull request by name, so this commit is
+                    // read as the head of the pull request.
+                    var opening = await this.FilesAsync(resolved, null, ct).ConfigureAwait(false);
+                    head = opening.Files;
+                    if (head is null && opening.Failure != ChatRepositoryFailure.ReferenceNotFound)
                     {
-                        return this.Unavailable(opening.Failure, resolved, wanted);
+                        return this.Unavailable(opening.Failure, resolved, null, null);
                     }
 
-                    // A call without ref learns only now which branch it reads, and an earlier call can have opened this branch.
-                    files = this.OpenedAt(resolved, opening.Files.Branch);
-                    if (files is not null)
+                    if (head is not null && head.CommitSha.StartsWith(wanted, StringComparison.OrdinalIgnoreCase))
                     {
-                        opening.Files.Dispose();
+                        this._opened[(resolved.Path, wanted)] = head;
+                        return await read(resolved, head).ConfigureAwait(false);
                     }
-
-                    files = this._opened[(resolved.Path, wanted)] = files ?? opening.Files;
                 }
 
-                return await read(resolved, files).ConfigureAwait(false);
+                var (files, failure) = await this.FilesAsync(resolved, wanted, ct).ConfigureAwait(false);
+                return files is null ? this.Unavailable(failure, resolved, wanted, head) : await read(resolved, files).ConfigureAwait(false);
             });
+
+    // The files of the branch, or of the default branch or the pull request without a branch, which the run opens at its first
+    // use.
+    private async Task<(IChatRepositoryFiles? Files, ChatRepositoryFailure? Failure)> FilesAsync(
+        ChatScopeRepository repository,
+        string? branch,
+        CancellationToken ct)
+    {
+        var files = this._opened.GetValueOrDefault((repository.Path, branch)) ?? this.OpenedAt(repository, branch);
+        if (files is not null)
+        {
+            return (files, null);
+        }
+
+        var opening = await this.OpenAsync(repository, branch, ct).ConfigureAwait(false);
+        if (opening.Files is null)
+        {
+            return (null, opening.Failure);
+        }
+
+        // A call without ref learns only now which branch it reads, and an earlier call can have opened this branch.
+        files = this.OpenedAt(repository, opening.Files.Branch);
+        if (files is not null)
+        {
+            opening.Files.Dispose();
+        }
+
+        return (this._opened[(repository.Path, branch)] = files ?? opening.Files, null);
+    }
+
+    // A commit id in full or abbreviated form, for SHA-1 and SHA-256 repositories. A branch can carry such a name, so the
+    // tools still try it as a branch.
+    private static bool IsCommitId(string reference) =>
+        reference.Length is >= 7 and <= 64 && reference.All(char.IsAsciiHexDigit);
 
     // The files of a branch that an earlier call of the run opened, with or without the name of the branch.
     private IChatRepositoryFiles? OpenedAt(ChatScopeRepository repository, string? branch) =>
@@ -335,22 +371,31 @@ public sealed class RepositoryChatTools(
         context.PullRequest is { } pullRequest
         && scope.FindRepository(pullRequest.Provider, pullRequest.HostBaseUrl, pullRequest.RepositoryId)?.Path == repository.Path;
 
-    private ChatToolAnswer Unavailable(ChatRepositoryFailure? failure, ChatScopeRepository repository, string? branch) => failure switch
-    {
-        ChatRepositoryFailure.ReferenceNotFound when branch is not null =>
-            ChatToolAnswer.Failed($"The repository {repository.Path} has no branch {Cut(branch, MaxEchoedCharacters)}."),
-        ChatRepositoryFailure.ReferenceNotFound when this.IsOfThePullRequest(repository) =>
-            ChatToolAnswer.Failed(
-                $"{repository.Path} does not hold the head of pull request #{Number(context.PullRequest!.Number)}. Its source branch was deleted or belongs to a fork. Use ref to read a branch."),
-        ChatRepositoryFailure.ReferenceNotFound => ChatToolAnswer.Failed($"The repository {repository.Path} has no default branch with a commit."),
-        ChatRepositoryFailure.TooLarge => ChatToolAnswer.Failed(
-            $"The repository {repository.Path} is too large for the chat. It exceeds the repository size limit of {scope.ClientName}."),
-        ChatRepositoryFailure.StillCopying => ChatToolAnswer.Failed(
-            $"ProPR still copies the repository {repository.Path} for its first read. The copy continues in the background, so the user can ask again in a few minutes."),
-        ChatRepositoryFailure.Unsupported => ChatToolAnswer.Failed(
-            $"The connection of {scope.ClientName} does not allow ProPR to read the files of {repository.Path} with git."),
-        _ => ChatToolAnswer.Failed($"ProPR could not read the files of {repository.Path} from {repository.Provider}."),
-    };
+    private ChatToolAnswer Unavailable(ChatRepositoryFailure? failure, ChatScopeRepository repository, string? branch, IChatRepositoryFiles? head) =>
+        failure switch
+        {
+            ChatRepositoryFailure.ReferenceNotFound when branch is not null && IsCommitId(branch) =>
+                ChatToolAnswer.Failed(
+                    $"The repository {repository.Path} has no branch {Cut(branch, MaxEchoedCharacters)}, and the tools cannot read a single commit. Pass the name of a branch, or omit ref to read {this.DefaultReadOf(repository, head)}."),
+            ChatRepositoryFailure.ReferenceNotFound when branch is not null =>
+                ChatToolAnswer.Failed($"The repository {repository.Path} has no branch {Cut(branch, MaxEchoedCharacters)}."),
+            ChatRepositoryFailure.ReferenceNotFound when this.IsOfThePullRequest(repository) =>
+                ChatToolAnswer.Failed(
+                    $"{repository.Path} does not hold the head of pull request #{Number(context.PullRequest!.Number)}. Its source branch was deleted or belongs to a fork. Use ref to read a branch."),
+            ChatRepositoryFailure.ReferenceNotFound => ChatToolAnswer.Failed($"The repository {repository.Path} has no default branch with a commit."),
+            ChatRepositoryFailure.TooLarge => ChatToolAnswer.Failed(
+                $"The repository {repository.Path} is too large for the chat. It exceeds the repository size limit of {scope.ClientName}."),
+            ChatRepositoryFailure.StillCopying => ChatToolAnswer.Failed(
+                $"ProPR still copies the repository {repository.Path} for its first read. The copy continues in the background, so the user can ask again in a few minutes."),
+            ChatRepositoryFailure.Unsupported => ChatToolAnswer.Failed(
+                $"The connection of {scope.ClientName} does not allow ProPR to read the files of {repository.Path} with git."),
+            _ => ChatToolAnswer.Failed($"ProPR could not read the files of {repository.Path} from {repository.Provider}."),
+        };
+
+    private string DefaultReadOf(ChatScopeRepository repository, IChatRepositoryFiles? head) =>
+        !this.IsOfThePullRequest(repository) ? "the default branch"
+        : head is null ? $"the head of pull request #{Number(context.PullRequest!.Number)}"
+        : $"the head of pull request #{Number(context.PullRequest!.Number)} at commit {ShortSha(head)}";
 
     private ChatToolAnswer MatchesOf(
         ChatScopeRepository repository,

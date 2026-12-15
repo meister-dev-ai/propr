@@ -53,8 +53,11 @@ test('lists the open pull requests of all clients and filters them', async ({ pa
   await page.getByTestId('pull-requests-repository-panel').getByRole('checkbox', { name: 'acme/billing' }).uncheck()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('pull-requests-repository-panel')).toHaveCount(0)
+  await page.getByTestId('pull-requests-more-filters').click()
   await page.getByTestId('pull-requests-votes').selectOption('approved')
   await expect(rows).toHaveCount(1)
+  await expect(page.getByTestId('pull-requests-more-filters-count')).toHaveText('1')
+  await expect(page.getByTestId('pull-requests-more-filters-chip')).toHaveText('Votes: Approved')
   await expect(rows.first()).toContainText('Add the order history page')
 
   await page.getByTestId('pull-requests-clear-filters').click()
@@ -125,9 +128,10 @@ test('starts a review in the chosen client, stops it and marks the paused pull r
   expect(pageErrors).toEqual([])
 })
 
-// The review buttons and the link to the review view stay on one line in an actions column of fixed width, so the link
-// to the review view has the same position in every row, also in a row with a pause marker and a running review.
-test('keeps the actions of every row on one line and the link to the review view in one position', async ({ page }) => {
+// The review buttons and the link to the provider stay on one line in an actions column of fixed width, so the link to
+// the provider has the same position in every row, also in a row with a pause marker and a running review. Every row
+// has the same height, because the title and the second line of a row do not wrap.
+test('keeps the actions of every row on one line, the link to the provider in one position and the rows at one height', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await openPullRequests(page)
   const rows = page.getByTestId('pull-request-row')
@@ -147,7 +151,7 @@ test('keeps the actions of every row on one line and the link to the review view
     await expect(stopped.getByTestId('pull-request-start')).toBeVisible()
     const viewEdges: number[] = []
     for (const row of await rows.all()) {
-      const view = (await row.getByTestId('pull-request-view').boundingBox())!
+      const view = (await row.getByTestId('pull-request-provider-link').boundingBox())!
       viewEdges.push(Math.round(view.x + view.width))
       for (const action of await row.locator('[data-testid="pull-request-stop"], [data-testid="pull-request-start"]').all()) {
         const box = (await action.boundingBox())!
@@ -155,6 +159,8 @@ test('keeps the actions of every row on one line and the link to the review view
       }
     }
     expect(new Set(viewEdges).size).toBe(1)
+    const heights = await rows.evaluateAll((elements) => elements.map((element) => Math.round(element.getBoundingClientRect().height)))
+    expect(new Set(heights).size, heights.join(', ')).toBe(1)
     if (width === 1600) {
       // At 1600 pixels every author name of the mock data is shown in full on one line.
       for (const authorCell of await page.locator('td.pr-author').all()) {

@@ -94,39 +94,45 @@
                     {{ stateLabel(state) }}
                 </button>
             </div>
-            <label class="pr-filter">Provider
-                <select v-model="provider" aria-label="Filter by provider" data-testid="pull-requests-provider">
-                    <option value="">All</option>
-                    <option v-for="option in PROVIDERS" :key="option" :value="option">{{ providerLabel(option) }}</option>
-                </select>
-            </label>
-            <label class="pr-filter">Organization
-                <select v-model="owner" aria-label="Filter by organization" data-testid="pull-requests-owner">
-                    <option value="">All</option>
-                    <option v-for="option in ownerOptions" :key="option" :value="option">{{ option }}</option>
-                </select>
-            </label>
             <PullRequestMultiFilter v-model="repositories" label="Repository" :options="repositoryOptions" test-id="pull-requests-repository" />
             <PullRequestMultiFilter v-model="authors" label="Author" :options="authorOptions" test-id="pull-requests-author" />
-            <label class="pr-filter">Votes
-                <select v-model="vote" aria-label="Filter by votes" data-testid="pull-requests-votes">
-                    <option value="">All</option>
-                    <option v-for="option in VOTE_SUMMARIES" :key="option" :value="option">{{ voteSummaryLabel(option) }}</option>
-                </select>
-            </label>
-            <!-- Only Azure DevOps pull requests have area paths and teams, so the filters appear when the list offers one. -->
-            <label v-if="areaPathOptions.length > 0" class="pr-filter">Area path
-                <select v-model="areaPath" aria-label="Filter by area path" data-testid="pull-requests-area-path">
-                    <option value="">All</option>
-                    <option v-for="option in areaPathOptions" :key="option" :value="option">{{ option }}</option>
-                </select>
-            </label>
-            <label v-if="teamOptions.length > 0" class="pr-filter">Team
-                <select v-model="team" aria-label="Filter by team" data-testid="pull-requests-team">
-                    <option value="">All</option>
-                    <option v-for="option in teamOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
-                </select>
-            </label>
+            <!-- The filters that a list needs less often stand in a menu. Each active one shows as a chip that removes it. -->
+            <FilterPanelMenu label="More filters" test-id="pull-requests-more-filters" :chips="moreFilterChips" @remove="removeMoreFilter">
+                <label class="pr-filter">Provider
+                    <select v-model="provider" aria-label="Filter by provider" data-testid="pull-requests-provider">
+                        <option value="">All</option>
+                        <option v-for="option in PROVIDERS" :key="option" :value="option">{{ providerLabel(option) }}</option>
+                    </select>
+                </label>
+                <label class="pr-filter">Organization
+                    <select v-model="owner" aria-label="Filter by organization" data-testid="pull-requests-owner">
+                        <option value="">All</option>
+                        <option v-for="option in ownerOptions" :key="option" :value="option">{{ option }}</option>
+                    </select>
+                </label>
+                <label class="pr-filter">Votes
+                    <select v-model="vote" aria-label="Filter by votes" data-testid="pull-requests-votes">
+                        <option value="">All</option>
+                        <option v-for="option in VOTE_SUMMARIES" :key="option" :value="option">{{ voteSummaryLabel(option) }}</option>
+                    </select>
+                </label>
+                <!-- Only Azure DevOps pull requests have area paths and teams, so the filters appear when the list offers one. -->
+                <label v-if="areaPathOptions.length > 0" class="pr-filter">Area path
+                    <select v-model="areaPath" aria-label="Filter by area path" data-testid="pull-requests-area-path">
+                        <option value="">All</option>
+                        <option v-for="option in areaPathOptions" :key="option" :value="option">{{ option }}</option>
+                    </select>
+                </label>
+                <label v-if="teamOptions.length > 0" class="pr-filter">Team
+                    <select v-model="team" aria-label="Filter by team" data-testid="pull-requests-team">
+                        <option value="">All</option>
+                        <option v-for="option in teamOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
+                    </select>
+                </label>
+                <p v-if="areaPathOptions.length === 0 && teamOptions.length === 0" class="pr-filter-note">
+                    The area path and team filters appear when the list contains Azure DevOps pull requests.
+                </p>
+            </FilterPanelMenu>
             <button v-if="hasFilters" type="button" class="link-button" data-testid="pull-requests-clear-filters" @click="clearFilters">
                 Clear filters
             </button>
@@ -181,16 +187,18 @@
                             </th>
                             <th scope="col">Pull request</th>
                             <th scope="col">Author</th>
-                            <th scope="col">Build</th>
-                            <th scope="col">Votes</th>
-                            <th scope="col">ProPR review</th>
+                            <th scope="col">Status</th>
                             <th scope="col">Updated</th>
                             <th scope="col" class="pr-actions"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
                     <tbody>
                         <template v-for="item in items" :key="item.key">
-                            <tr data-testid="pull-request-row" :class="{ 'has-message': rowMessages.messageOf(item.key) }">
+                            <tr
+                                data-testid="pull-request-row"
+                                :class="{ 'has-message': rowMessages.messageOf(item.key), 'pr-row-link': !!viewLink(item) }"
+                                @click="openRow(item, $event)"
+                            >
                                 <td v-if="actionsLicensed" class="pr-select">
                                     <input
                                         v-if="batch.hasCheckbox(item)"
@@ -204,66 +212,87 @@
                                 <td class="pr-main">
                                     <div class="pr-title-line">
                                         <span class="state-badge" :class="`state-${item.state}`">{{ stateLabel(item.state) }}</span>
+                                        <span class="pr-number">#{{ item.number }}</span>
+                                        <RouterLink
+                                            v-if="viewLink(item)"
+                                            :to="viewLink(item)!"
+                                            class="pr-title"
+                                            :title="item.title"
+                                            data-testid="pull-request-title"
+                                        >{{ item.title }}</RouterLink>
                                         <a
-                                            v-if="item.webUrl"
+                                            v-else-if="item.webUrl"
                                             :href="item.webUrl"
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             class="pr-title"
+                                            :title="item.title"
                                             data-testid="pull-request-title"
                                         >{{ item.title }}</a>
-                                        <span v-else class="pr-title" data-testid="pull-request-title">{{ item.title }}</span>
-                                        <span class="pr-number">#{{ item.number }}</span>
+                                        <span v-else class="pr-title" :title="item.title" data-testid="pull-request-title">{{ item.title }}</span>
                                     </div>
-                                    <div class="pr-meta">
-                                        <span>{{ item.repositoryPath }}</span>
-                                        <span v-if="item.sourceBranch && item.targetBranch" class="pr-branches">
-                                            {{ item.sourceBranch }} &rarr; {{ item.targetBranch }}
-                                        </span>
-                                        <span
-                                            v-if="item.clients.length > 1"
-                                            class="pr-clients"
-                                            :title="item.clients.map((client) => client.clientName).join(', ')"
-                                            data-testid="pull-request-clients"
-                                        >{{ item.clients.length }} clients</span>
-                                        <span v-else-if="!clientId && clientStatuses.length > 1" class="pr-clients">{{ item.clients[0]?.clientName }}</span>
+                                    <div class="pr-meta" :title="metaTitle(item)">
+                                        <span class="pr-repo">{{ item.repositoryPath }}</span>
+                                        <template v-if="item.sourceBranch && item.targetBranch">
+                                            <span class="pr-separator" aria-hidden="true">·</span>
+                                            <span class="pr-branch">{{ item.sourceBranch }}</span>
+                                            <span class="pr-arrow">&rarr;</span>
+                                            <span class="pr-branch">{{ item.targetBranch }}</span>
+                                        </template>
+                                        <template v-if="item.clients.length > 1">
+                                            <span class="pr-separator" aria-hidden="true">·</span>
+                                            <span
+                                                class="pr-clients"
+                                                :title="item.clients.map((client) => client.clientName).join(', ')"
+                                                data-testid="pull-request-clients"
+                                            >{{ item.clients.length }} clients</span>
+                                        </template>
+                                        <template v-else-if="!clientId && clientStatuses.length > 1">
+                                            <span class="pr-separator" aria-hidden="true">·</span>
+                                            <span class="pr-clients">{{ item.clients[0]?.clientName }}</span>
+                                        </template>
                                     </div>
                                 </td>
                                 <td class="pr-author">
                                     <span class="pr-author-name" :title="item.author?.displayName">{{ item.author?.displayName ?? '—' }}</span>
                                 </td>
-                                <td>
-                                    <span
-                                        class="build-status"
-                                        :class="`build-${item.buildStatus}`"
-                                        :title="buildStatusLabel(item.buildStatus)"
-                                        :aria-label="buildStatusLabel(item.buildStatus)"
-                                        role="img"
-                                        data-testid="pull-request-build"
-                                    >
-                                        <i :class="buildStatusIcon(item.buildStatus)"></i>
-                                    </span>
-                                </td>
-                                <td>
-                                    <span
-                                        class="vote-summary"
-                                        :class="`votes-${item.votes}`"
-                                        :title="reviewersTitle(item.reviewers)"
-                                        data-testid="pull-request-votes"
-                                    >{{ voteSummaryLabel(item.votes) }}</span>
-                                </td>
-                                <td>
-                                    <div class="review-cell">
+                                <td class="pr-status">
+                                    <div class="status-cell">
+                                        <span
+                                            class="status-icon"
+                                            :class="`build-${item.buildStatus}`"
+                                            :title="buildStatusLabel(item.buildStatus)"
+                                            :aria-label="buildStatusLabel(item.buildStatus)"
+                                            role="img"
+                                            data-testid="pull-request-build"
+                                        >
+                                            <i :class="buildStatusIcon(item.buildStatus)"></i>
+                                        </span>
+                                        <span
+                                            class="status-icon"
+                                            :class="`votes-${item.votes}`"
+                                            :title="`${voteSummaryLabel(item.votes)}\n${reviewersTitle(item.reviewers)}`"
+                                            data-testid="pull-request-votes"
+                                        ><i :class="voteSummaryIcon(item.votes)" aria-hidden="true"></i><span class="visually-hidden">{{ voteSummaryLabel(item.votes) }}</span></span>
                                         <RouterLink
                                             v-if="item.latestReview && canInspect(item.latestReview.clientId)"
                                             :to="{ name: 'job-protocol', params: { id: item.latestReview.jobId } }"
-                                            class="review-link"
-                                            :title="`Submitted ${new Date(item.latestReview.submittedAt).toLocaleString()}`"
+                                            class="status-icon review-status"
+                                            :class="`review-${item.latestReview.status}`"
+                                            :title="reviewTitle(item.latestReview)"
                                             data-testid="pull-request-review"
-                                        >{{ jobStatusLabel(item.latestReview.status) }}</RouterLink>
-                                        <span v-else-if="item.latestReview" class="review-link">{{ jobStatusLabel(item.latestReview.status) }}</span>
-                                        <span v-else class="muted">Not reviewed</span>
-                                        <PullRequestPausedMarker :item="item" />
+                                        ><i :class="jobStatusIcon(item.latestReview.status)" aria-hidden="true"></i><span class="visually-hidden">{{ jobStatusLabel(item.latestReview.status) }}</span></RouterLink>
+                                        <span
+                                            v-else-if="item.latestReview"
+                                            class="status-icon review-status"
+                                            :class="`review-${item.latestReview.status}`"
+                                            :title="reviewTitle(item.latestReview)"
+                                            data-testid="pull-request-review"
+                                        ><i :class="jobStatusIcon(item.latestReview.status)" aria-hidden="true"></i><span class="visually-hidden">{{ jobStatusLabel(item.latestReview.status) }}</span></span>
+                                        <span v-else class="status-icon muted" title="ProPR review: not reviewed" data-testid="pull-request-review">
+                                            <i class="fi fi-rr-comment-slash" aria-hidden="true"></i><span class="visually-hidden">Not reviewed</span>
+                                        </span>
+                                        <PullRequestPausedMarker :item="item" compact />
                                     </div>
                                 </td>
                                 <td class="pr-updated" :title="new Date(item.updatedAt).toLocaleString()">{{ relativeTime(item.updatedAt, clock) }}</td>
@@ -273,18 +302,22 @@
                                         @changed="load()"
                                         @message="rowMessages.set(item.key, $event)"
                                     >
-                                        <RouterLink
-                                            v-if="viewLink(item)"
-                                            :to="viewLink(item)!"
-                                            class="btn-ghost"
-                                            data-testid="pull-request-view"
-                                        >PR View</RouterLink>
+                                        <a
+                                            v-if="item.webUrl"
+                                            :href="item.webUrl"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="btn-ghost row-icon-link"
+                                            :title="`Open in ${providerLabel(item.provider)}`"
+                                            :aria-label="`Open pull request #${item.number} in ${providerLabel(item.provider)}`"
+                                            data-testid="pull-request-provider-link"
+                                        ><i class="fi fi-rr-arrow-up-right-from-square" aria-hidden="true"></i></a>
                                     </PullRequestRowActions>
                                 </td>
                             </tr>
                             <!-- The message of a start or a stop spans the row below it, so the row keeps its height. -->
                             <tr v-if="rowMessages.messageOf(item.key)" class="pr-message-row" data-testid="pull-request-message-row">
-                                <td :colspan="actionsLicensed ? 8 : 7">
+                                <td :colspan="actionsLicensed ? 6 : 5">
                                     <p
                                         class="pr-message"
                                         :class="{ 'pr-message-error': rowMessages.messageOf(item.key)!.isError }"
@@ -317,6 +350,7 @@ import {
   type RouteLocationRaw,
 } from 'vue-router'
 import { AppNavDrawer, AppTopBar, EmptyState, ErrorState, LoadingState, PageWithSidebar } from '@/components'
+import FilterPanelMenu, { type FilterChip } from '@/components/FilterPanelMenu.vue'
 import PullRequestBatchDialog from '@/features/pull-requests/components/PullRequestBatchDialog.vue'
 import PullRequestBatchToolbar from '@/features/pull-requests/components/PullRequestBatchToolbar.vue'
 import PullRequestFilterSetMenu from '@/features/pull-requests/components/PullRequestFilterSetMenu.vue'
@@ -350,6 +384,7 @@ import {
   stateLabel,
   STATES,
   VOTE_SUMMARIES,
+  voteSummaryIcon,
   voteSummaryLabel,
 } from '@/features/pull-requests/pullRequestFormat'
 import {
@@ -491,6 +526,18 @@ const withoutSelection = computed(() => {
 })
 const failingClients = computed(() => (list.value?.clients ?? []).filter((status) => status.failures.length > 0))
 const refreshing = computed(() => (list.value?.clients ?? []).some((status) => status.refreshing))
+// The active filters of the More filters menu, one chip each, so a filter hidden in the closed menu stays visible.
+const moreFilterChips = computed<FilterChip[]>(() => {
+  const chips: FilterChip[] = []
+  if (provider.value) chips.push({ key: 'provider', label: `Provider: ${providerLabel(provider.value)}` })
+  if (owner.value) chips.push({ key: 'owner', label: `Organization: ${owner.value}` })
+  if (vote.value) chips.push({ key: 'vote', label: `Votes: ${voteSummaryLabel(vote.value)}` })
+  if (areaPath.value) chips.push({ key: 'areaPath', label: `Area path: ${areaPath.value}` })
+  if (team.value) {
+    chips.push({ key: 'team', label: `Team: ${teamOptions.value.find((option) => option.id === team.value)?.label ?? team.value}` })
+  }
+  return chips
+})
 const hasFilters = computed(() =>
   search.value.trim().length > 0 || provider.value !== '' || owner.value !== '' || repositories.value.length > 0 ||
   authors.value.length > 0 || vote.value !== '' || areaPath.value !== '' || team.value !== '' || states.value.join() !== 'open,draft')
@@ -550,6 +597,55 @@ function jobStatusLabel(status: JobStatus): string {
     case 'admissionRefused': return 'Not started'
     case 'admissionHeld': return 'Waiting'
     default: return status
+  }
+}
+
+function removeMoreFilter(key: string) {
+  if (key === 'provider') provider.value = ''
+  else if (key === 'owner') owner.value = ''
+  else if (key === 'vote') vote.value = ''
+  else if (key === 'areaPath') areaPath.value = ''
+  else if (key === 'team') team.value = ''
+}
+
+// The second line of a row is cut at the width of the column, so its tooltip holds the whole line.
+function metaTitle(item: PullRequestHubItem): string {
+  const parts = [item.repositoryPath]
+  if (item.sourceBranch && item.targetBranch) parts.push(`${item.sourceBranch} → ${item.targetBranch}`)
+  if (item.clients.length > 1 || (!clientId.value && clientStatuses.value.length > 1)) {
+    parts.push(item.clients.map((client) => client.clientName).join(', '))
+  }
+  return parts.join(' · ')
+}
+
+// A click anywhere on a row opens the PR view. A click on a link, a button, a checkbox or the actions of the row does
+// what that control does, and a click that ends a text selection keeps the selection.
+function openRow(item: PullRequestHubItem, event: MouseEvent) {
+  const link = viewLink(item)
+  const target = event.target as Element | null
+  if (!link || target?.closest('a, button, input, select, label, .pr-actions, .pr-select')) return
+  if (window.getSelection()?.toString()) return
+  void router.push(link)
+}
+
+function reviewTitle(review: NonNullable<PullRequestHubItem['latestReview']>): string {
+  return `ProPR review: ${jobStatusLabel(review.status)}, submitted ${new Date(review.submittedAt).toLocaleString()}`
+}
+
+function jobStatusIcon(status: JobStatus): string {
+  switch (status) {
+    case 'processing': return 'fi fi-rr-spinner'
+    case 'completed': return 'fi fi-rr-comment-alt-check'
+    case 'pending':
+    case 'admissionHeld': return 'fi fi-rr-hourglass-end'
+    case 'failed': return 'fi fi-rr-triangle-warning'
+    case 'stopped':
+    case 'cancelled': return 'fi fi-rr-stop-circle'
+    case 'superseded': return 'fi fi-rr-rotate-right'
+    case 'budgetHeld':
+    case 'budgetExceeded': return 'fi fi-rr-coins'
+    case 'admissionRefused': return 'fi fi-rr-ban'
+    default: return 'fi fi-rr-info'
   }
 }
 
@@ -1045,8 +1141,8 @@ onBeforeUnmount(() => {
     font-size: 0.85rem;
 }
 
-/* The columns need 57rem. In a narrower frame, for example beside the open chat, the table scrolls sideways. */
-@container (max-width: 57rem) {
+/* The columns need 46rem. In a narrower frame, for example beside the open chat, the table scrolls sideways. */
+@container (max-width: 46rem) {
     .pr-table {
         display: block;
         overflow-x: auto;
@@ -1087,22 +1183,34 @@ onBeforeUnmount(() => {
     cursor: pointer;
 }
 
+/*
+ * The pull request column takes the width that the other columns leave. Its two lines never wrap: the title and the
+ * second line end with an ellipsis, and their tooltips hold the whole text. Every row therefore has the same height.
+ */
 .pr-main {
+    width: 100%;
+    max-width: 0;
     min-width: 16rem;
+}
+
+.pr-row-link {
+    cursor: pointer;
 }
 
 .pr-title-line {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 0.5rem;
     min-width: 0;
 }
 
 .pr-title {
+    min-width: 0;
     font-weight: 600;
     color: var(--color-text);
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 a.pr-title:hover {
@@ -1110,25 +1218,59 @@ a.pr-title:hover {
 }
 
 .pr-number {
+    flex-shrink: 0;
+    min-width: 3rem;
     color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
 .pr-meta {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 0.75rem;
-    margin-top: 0.2rem;
+    align-items: baseline;
+    gap: 0.35rem;
+    min-width: 0;
+    margin-top: 0.15rem;
+    overflow: hidden;
     color: var(--color-text-muted);
     font-size: 0.75rem;
+    white-space: nowrap;
 }
 
-.pr-branches {
+.pr-repo {
+    flex-shrink: 0;
+}
+
+.pr-branch {
+    min-width: 2.5rem;
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-family: var(--font-mono, monospace);
 }
 
+.pr-arrow,
+.pr-separator {
+    flex-shrink: 0;
+}
+
+.pr-clients {
+    flex-shrink: 0;
+}
+
+.pr-filter-note {
+    max-width: 18rem;
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: 0.72rem;
+    white-space: normal;
+}
+
+/* The state chip has one width, so the numbers and titles of all rows start at the same position. */
 .state-badge {
     flex-shrink: 0;
+    min-width: 4rem;
+    text-align: center;
     padding: 0.05rem 0.45rem;
     border-radius: var(--radius-pill);
     font-size: 0.68rem;
@@ -1154,9 +1296,54 @@ a.pr-title:hover {
     color: var(--color-danger);
 }
 
-.build-status {
+/* Build, votes and the ProPR review stand as icons side by side. Each icon has a tooltip with its state. */
+.pr-status {
+    white-space: nowrap;
+}
+
+.status-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+}
+
+.status-icon {
     display: inline-flex;
     font-size: 1rem;
+    line-height: 1;
+}
+
+/* A review icon that links to the protocol of the review keeps the colour of its status. */
+a.status-icon {
+    color: var(--color-text);
+}
+
+a.status-icon:hover,
+a.status-icon:focus-visible {
+    color: var(--color-accent);
+}
+
+.status-icon.review-completed {
+    color: var(--color-success);
+}
+
+.status-icon.review-failed,
+.status-icon.review-budgetExceeded,
+.status-icon.review-admissionRefused {
+    color: var(--color-danger);
+}
+
+.status-icon.review-processing,
+.status-icon.review-pending,
+.status-icon.review-budgetHeld,
+.status-icon.review-admissionHeld {
+    color: var(--color-warning);
+}
+
+.status-icon.review-stopped,
+.status-icon.review-cancelled,
+.status-icon.review-superseded {
+    color: var(--color-text-muted);
 }
 
 .build-succeeded {
@@ -1193,33 +1380,46 @@ a.pr-title:hover {
     color: var(--color-text-muted);
 }
 
-.review-link {
-    white-space: nowrap;
-}
-
-/* The pause marker stands below the status of the latest review, because it belongs to the reviews of the row. */
-.review-cell {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.3rem;
-}
-
 .pr-updated {
     white-space: nowrap;
 }
 
 /*
  * The actions column has one width in every row and in every state of a row: it holds the Stop and Start icon buttons
- * with their client choice and the link to the review view on one line. The link to the review view therefore keeps
- * its position when a review starts or stops.
+ * with their client choice and the link to the provider on one line. The link to the provider therefore keeps its
+ * position when a review starts or stops. The actions appear while the pointer is over the row or the focus is in the
+ * row, so the keyboard reaches them with Tab. A device without a pointer that hovers shows them in every row.
  */
 .pr-actions {
-    width: 10.5rem;
-    min-width: 10.5rem;
-    max-width: 10.5rem;
+    width: 7rem;
+    min-width: 7rem;
+    max-width: 7rem;
     text-align: right;
     white-space: nowrap;
+}
+
+.pr-actions :deep(.row-actions) {
+    opacity: 0;
+    transition: opacity 0.1s ease-in;
+}
+
+.pr-table tr:hover .pr-actions :deep(.row-actions),
+.pr-table tr:focus-within .pr-actions :deep(.row-actions),
+.pr-actions:has(.action-menu-list) :deep(.row-actions) {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .pr-actions :deep(.row-actions) {
+        opacity: 1;
+    }
+}
+
+.row-icon-link {
+    padding: 0.25rem 0.4rem;
+    border-color: var(--color-border);
+    font-size: 0.8rem;
+    line-height: 1;
 }
 
 /*
@@ -1228,7 +1428,7 @@ a.pr-title:hover {
  */
 .pr-author-name {
     display: inline-block;
-    max-width: 11rem;
+    max-width: 9rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

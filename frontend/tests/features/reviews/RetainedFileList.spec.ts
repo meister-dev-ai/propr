@@ -55,9 +55,20 @@ describe('RetainedFileList', () => {
     // Full path is preserved as a hover title on the file name.
     expect(tokensLeaf.find('.retained-file-name').attributes('title')).toBe('src/auth/tokens.ts')
 
-    const changeTypes = wrapper.findAll('[data-testid="retained-file-change-type"]').map(c => c.text())
-    expect(changeTypes).toContain('Modified')
-    expect(changeTypes).toContain('Added')
+    const tokensKind = tokensLeaf.get('[data-testid="retained-file-change-type"]')
+    expect(tokensKind.text()).toBe('M')
+    expect(tokensKind.attributes('title')).toBe('Modified')
+    expect(tokensKind.attributes('aria-label')).toBe('Modified')
+    const logoKind = wrapper.get('[data-file-path="assets/logo.png"] [data-testid="retained-file-change-type"]')
+    expect(logoKind.text()).toBe('A')
+    expect(logoKind.attributes('title')).toBe('Added')
+  })
+
+  it('marks a binary file with an icon whose tooltip names it', () => {
+    const wrapper = mountList()
+
+    expect(wrapper.get('[data-file-path="assets/logo.png"] [data-testid="retained-file-binary"]').attributes('title')).toBe('Binary file')
+    expect(wrapper.find('[data-file-path="README.md"] [data-testid="retained-file-binary"]').exists()).toBe(false)
   })
 
   it('shows a comment badge only on files that have retained comments', () => {
@@ -66,6 +77,7 @@ describe('RetainedFileList', () => {
     const badges = wrapper.findAll('[data-testid="retained-file-comment-badge"]')
     expect(badges).toHaveLength(1)
     expect(badges[0].text()).toContain('3')
+    expect(badges[0].attributes('title')).toBe('1 thread, 3 comments')
   })
 
   it('emits select with the file when a leaf is clicked', async () => {
@@ -197,6 +209,14 @@ describe('RetainedFileList with reviewed marks', () => {
     expect(auth.attributes('aria-label')).toBe('Mark as reviewed · src/auth')
     expect(checkbox(wrapper, 'src').attributes('aria-checked')).toBe('mixed')
     expect(wrapper.get('[data-file-path="src/auth/tokens.ts"]').classes()).toContain('retained-file-item--reviewed')
+  })
+
+  it('keeps the checkbox of a folder without reviewed files in the tree and quiet until it is needed', () => {
+    const { wrapper } = mountMarked(['src/cart.ts'])
+
+    expect(checkbox(wrapper, 'src/auth').classes()).toContain('retained-folder-mark--idle')
+    expect(checkbox(wrapper, 'src').classes()).not.toContain('retained-folder-mark--idle')
+    expect(checkbox(wrapper, 'README.md').classes()).not.toContain('retained-folder-mark--idle')
   })
 
   it('marks every file below a folder unless all of them are reviewed', async () => {

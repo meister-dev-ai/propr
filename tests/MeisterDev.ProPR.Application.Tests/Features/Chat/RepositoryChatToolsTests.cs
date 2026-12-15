@@ -362,6 +362,91 @@ public sealed class RepositoryChatToolsTests
             Arg.Any<ChatToolContext>(), new PullRequestIdentity(ScmProvider.Forgejo, Host, "17", 5), Arg.Any<CancellationToken>());
     }
 
+    // The model can pass the head commit of the pull request, which it saw in another result, as ref.
+    [Theory]
+    [InlineData(Commit)]
+    [InlineData("0123456789")]
+    [InlineData("0123456789ABCDEF")]
+    public async Task TheHeadCommitOfThePullRequestAsRefReadsTheHeadOfThePullRequest(string reference)
+    {
+        this._files.Branch.Returns((string?)null);
+        var tools = await this.OpenAsync(new ChatPullRequest(ScmProvider.Forgejo, Host, "17", 5));
+
+        var first = await this.CallAsync(tools, RepositoryChatTools.GetFileContent, ("repository", "acme/shop"), ("path", "src/cart.ts"), ("ref", reference));
+        var second = await this.CallAsync(tools, RepositoryChatTools.GetFileTree, ("repository", "acme/shop"), ("ref", reference));
+        var withoutRef = await this.CallAsync(tools, RepositoryChatTools.GetFileTree, ("repository", "acme/shop"));
+        tools.Dispose();
+
+        Assert.Equal(ChatToolOutcome.Ok, first.Outcome);
+        Assert.StartsWith("acme/shop at 0123456789 (head of pull request #5), src/cart.ts", first.Result);
+        Assert.All([second, withoutRef], answer => Assert.StartsWith("acme/shop at 0123456789 (head of pull request #5), 3 files", answer.Result));
+        Assert.Equal([("17", null, 5)], this._requests.Select(request => (request.Repository.RepositoryId, request.Branch, request.PullRequest)));
+        this._files.Received(1).Dispose();
+    }
+
+    // The checkout resolves references by name, so another commit is tried as a branch and then refused with what to pass.
+    [Fact]
+    public async Task AnotherCommitAsRefIsRefusedWithTheHeadOfThePullRequest()
+    {
+        this._files.Branch.Returns((string?)null);
+        this._repositories.OpenAsync(Arg.Is<ChatRepositoryRequest>(request => request.Branch != null), Arg.Any<CancellationToken>())
+            .Returns(new ChatRepositoryOpening(null, ChatRepositoryFailure.ReferenceNotFound));
+        var tools = await this.OpenAsync(new ChatPullRequest(ScmProvider.Forgejo, Host, "17", 5));
+
+        var answer = await this.CallAsync(
+            tools, RepositoryChatTools.GetFileContent, ("repository", "acme/shop"), ("path", "src/cart.ts"), ("ref", "755b2291ab"));
+
+        Assert.Equal(
+            (ChatToolOutcome.Failed,
+                "The repository acme/shop has no branch 755b2291ab, and the tools cannot read a single commit. Pass the name of a branch, or omit ref to read the head of pull request #5 at commit 0123456789."),
+            (answer.Outcome, answer.Result));
+        Assert.Equal(
+            [("17", null, 5), ("17", "755b2291ab", null)],
+            this._requests.Select(request => (request.Repository.RepositoryId, request.Branch, request.PullRequest)));
+    }
+
+    [Theory]
+    [InlineData(null, "the default branch")]
+    [InlineData(5, "the head of pull request #5")]
+    public async Task ACommitAsRefIsRefusedWithWhatToPassInstead(int? pullRequest, string read)
+    {
+        this._repositories.OpenAsync(Arg.Any<ChatRepositoryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new ChatRepositoryOpening(null, ChatRepositoryFailure.ReferenceNotFound));
+        var tools = await this.OpenAsync(pullRequest is { } number ? new ChatPullRequest(ScmProvider.Forgejo, Host, "17", number) : null);
+
+        var answer = await this.CallAsync(tools, RepositoryChatTools.GetFileTree, ("repository", "acme/shop"), ("ref", "755b2291"));
+
+        Assert.Equal(
+            $"The repository acme/shop has no branch 755b2291, and the tools cannot read a single commit. Pass the name of a branch, or omit ref to read {read}.",
+            answer.Result);
+    }
+
+    // A branch can carry a name that looks like a commit.
+    [Fact]
+    public async Task ABranchWhoseNameLooksLikeACommitIsRead()
+    {
+        this._files.Branch.Returns("cafe1234");
+
+        var answer = await this.CallAsync(RepositoryChatTools.GetFileTree, ("repository", "acme/shop"), ("ref", "cafe1234"));
+
+        Assert.StartsWith("acme/shop at 0123456789 (branch cafe1234), 3 files", answer.Result);
+        Assert.Equal(["cafe1234"], this._requests.Select(request => request.Branch));
+    }
+
+    // The head of the pull request stands for the commit, so a failure of the whole repository is reported as such.
+    [Fact]
+    public async Task ACommitAsRefNamesWhyTheHeadOfThePullRequestCannotBeRead()
+    {
+        this._repositories.OpenAsync(Arg.Any<ChatRepositoryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new ChatRepositoryOpening(null, ChatRepositoryFailure.StillCopying));
+        var tools = await this.OpenAsync(new ChatPullRequest(ScmProvider.Forgejo, Host, "17", 5));
+
+        var answer = await this.CallAsync(tools, RepositoryChatTools.GetFileTree, ("repository", "acme/shop"), ("ref", Commit));
+
+        Assert.StartsWith("ProPR still copies the repository acme/shop", answer.Result);
+        Assert.Single(this._requests);
+    }
+
     [Theory]
     [InlineData(ChatRepositoryFailure.ReferenceNotFound, "gone", "The repository acme/shop has no branch gone.")]
     [InlineData(ChatRepositoryFailure.ReferenceNotFound, null, "The repository acme/shop has no default branch with a commit.")]

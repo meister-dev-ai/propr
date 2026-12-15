@@ -8,8 +8,10 @@ Administrators write three kinds of text for the [chat](chat.md):
 | Skill | A skill describes the procedure for one kind of request, for example the assessment of a database migration. It can have text files, such as a checklist. |
 | Agent | An agent is a role with instructions of its own. It selects the groups of tools and the skills that the role can use, and it can name a preferred chat model. |
 
-ProPR ships two skills of its own: "Explain the findings of ProPR" and "Prepare a review". They are available in every
-client without a setup.
+ProPR ships three skills of its own: "Explain the findings of ProPR", "Prepare a review" and "Triage the findings of
+ProPR". They are available in every client without a setup. With the triage skill, the model checks each finding of the
+newest review, including the withheld ones, against the code at the head commit, gives a verdict per finding and prepares
+a reply, a thread status or a new comment when the user asks for one.
 
 ## Owner of a definition
 

@@ -68,8 +68,9 @@ public sealed partial class PullRequestChatTools
                 this.GetReviewsAsync,
                 DescribedAs(
                     GetReviews,
-                    "Lists the newest ProPR reviews of a pull request with their status, times, head commit and number of findings. The findings themselves are comments in the conversation of the pull request.")),
+                    "Lists the newest ProPR reviews of a pull request with their identifier, status, times, head commit and number of findings. get_propr_review_findings reads the findings of a review, also the ones that ProPR did not post.")),
             arguments => $"Listing the ProPR reviews of {PullRequestIn(arguments)}"),
+        this.CreateFindingsTool(),
     ];
 
     private Task<ChatToolAnswer> GetConversationAsync(
@@ -261,6 +262,7 @@ public sealed partial class PullRequestChatTools
                 var rows = reviews.Jobs
                     .Select(job => new
                     {
+                        reviewId = job.Summary.JobId,
                         status = job.Summary.Status,
                         submittedAt = job.Summary.SubmittedAt,
                         completedAt = job.Summary.CompletedAt,

@@ -37,6 +37,7 @@ public sealed partial class PullRequestChatToolsTests
     private readonly List<ChatScopeCandidate> _candidates = [];
     private readonly List<PullRequestIndexSource> _sources = [];
     private int _maxResultCharacters = 16_000;
+    private ClientRole _role = ClientRole.ClientUser;
     private int _rows;
     private string _repositoryOfTheLastRow = "17";
 
@@ -225,6 +226,7 @@ public sealed partial class PullRequestChatToolsTests
     [InlineData(PullRequestChatTools.ListFiles, "acme/secret")]
     [InlineData(PullRequestChatTools.GetFileDiff, "acme/secret")]
     [InlineData(PullRequestChatTools.GetReviews, "acme/secret")]
+    [InlineData(PullRequestChatTools.GetReviewFindings, "acme/secret")]
     public async Task ARepositoryOutsideTheScopeIsRefusedLikeAMissingOne(string tool, string repository)
     {
         this.GivenRepository("17", "acme/shop");
@@ -380,7 +382,8 @@ public sealed partial class PullRequestChatToolsTests
         Assert.Equal(
             [
                 PullRequestChatTools.ListPullRequests, PullRequestChatTools.GetPullRequest, PullRequestChatTools.GetConversation,
-                PullRequestChatTools.ListFiles, PullRequestChatTools.GetFileDiff, PullRequestChatTools.GetReviews, RepositoryChatTools.GetFileTree,
+                PullRequestChatTools.ListFiles, PullRequestChatTools.GetFileDiff, PullRequestChatTools.GetReviews, PullRequestChatTools.GetReviewFindings,
+                RepositoryChatTools.GetFileTree,
                 RepositoryChatTools.GetFileContent, RepositoryChatTools.SearchCode, RepositoryChatTools.SearchPaths,
                 PullRequestChatTools.DraftComment, PullRequestChatTools.DraftReply, PullRequestChatTools.DraftStatus,
             ],
@@ -407,7 +410,7 @@ public sealed partial class PullRequestChatToolsTests
                 Substitute.For<IProCursorGateway>(),
                 new DefinitionsFake().Catalog(aiTasks),
                 Microsoft.Extensions.Options.Options.Create(new ChatTurnOptions { MaxToolResultCharacters = this._maxResultCharacters }))
-            .OpenAsync(new ChatToolContext(Client(ChatPolicy.Allowed), Guid.NewGuid(), ClientRole.ClientUser, pullRequest, Setup: setup));
+            .OpenAsync(new ChatToolContext(Client(ChatPolicy.Allowed), Guid.NewGuid(), this._role, pullRequest, Setup: setup));
 
     private PullRequestIndexSource GivenRepository(string id, string path, string host = Host, ScmProvider provider = ScmProvider.Forgejo)
     {

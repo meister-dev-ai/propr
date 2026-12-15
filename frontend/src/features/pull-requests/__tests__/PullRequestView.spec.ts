@@ -521,6 +521,21 @@ describe('PullRequestView', () => {
     expect(wrapper.get('[data-testid="pr-client-select"]').findAll('option').map((option) => option.text())).toEqual(['Acme Corp', 'Umbrella Corp'])
   })
 
+  // The read of the overview through a client failed, so the view has no overview. The selector stays, and the user
+  // switches back to a client that reads the pull request.
+  it('keeps the client selector after the overview of the selected client could not be read', async () => {
+    listClients.mockResolvedValue({ clients: [client(), client({ clientId: 'client-b', clientName: 'Umbrella Corp', contentReadable: false })], defaultClientId: 'client-a' })
+    getOverview.mockRejectedValueOnce(new ElevationRequiredError({ tenantId: 'tenant-1', clientId: 'client-b' }))
+    const wrapper = await open({ ...identityQuery, clientId: 'client-b' })
+    expect(wrapper.find('[data-testid="pr-view-branches"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="pr-client-select"]').setValue('client-a')
+    await flushPromises()
+
+    expect(getOverview).toHaveBeenLastCalledWith('client-a', identity)
+    expect(wrapper.find('[data-testid="pr-view-branches"]').exists()).toBe(true)
+  })
+
   it('switches the client through the selector and reads the overview of that client', async () => {
     listClients.mockResolvedValue({ clients: [client(), client({ clientId: 'client-b', clientName: 'Umbrella Corp', contentReadable: false })], defaultClientId: 'client-a' })
     const wrapper = await open({ ...identityQuery, clientId: 'client-a' })

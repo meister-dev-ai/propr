@@ -128,7 +128,7 @@ describe('PullRequestsView navigation', () => {
     listPullRequestFilterSets.mockReturnValue(sets.promise)
     const wrapper = await openList('/pull-requests?state=merged&set=set-gone')
 
-    await wrapper.get('[data-testid="pull-request-view"]').trigger('click')
+    await wrapper.get('[data-testid="pull-request-title"]').trigger('click')
     await flushPromises()
     sets.resolve([])
     await flushPromises()
@@ -149,7 +149,7 @@ describe('PullRequestsView navigation', () => {
     await wrapper.get('[data-testid="pull-requests-filter-set-save-new"]').trigger('click')
     await wrapper.get('[data-testid="pull-requests-filter-set-name"]').setValue('Merged')
     await wrapper.get('form').trigger('submit')
-    await wrapper.get('[data-testid="pull-request-view"]').trigger('click')
+    await wrapper.get('[data-testid="pull-request-title"]').trigger('click')
     await flushPromises()
     created.resolve({
       id: 'set-2',
@@ -173,7 +173,7 @@ describe('PullRequestsView navigation', () => {
     listPullRequestFilterSets.mockReturnValue(sets.promise)
     const wrapper = await openList('/pull-requests?state=merged&set=set-gone')
 
-    await wrapper.get('[data-testid="pull-request-view"]').trigger('click')
+    await wrapper.get('[data-testid="pull-request-title"]').trigger('click')
     await flushPromises()
     sets.resolve([])
     await flushPromises()

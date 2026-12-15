@@ -61,8 +61,10 @@ export interface ReadinessSummary {
     label: string
     tone: ReadinessTone
     icon: string
-    /** The reasons that block the merge, as the line lists them after the label. */
+    /** The reasons that block the merge, as the merge status lists them. */
     blockers: string[]
+    /** The blockers counted by their status, such as "1 rejected, 3 queued", or empty without a blocker. */
+    counts: string
 }
 
 /** The vote as the vote button shows it once the user has cast it, such as Approved. */
@@ -143,20 +145,44 @@ export function blockerText(blocker: PullRequestReadinessBlocker): string {
  */
 export function readinessSummary(readiness: PullRequestReadiness | null, omitted: readonly string[] = []): ReadinessSummary | null {
     if (!readiness || readiness.state === 'merged' || readiness.state === 'closed') return null
-    const texts = (kinds: (blocker: PullRequestReadinessBlocker) => boolean) =>
-        readiness.blockers.filter((blocker) => !omitted.includes(blocker.kind) && kinds(blocker)).map(blockerText)
+    const part = (label: string, tone: ReadinessTone, icon: string, kinds: (blocker: PullRequestReadinessBlocker) => boolean): ReadinessSummary => {
+        const shown = readiness.blockers.filter((blocker) => !omitted.includes(blocker.kind) && kinds(blocker))
+        return { label, tone, icon, blockers: shown.map(blockerText), counts: blockerCounts(shown) }
+    }
     switch (readiness.mergeability) {
         case 'mergeable':
-            return { label: 'Ready to merge', tone: 'ready', icon: 'fi fi-rr-check-circle', blockers: [] }
+            return part('Ready to merge', 'ready', 'fi fi-rr-check-circle', () => false)
         case 'conflicts':
-            return { label: 'Merge conflicts', tone: 'failed', icon: 'fi fi-rr-code-merge', blockers: texts((blocker) => blocker.kind !== 'conflicts') }
+            return part('Merge conflicts', 'failed', 'fi fi-rr-code-merge', (blocker) => blocker.kind !== 'conflicts')
         case 'checking':
-            return { label: 'Checking mergeability', tone: 'waiting', icon: 'fi fi-rr-hourglass-start', blockers: texts(() => true) }
+            return part('Checking mergeability', 'waiting', 'fi fi-rr-hourglass-start', () => true)
         case 'blocked':
-            return { label: 'Blocked', tone: 'blocked', icon: 'fi fi-rr-ban', blockers: texts(() => true) }
+            return part('Blocked', 'blocked', 'fi fi-rr-ban', () => true)
         default:
-            return { label: 'Mergeability not reported', tone: 'neutral', icon: 'fi fi-rr-info', blockers: texts(() => true) }
+            return part('Mergeability not reported', 'neutral', 'fi fi-rr-info', () => true)
     }
+}
+
+/**
+ * The blockers counted by their status, such as "1 rejected, 3 queued". Blockers without a status are counted as
+ * "other" beside blockers with a status, and as blockers when no blocker has a status.
+ */
+export function blockerCounts(blockers: readonly PullRequestReadinessBlocker[]): string {
+    const counts = new Map<string, number>()
+    let withoutStatus = 0
+    for (const blocker of blockers) {
+        if (!blocker.status) {
+            withoutStatus += 1
+            continue
+        }
+        const label = STATUS_LABELS[blocker.status.toLowerCase()] ?? blocker.status
+        counts.set(label, (counts.get(label) ?? 0) + 1)
+    }
+    const parts = [...counts.entries()].map(([label, count]) => `${count} ${label}`)
+    if (withoutStatus > 0) {
+        parts.push(parts.length > 0 ? `${withoutStatus} other` : `${withoutStatus} ${withoutStatus === 1 ? 'blocker' : 'blockers'}`)
+    }
+    return parts.join(', ')
 }
 
 /** The combined state of the checks of the head commit as the readiness line names it, or null without one. */

@@ -25,6 +25,8 @@ export interface ChatModel {
   name: string
   connectionName: string
   isDefault: boolean
+  /** The input tokens that the model accepts. */
+  contextTokens: number
 }
 
 /** The owner of a definition: the tenant, the client, or ProPR for a skill that it ships. */
@@ -287,6 +289,7 @@ export async function getChatAvailability(clientId: string): Promise<ChatAvailab
       name: model.name ?? '',
       connectionName: model.connectionName ?? '',
       isDefault: model.isDefault === true,
+      contextTokens: model.contextTokens ?? 0,
     })),
     maxMessageCharacters: data.maxMessageCharacters ?? 16_000,
     retentionDays: data.retentionDays ?? 30,

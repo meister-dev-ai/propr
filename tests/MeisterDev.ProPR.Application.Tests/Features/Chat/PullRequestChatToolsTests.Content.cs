@@ -399,7 +399,8 @@ public sealed partial class PullRequestChatToolsTests
 
         Assert.Equal((ChatToolOutcome.Ok, "1 of 12 ProPR reviews of pull request #1 in acme/shop"), (answer.Outcome, answer.Summary));
         var review = JsonDocument.Parse(answer.Result).RootElement.GetProperty("reviews")[0];
-        Assert.Equal(["status", "submittedAt", "completedAt", "headCommit", "findings"], review.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(
+            ["reviewId", "status", "submittedAt", "completedAt", "headCommit", "findings"], review.EnumerateObject().Select(property => property.Name));
         Assert.Equal(
             ("completed", "head-1", 3), (
                 review.GetProperty("status").GetString(), review.GetProperty("headCommit").GetString(), review.GetProperty("findings").GetInt32()));
@@ -412,6 +413,7 @@ public sealed partial class PullRequestChatToolsTests
     [InlineData(PullRequestChatTools.ListFiles)]
     [InlineData(PullRequestChatTools.GetFileDiff)]
     [InlineData(PullRequestChatTools.GetReviews)]
+    [InlineData(PullRequestChatTools.GetReviewFindings)]
     public async Task APullRequestOutsideTheListIsRefusedBeforeARead(string tool)
     {
         this.GivenRepository("17", "acme/shop");

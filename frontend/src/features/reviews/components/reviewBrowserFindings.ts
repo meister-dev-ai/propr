@@ -2,7 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 import type { CodeInsightFinding } from '@/services/codeInsightsAnalyticsService'
-import { matchesFindingRisk, type FindingRiskFilters } from '@/features/reviews/findingRisk'
+import { matchesFindingRisk, RISK_DIMENSIONS, riskLabel, type FindingRiskFilters } from '@/features/reviews/findingRisk'
 import type { RetainedFile, RetainedThread } from '@/features/reviews/composables/useRetainedPrData'
 
 /** The filters on the metadata of a finding: its kind, its classification, its outcome and its risk assessment. */
@@ -135,6 +135,45 @@ export function filterBrowserFiles<T extends RetainedFile>(
         if (!hasFindingFilters(filters)) return true
         return ownFindings.some(finding => matchesFindingFilters(finding, filters))
     })
+}
+
+/** The classifications that the filter of the classification offers, with their labels. */
+export const FINDING_SEVERITY_OPTIONS: readonly { value: string; label: string }[] = [
+    { value: 'error', label: 'Error' },
+    { value: 'warning', label: 'Warning' },
+    { value: 'suggestion', label: 'Suggestion' },
+    { value: 'info', label: 'Info' },
+]
+
+/** The outcomes that the filter of the outcome offers, with their labels. */
+export const FINDING_OUTCOME_OPTIONS: readonly { value: string; label: string }[] = [
+    { value: 'pending', label: 'Pending' },
+    { value: 'addressed', label: 'Addressed' },
+    { value: 'acknowledged', label: 'Acknowledged' },
+    { value: 'dismissed', label: 'Dismissed' },
+    { value: 'falsepositive', label: 'False positive' },
+    { value: 'discussed', label: 'Discussed' },
+    { value: 'duplicate', label: 'Duplicate' },
+]
+
+function optionLabel(options: readonly { value: string; label: string }[], value: string): string {
+    return options.find(option => option.value === value)?.label ?? findingLabel(value)
+}
+
+/**
+ * One entry per set filter on the metadata of a finding, such as "Kind: Bug" or "Impact: High", for the chips of a
+ * filter row. The key of an entry is the key of its filter.
+ */
+export function findingFilterChips(filters: FindingFilters): { key: keyof FindingFilters; label: string }[] {
+    const chips: { key: keyof FindingFilters; label: string }[] = []
+    if (filters.kind) chips.push({ key: 'kind', label: `Kind: ${findingLabel(filters.kind)}` })
+    if (filters.severity) chips.push({ key: 'severity', label: `Classification: ${optionLabel(FINDING_SEVERITY_OPTIONS, filters.severity)}` })
+    if (filters.outcome) chips.push({ key: 'outcome', label: `Outcome: ${optionLabel(FINDING_OUTCOME_OPTIONS, filters.outcome)}` })
+    for (const dimension of RISK_DIMENSIONS) {
+        const value = filters[dimension.key]
+        if (value) chips.push({ key: dimension.key, label: `${dimension.label}: ${riskLabel(value)}` })
+    }
+    return chips
 }
 
 /** Whether any filter on the metadata of a finding is set. */

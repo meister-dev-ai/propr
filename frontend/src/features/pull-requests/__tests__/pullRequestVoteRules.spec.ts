@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import {
     authorNote,
+    blockerCounts,
     blockerText,
     castVoteLabel,
     checksSummary,
@@ -119,6 +120,22 @@ describe('pull request vote rules', () => {
         }))).toMatchObject({ label: 'Merge conflicts', tone: 'failed', blockers: ['Required approvals are missing'] })
         expect(readinessSummary(readiness({ mergeability: 'checking' }))).toMatchObject({ label: 'Checking mergeability', tone: 'waiting' })
         expect(readinessSummary(readiness({ mergeability: 'unknown' }))).toMatchObject({ label: 'Mergeability not reported', tone: 'neutral' })
+    })
+
+    it('counts the blockers by their status for the merge status chip', () => {
+        expect(blockerCounts([])).toBe('')
+        expect(blockerCounts([
+            { kind: 'policy', name: 'Comment requirements', status: 'rejected' },
+            { kind: 'checks', name: 'Build and Test', status: 'queued' },
+            { kind: 'approvals', name: 'Minimum number of reviewers', status: 'Queued' },
+            { kind: 'checks', name: 'ci/lint', status: 'cancelled' },
+            { kind: 'other', name: 'Work items', status: null },
+        ])).toBe('1 rejected, 2 queued, 1 cancelled, 1 other')
+        expect(blockerCounts([{ kind: 'approvals', name: '0 of 1 required approvals', status: null }])).toBe('1 blocker')
+        expect(readinessSummary(readiness({
+            mergeability: 'blocked',
+            blockers: [{ kind: 'approvals', name: 'a', status: null }, { kind: 'discussions', name: 'b', status: null }],
+        }))?.counts).toBe('2 blockers')
     })
 
     it('leaves out the blockers of the kinds that another part of the line states', () => {

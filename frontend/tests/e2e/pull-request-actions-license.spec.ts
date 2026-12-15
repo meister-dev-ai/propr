@@ -55,7 +55,7 @@ test('lists the pull requests with their filters and reviews, without checkboxes
   await expect(page.getByTestId('pull-request-row').filter({ hasText: 'Show the shipping costs in the cart' })).toBeVisible()
   await expectAbsent(page, 'pull-requests-select-all', 'pull-request-select', 'pr-batch-toolbar')
   await expect(page.getByText(NOT_IN_LICENSE)).toHaveCount(0)
-  await expect(page.getByTestId('pull-request-view').first()).toBeVisible()
+  await expect(page.getByTestId('pull-request-title').first()).toHaveAttribute('href', /\/pull-requests\/view/)
   await expect(page.getByTestId('pull-requests-filters')).toBeVisible()
   await page.screenshot({ path: `${SCREENSHOTS}/pr-actions-unlicensed-list.png` })
 

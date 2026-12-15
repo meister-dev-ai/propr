@@ -27,7 +27,7 @@
             </slot>
         </div>
         <template v-else>
-            <div class="browser-filter-row" :class="{ 'filters-open': mobileFiltersOpen }" data-testid="browser-filter-row">
+            <div class="browser-filter-row" data-testid="browser-filter-row">
                 <button
                     type="button"
                     class="browser-icon-button browser-tree-toggle"
@@ -43,32 +43,30 @@
                 <button type="button" class="browser-mobile-button" :aria-expanded="mobileFilesOpen" aria-controls="browser-file-pane" @click="mobileFilesOpen = !mobileFilesOpen">
                     <v-icon size="small" icon="mdi-file-tree-outline" /> Files ({{ filteredFiles.length }})
                 </button>
-                <div class="browser-files-heading">
-                    <h3>Changed files</h3>
+                <div class="browser-files-heading" :title="`${filteredFiles.length} of ${retained.files.value.length} changed files match the filters`">
+                    <h3 class="visually-hidden">Changed files</h3>
+                    <v-icon size="x-small" icon="mdi-file-multiple-outline" aria-hidden="true" />
                     <span data-testid="browser-file-count">{{ filteredFiles.length }} / {{ retained.files.value.length }}</span>
                 </div>
                 <input v-model="filters.query" class="browser-search" type="search" placeholder="Search files…" aria-label="Search files" />
-                <button type="button" class="browser-mobile-button" :aria-expanded="mobileFiltersOpen" aria-controls="browser-filter-fields" @click="mobileFiltersOpen = !mobileFiltersOpen">
-                    <v-icon size="small" icon="mdi-filter-variant" /> Filters<template v-if="activeFilterCount > 0"> ({{ activeFilterCount }})</template>
-                </button>
-                <div id="browser-filter-fields" class="browser-filter-fields">
-                    <label v-if="presenceFilter" class="browser-filter" data-testid="browser-presence-filter">Findings
-                        <select v-model="filters.presence" aria-label="Filter files by findings">
-                            <option value="all">All files</option>
-                            <option value="findings">With findings</option>
-                            <option value="withoutFindings">Without findings</option>
-                            <option value="comments">With comments</option>
-                        </select>
-                    </label>
+                <label v-if="presenceFilter" class="browser-filter" data-testid="browser-presence-filter">Findings
+                    <select v-model="filters.presence" aria-label="Filter files by findings">
+                        <option value="all">All files</option>
+                        <option value="findings">With findings</option>
+                        <option value="withoutFindings">Without findings</option>
+                        <option value="comments">With comments</option>
+                    </select>
+                </label>
+                <!-- The filters on the finding metadata are used less often, so they stand in the filter panel. -->
+                <FilterPanelMenu v-if="showFindingFilters" :chips="findingChips" test-id="browser-more-filters" @remove="removeFindingFilter">
                     <FindingFilterFields
-                        v-if="showFindingFilters"
                         :model-value="filters"
                         :kinds="kinds"
                         :disabled="metadataLoading || !!metadataError"
                         @update:model-value="Object.assign(filters, $event)"
                     />
-                    <button v-if="hasFilters" type="button" class="browser-link-button" data-testid="browser-clear-filters" @click="clearFilters">Clear filters</button>
-                </div>
+                </FilterPanelMenu>
+                <button v-if="hasFilters" type="button" class="browser-link-button" data-testid="browser-clear-filters" @click="clearFilters">Clear filters</button>
                 <p v-if="metadataLoading" class="browser-metadata-notice" role="status">
                     {{ findings.length ? 'Refreshing finding details…' : 'Loading finding details…' }}
                 </p>
@@ -220,8 +218,9 @@ import DiffSelectionComment from './DiffSelectionComment.vue'
 import RetainedFileDiffSection from './RetainedFileDiffSection.vue'
 import RetainedFileList from './RetainedFileList.vue'
 import { isFileInFolder, orderedRetainedFiles } from './retainedFileTree'
+import FilterPanelMenu from '@/components/FilterPanelMenu.vue'
 import FindingFilterFields from './FindingFilterFields.vue'
-import { filterBrowserFiles, findingCountForFile, normalizeFilePath, type BrowserFileFilters } from './reviewBrowserFindings'
+import { filterBrowserFiles, findingCountForFile, findingFilterChips, normalizeFilePath, type BrowserFileFilters } from './reviewBrowserFindings'
 import { retainedDiffKey, useRetainedDiffCache } from '@/features/reviews/composables/useRetainedDiffCache'
 import type { CodeInsightFinding } from '@/services/codeInsightsAnalyticsService'
 import type { BrowserFile, RetainedFile, RetainedThread, UseRetainedPrData } from '@/features/reviews/composables/useRetainedPrData'
@@ -332,7 +331,6 @@ function writeStored(key: string, value: string): void {
 const emptyFilters: BrowserFileFilters = { query: '', presence: 'all', kind: '', severity: '', outcome: '', impact: '', likelihood: '', riskSeverity: '', confidence: '' }
 const filters = reactive<BrowserFileFilters>({ ...emptyFilters })
 const mobileFilesOpen = ref(false)
-const mobileFiltersOpen = ref(false)
 const scope = ref<DiffScope>({ kind: 'all' })
 watch(() => (scope.value.kind === 'file' ? scope.value.path : null), path => emit('show-file', path))
 const storedWidth = Number.parseInt(readStored(STORAGE_KEYS.treeWidth) ?? '', 10)
@@ -350,8 +348,8 @@ const diffCache = useRetainedDiffCache(() => props.retained.loadFileDiff)
 
 const filteredFiles = computed(() => filterBrowserFiles(props.retained.files.value, props.retained.threads.value, props.findings, filters))
 const kinds = computed(() => [...new Set(props.findings.flatMap(finding => finding.coreTags))].sort())
-const activeFilterCount = computed(() => [filters.kind, filters.severity, filters.outcome, filters.impact, filters.likelihood, filters.riskSeverity, filters.confidence]
-    .filter(Boolean).length + (filters.presence !== 'all' ? 1 : 0))
+const findingChips = computed(() => findingFilterChips(filters))
+const activeFilterCount = computed(() => findingChips.value.length + (filters.presence !== 'all' ? 1 : 0))
 const hasFilters = computed(() => !!filters.query.trim() || activeFilterCount.value > 0)
 
 // The diff pane lists files in the order of the file tree.
@@ -487,6 +485,10 @@ function threadsForFile(filePath: string | null | undefined): RetainedThread[] {
 function countFindings(path: string): number {
     return findingCountForFile(path, props.retained.threads.value, props.findings)
 }
+function removeFindingFilter(key: string): void {
+    if (key in filters) Object.assign(filters, { [key]: '' })
+}
+
 function clearFilters(): void {
     Object.assign(filters, emptyFilters)
 }
@@ -740,17 +742,18 @@ onBeforeUnmount(() => diffCache.reset())
 }
 .browser-files-heading {
     display: flex;
-    align-items: baseline;
-    gap: 0.4rem;
-    white-space: nowrap;
-}
-.browser-files-heading h3 {
-    margin: 0;
-    font-size: 0.85rem;
-}
-.browser-files-heading span {
+    align-items: center;
+    gap: 0.3rem;
     color: var(--color-text-muted);
     font-size: 0.75rem;
+    white-space: nowrap;
+}
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
 }
 .browser-search {
     flex: 0 1 13rem;
@@ -758,14 +761,6 @@ onBeforeUnmount(() => diffCache.reset())
     margin: 0;
     padding: 0.3rem 0.5rem;
     font-size: 0.8rem;
-}
-.browser-filter-fields {
-    display: flex;
-    flex: 1 1 0;
-    min-width: min(100%, 24rem);
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem 0.6rem;
 }
 .browser-filter {
     display: flex;
@@ -1009,13 +1004,6 @@ onBeforeUnmount(() => diffCache.reset())
     }
     .browser-search {
         flex: 1 1 8rem;
-    }
-    .browser-filter-fields {
-        display: none;
-        flex-basis: 100%;
-    }
-    .filters-open .browser-filter-fields {
-        display: flex;
     }
     .retained-archive-grid,
     .retained-archive-grid.tree-collapsed {

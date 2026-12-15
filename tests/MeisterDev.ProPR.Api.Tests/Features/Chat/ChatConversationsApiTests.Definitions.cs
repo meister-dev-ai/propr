@@ -37,7 +37,7 @@ public sealed partial class ChatConversationsApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"{url}/{applied}")).StatusCode);
         var definitions = listed.GetProperty("definitions");
         Assert.Equal("Tone", Assert.Single(definitions.GetProperty("instructions").EnumerateArray()).GetProperty("name").GetString());
-        Assert.Equal(2, definitions.GetProperty("skills").GetArrayLength());
+        Assert.Equal(3, definitions.GetProperty("skills").GetArrayLength());
     }
 
     [Fact]

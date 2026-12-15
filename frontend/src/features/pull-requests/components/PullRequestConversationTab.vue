@@ -13,11 +13,6 @@
                     <option v-if="activity.length > 0 || filters.selection === 'activity'" value="activity">Activity</option>
                 </select>
             </label>
-            <label class="conversation-filter">Author
-                <select v-model="filters.author" aria-label="Filter the conversation by author" data-testid="conversation-author">
-                    <option v-for="option in authors" :key="option.value" :value="option.value">{{ option.label }}</option>
-                </select>
-            </label>
             <input
                 v-model="filters.query"
                 class="conversation-search"
@@ -26,13 +21,21 @@
                 aria-label="Search conversation"
                 data-testid="conversation-search"
             />
-            <FindingFilterFields
-                v-if="showFindingFilters"
-                :model-value="filters"
-                :kinds="kinds"
-                :disabled="metadataLoading || !!metadataError"
-                @update:model-value="Object.assign(filters, $event)"
-            />
+            <!-- The author and the finding metadata filter the conversation less often, so they stand in the filter panel. -->
+            <FilterPanelMenu :chips="panelChips" test-id="conversation-more-filters" @remove="removePanelFilter">
+                <label class="conversation-filter">Author
+                    <select v-model="filters.author" aria-label="Filter the conversation by author" data-testid="conversation-author">
+                        <option v-for="option in authors" :key="option.value" :value="option.value">{{ option.label }}</option>
+                    </select>
+                </label>
+                <FindingFilterFields
+                    v-if="showFindingFilters"
+                    :model-value="filters"
+                    :kinds="kinds"
+                    :disabled="metadataLoading || !!metadataError"
+                    @update:model-value="Object.assign(filters, $event)"
+                />
+            </FilterPanelMenu>
             <button v-if="hasFilters" type="button" class="conversation-link-button" data-testid="conversation-clear-filters" @click="clearFilters">Clear filters</button>
             <button
                 v-if="comments && writable"
@@ -306,11 +309,12 @@ import { providerLabel } from '@/features/pull-requests/pullRequestFormat'
 import { LIVE_FAILURE_REASONS } from '@/features/pull-requests/pullRequestLiveFailures'
 import type { UsePullRequestComments } from '@/features/pull-requests/usePullRequestComments'
 import type { UsePullRequestReviewDrafts } from '@/features/pull-requests/usePullRequestReviewDrafts'
+import FilterPanelMenu, { type FilterChip } from '@/components/FilterPanelMenu.vue'
 import FindingFilterFields from '@/features/reviews/components/FindingFilterFields.vue'
 import RetainedFileList from '@/features/reviews/components/RetainedFileList.vue'
 import RetainedThreadPanel from '@/features/reviews/components/RetainedThreadPanel.vue'
 import ThreadStatusChip from '@/features/reviews/components/ThreadStatusChip.vue'
-import { hasFindingFilters, normalizeFilePath } from '@/features/reviews/components/reviewBrowserFindings'
+import { findingFilterChips, hasFindingFilters, normalizeFilePath } from '@/features/reviews/components/reviewBrowserFindings'
 import type { RetainedFile } from '@/features/reviews/composables/useRetainedPrData'
 import { renderPostedComment, type CommentImageBase } from '@/features/reviews/postedCommentMarkdown'
 import { formatCommentTime, type DisplayThread } from '@/features/reviews/threadDisplay'
@@ -410,6 +414,16 @@ const setFilters = computed(() => (Object.keys(EMPTY_CONVERSATION_FILTERS) as (k
 const hasFilters = computed(() => setFilters.value.length > 0 || place.value.kind !== 'all' || pathQuery.value.trim() !== '')
 // A place or a filter other than the search narrows the conversation to some of its threads.
 const narrowed = computed(() => place.value.kind !== 'all' || setFilters.value.some((key) => key !== 'query'))
+
+// The chips of the filter panel: the author and the filters on the finding metadata that are set.
+const panelChips = computed<FilterChip[]>(() => [
+    ...(filters.author ? [{ key: 'author', label: `Author: ${authors.value.find((option) => option.value === filters.author)?.label ?? filters.author}` }] : []),
+    ...findingFilterChips(filters),
+])
+
+function removePanelFilter(key: string): void {
+    if (key in EMPTY_CONVERSATION_FILTERS) Object.assign(filters, { [key]: EMPTY_CONVERSATION_FILTERS[key as keyof ConversationFilters] })
+}
 
 function clearFilters(): void {
     Object.assign(filters, EMPTY_CONVERSATION_FILTERS)

@@ -1,8 +1,8 @@
 <!-- Copyright (c) Meister DEV UG (haftungsbeschränkt). -->
 <!-- Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms. -->
 
-<!-- The filters on the finding metadata of Code Insights, for the filter row of a tab: the kind, the classification,
-     the outcome and the risk assessment. The fields stand side by side in the row of the parent. -->
+<!-- The filters on the finding metadata of Code Insights, for the filter panel of a tab: the kind, the classification,
+     the outcome and the risk assessment. The parent places the fields, for example one per line in a filter panel. -->
 <template>
     <label class="finding-filter">Kind
         <select :value="modelValue.kind" aria-label="Filter finding kinds" :disabled="disabled" @change="patch('kind', $event)">
@@ -13,22 +13,13 @@
     <label class="finding-filter">Classification
         <select :value="modelValue.severity" aria-label="Filter finding severity" :disabled="disabled" @change="patch('severity', $event)">
             <option value="">All</option>
-            <option value="error">Error</option>
-            <option value="warning">Warning</option>
-            <option value="suggestion">Suggestion</option>
-            <option value="info">Info</option>
+            <option v-for="option in FINDING_SEVERITY_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
     </label>
     <label class="finding-filter">Outcome
         <select :value="modelValue.outcome" aria-label="Filter finding outcomes" :disabled="disabled" @change="patch('outcome', $event)">
             <option value="">All</option>
-            <option value="pending">Pending</option>
-            <option value="addressed">Addressed</option>
-            <option value="acknowledged">Acknowledged</option>
-            <option value="dismissed">Dismissed</option>
-            <option value="falsepositive">False positive</option>
-            <option value="discussed">Discussed</option>
-            <option value="duplicate">Duplicate</option>
+            <option v-for="option in FINDING_OUTCOME_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
     </label>
     <FindingRiskFilters inline :model-value="modelValue" :disabled="disabled" @update:model-value="emit('update:modelValue', { ...modelValue, ...$event })" />
@@ -36,7 +27,7 @@
 
 <script setup lang="ts">
 import FindingRiskFilters from '@/components/findings/FindingRiskFilters.vue'
-import { findingLabel, type FindingFilters } from './reviewBrowserFindings'
+import { FINDING_OUTCOME_OPTIONS, FINDING_SEVERITY_OPTIONS, findingLabel, type FindingFilters } from './reviewBrowserFindings'
 
 const props = withDefaults(defineProps<{
     modelValue: FindingFilters

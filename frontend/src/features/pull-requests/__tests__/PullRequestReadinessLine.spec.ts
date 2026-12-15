@@ -135,6 +135,90 @@ describe('PullRequestReadinessLine', () => {
         expect(wrapper.get('[data-testid="pr-readiness-completion"]').text()).toBe('Completion requested')
     })
 
+    it('sums up the blockers by status in one chip whose panel lists every policy', async () => {
+        getAccess.mockResolvedValue(access({
+            readiness: readiness({
+                mergeability: 'blocked',
+                blockers: [
+                    { kind: 'comments', name: 'Comment requirements', status: 'rejected' },
+                    { kind: 'checks', name: 'Build and Test', status: 'queued' },
+                    { kind: 'approvals', name: 'Minimum number of reviewers', status: 'queued' },
+                    { kind: 'workItems', name: 'Work items must be linked', status: null },
+                ],
+            }),
+        }))
+        const { wrapper } = await mountLine()
+
+        const status = wrapper.get('[data-testid="pr-readiness-status"]')
+        expect(status.get('[data-testid="pr-readiness-summary"]').text()).toBe('Blocked')
+        expect(status.get('[data-testid="pr-readiness-counts"]').text()).toBe('· 1 rejected, 2 queued, 1 other')
+        expect(status.attributes('aria-expanded')).toBe('false')
+        const details = () => (wrapper.get('[data-testid="pr-readiness-details"]').element as HTMLElement).style.display
+        expect(details()).toBe('none')
+
+        await status.trigger('click')
+        expect(status.attributes('aria-expanded')).toBe('true')
+        expect(details()).toBe('')
+        expect(wrapper.findAll('[data-testid="pr-readiness-blocker"]').map((blocker) => blocker.text())).toEqual([
+            'Comment requirements (rejected)',
+            'Build and Test (queued)',
+            'Minimum number of reviewers (queued)',
+            'Work items must be linked',
+        ])
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        await flushPromises()
+        expect(status.attributes('aria-expanded')).toBe('false')
+
+        await status.trigger('click')
+        document.body.click()
+        await flushPromises()
+        expect(status.attributes('aria-expanded')).toBe('false')
+    })
+
+    it.each([
+        ['mergeable', 'No policy blocks the merge.'],
+        ['conflicts', 'No policy blocks the merge besides the conflicts.'],
+        ['checking', 'The provider has reported no blocker.'],
+        ['unknown', 'The provider has reported no blocker.'],
+    ] as const)('states for the mergeability %s without a blocker what the provider reported', async (mergeability, expected) => {
+        getAccess.mockResolvedValue(access({ readiness: readiness({ mergeability }) }))
+        const { wrapper } = await mountLine()
+
+        expect(wrapper.get('[data-testid="pr-readiness-empty"]').text()).toBe(expected)
+    })
+
+    it('places the panel of the chip within the viewport', async () => {
+        getAccess.mockResolvedValue(access({ readiness: readiness({ mergeability: 'blocked', blockers: [{ kind: 'approvals', name: 'Required approvals are missing', status: null }] }) }))
+        const { wrapper } = await mountLine()
+        const status = wrapper.get('[data-testid="pr-readiness-status"]')
+        status.element.getBoundingClientRect = () => ({ left: 900, top: 40, right: 1000, bottom: 70, width: 100, height: 30, x: 900, y: 40, toJSON: () => ({}) }) as DOMRect
+        const details = wrapper.get('[data-testid="pr-readiness-details"]')
+        Object.defineProperty(details.element, 'offsetWidth', { configurable: true, value: 300 })
+        Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1024 })
+        Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 768 })
+        try {
+            await status.trigger('click')
+            await flushPromises()
+            expect(details.attributes('style')).toContain('left: 700px')
+            expect(details.attributes('style')).toContain('top: 76px')
+
+            window.dispatchEvent(new Event('resize'))
+            await flushPromises()
+            expect(details.attributes('style')).toContain('left: 700px')
+        } finally {
+            delete (document.documentElement as unknown as Record<string, unknown>).clientWidth
+            delete (document.documentElement as unknown as Record<string, unknown>).clientHeight
+        }
+    })
+
+    it('names the checks and a requested completion in the chip when no blocker stands', async () => {
+        getAccess.mockResolvedValue(access({ readiness: readiness({ checksState: 'success', completionQueued: true, autoCompleteSetBy: 'Dana Ops' }) }))
+        const { wrapper } = await mountLine()
+
+        expect(wrapper.get('[data-testid="pr-readiness-counts"]').text()).toBe('· checks passed, completion requested, auto-complete set')
+    })
+
     it('names merge conflicts without repeating the conflict as a blocker', async () => {
         getAccess.mockResolvedValue(access({
             readiness: readiness({

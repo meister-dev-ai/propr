@@ -154,8 +154,8 @@ describe('PullRequestsView batch actions', () => {
     expect(wrapper.find('[data-testid="pull-requests-select-all"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="pull-request-select"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="pr-batch-toolbar"]').exists()).toBe(false)
-    expect(rowOf(wrapper, 1).findAll('td')).toHaveLength(7)
-    expect(wrapper.findAll('thead th')).toHaveLength(7)
+    expect(rowOf(wrapper, 1).findAll('td')).toHaveLength(5)
+    expect(wrapper.findAll('thead th')).toHaveLength(5)
     expect(wrapper.text()).not.toContain(UNLICENSED_MESSAGE)
   })
 

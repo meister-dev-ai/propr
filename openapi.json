@@ -50095,6 +50095,11 @@
             "type": "string",
             "description": "The name of the AI connection.",
             "nullable": true
+          },
+          "contextTokens": {
+            "type": "integer",
+            "description": "The input tokens that the model accepts. The chat shows the input of the last model call as a share of this window.",
+            "format": "int32"
           }
         },
         "additionalProperties": false,

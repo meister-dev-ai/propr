@@ -22,7 +22,7 @@
             >
                 <v-icon size="small" icon="mdi-chevron-down" class="browser-diff-section-chevron" :class="{ collapsed }" />
             </button>
-            <v-icon size="small" class="browser-diff-section-icon" :icon="iconForChangeType(file.changeType)" />
+            <ChangeKindMark :change-type="file.changeType" class="browser-diff-section-icon" data-testid="diff-file-change-type" />
             <div class="browser-diff-section-title">
                 <button
                     type="button"
@@ -58,7 +58,6 @@
                     @click="emit('update:markdown-view', view.id)"
                 >{{ view.label }}</button>
             </div>
-            <span v-if="file.changeType" class="chip chip-sm chip-accent browser-diff-section-change">{{ file.changeType }}</span>
             <span
                 v-if="file.additions != null || file.deletions != null"
                 class="browser-diff-section-counts"
@@ -69,10 +68,20 @@
                 <span v-if="file.additions != null" class="browser-diff-section-added">+{{ file.additions }}</span>
                 <span v-if="file.deletions != null" class="browser-diff-section-deleted">−{{ file.deletions }}</span>
             </span>
-            <span v-if="findingCount > 0" class="chip chip-sm chip-warning" :title="`${findingCount} finding(s)`">
+            <span
+                v-if="findingCount > 0"
+                class="browser-diff-section-count browser-diff-section-count--findings"
+                :title="countLabel(findingCount, 'finding')"
+                data-testid="diff-file-finding-count"
+            >
                 <v-icon size="x-small" icon="mdi-alert-circle-outline" />{{ findingCount }}
             </span>
-            <span v-if="commentCount > 0" class="chip chip-sm chip-suggestion" :title="`${threads.length} thread(s), ${commentCount} comment(s)`">
+            <span
+                v-if="commentCount > 0"
+                class="browser-diff-section-count browser-diff-section-count--comments"
+                :title="`${countLabel(threads.length, 'thread')}, ${countLabel(commentCount, 'comment')}`"
+                data-testid="diff-file-comment-count"
+            >
                 <v-icon size="x-small" icon="mdi-comment-text-outline" />{{ commentCount }}
             </span>
             <span
@@ -91,9 +100,10 @@
                 class="browser-diff-section-link"
                 data-testid="diff-file-provider-link"
                 :title="`Open ${file.filePath ?? ''} at the provider`"
-            >Open at provider<v-icon size="x-small" icon="mdi-open-in-new" /></a>
-            <span v-if="reviewed" class="browser-diff-section-reviewed" data-testid="diff-file-reviewed">
-                <v-icon size="x-small" icon="mdi-check" />Reviewed
+                :aria-label="`Open ${file.filePath ?? ''} at the provider`"
+            ><v-icon size="small" icon="mdi-open-in-new" /></a>
+            <span v-if="reviewed" class="browser-diff-section-reviewed" title="You marked this file as reviewed." data-testid="diff-file-reviewed">
+                <v-icon size="x-small" icon="mdi-check" /><span class="browser-diff-section-reviewed-text">Reviewed</span>
             </span>
             <ReviewMarkCheckbox
                 v-if="marks && file.filePath"
@@ -259,6 +269,7 @@ import type { BrowserReviewMarks } from '@/features/reviews/browserReviewMarks'
 import MarkdownDiffView from './MarkdownDiffView.vue'
 import RetainedInlineThread from './RetainedInlineThread.vue'
 import RetainedThreadPanel from './RetainedThreadPanel.vue'
+import ChangeKindMark from './ChangeKindMark.vue'
 import ReviewMarkCheckbox from './ReviewMarkCheckbox.vue'
 
 const props = withDefaults(defineProps<{
@@ -476,19 +487,8 @@ function onCommentLine(target: DiffLineTarget): void {
     props.lineComments?.open(props.file, { ...target, startLine: null, startColumn: null, endColumn: null, quote: null, quoteNote: null, selectedLines: 0 })
 }
 
-function iconForChangeType(changeType: string | null | undefined): string {
-    switch ((changeType ?? '').toLowerCase()) {
-        case 'added':
-            return 'mdi-file-plus-outline'
-        case 'deleted':
-            return 'mdi-file-remove-outline'
-        case 'renamed':
-            return 'mdi-file-move-outline'
-        case 'copied':
-            return 'mdi-file-multiple-outline'
-        default:
-            return 'mdi-file-document-outline'
-    }
+function countLabel(count: number, noun: string): string {
+    return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
 </script>
 
@@ -555,9 +555,22 @@ function iconForChangeType(changeType: string | null | undefined): string {
     background: var(--color-surface);
 }
 
-.browser-diff-section-icon {
+.browser-diff-section-count {
+    display: inline-flex;
     flex: 0 0 auto;
-    color: var(--color-accent);
+    align-items: center;
+    gap: 0.15rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.browser-diff-section-count--findings {
+    color: var(--color-warning);
+}
+
+.browser-diff-section-count--comments {
+    color: var(--color-suggestion, var(--color-accent));
 }
 
 .browser-diff-section-collapse {
@@ -598,17 +611,21 @@ function iconForChangeType(changeType: string | null | undefined): string {
     white-space: nowrap;
 }
 
+/* The checkbox beside it shows the mark as well, so the header shows only the check and keeps the word for screen
+   readers. */
 .browser-diff-section-reviewed {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: 0.2rem;
-    padding: 0.1rem 0.45rem;
-    border-radius: var(--radius-sm);
-    background: var(--color-success-soft);
     color: var(--color-success);
-    font-size: 0.72rem;
-    font-weight: 600;
+}
+
+.browser-diff-section-reviewed-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
     white-space: nowrap;
 }
 
@@ -686,15 +703,18 @@ function iconForChangeType(changeType: string | null | undefined): string {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: 0.2rem;
-    color: var(--color-accent);
-    font-size: 0.75rem;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
     text-decoration: none;
-    white-space: nowrap;
 }
 
-.browser-diff-section-link:hover {
-    text-decoration: underline;
+.browser-diff-section-link:hover,
+.browser-diff-section-link:focus-visible {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--color-accent);
 }
 
 /* The views of a Markdown file. The header keeps its height, so the control is as small as the chips beside it. */
@@ -727,11 +747,6 @@ function iconForChangeType(changeType: string | null | undefined): string {
 .browser-diff-section-views button:focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 1px;
-}
-
-.browser-diff-section-change {
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
 }
 
 .browser-diff-section .chip {

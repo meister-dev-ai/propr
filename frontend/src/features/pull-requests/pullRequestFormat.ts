@@ -52,6 +52,15 @@ export function voteSummaryLabel(votes: PullRequestVoteSummary): string {
   }
 }
 
+export function voteSummaryIcon(votes: PullRequestVoteSummary): string {
+  switch (votes) {
+    case 'approved': return 'fi fi-rr-user-check'
+    case 'waitingForAuthor': return 'fi fi-rr-user-time'
+    case 'changesRequested': return 'fi fi-rr-hand'
+    default: return 'fi fi-rr-users-alt'
+  }
+}
+
 export function voteLabel(vote: PullRequestVote): string {
   switch (vote) {
     case 'approved': return 'approved'

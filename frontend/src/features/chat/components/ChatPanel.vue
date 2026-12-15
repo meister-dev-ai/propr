@@ -136,16 +136,14 @@
         :error="chat.sendError.value"
         :note="panel.selectionNote.value"
         :placeholder="placeholder"
+        :usage="chat.lastUsage.value"
         :send="panel.send"
         @stop="chat.stop()"
         @update:agent-id="panel.chooseAgent($event)"
         @update:skill-id="panel.chooseSkill($event)"
         @list-skills="panel.refreshAvailability()"
       />
-      <p class="chat-panel-footer">
-        <span v-if="usage" data-testid="chat-usage">{{ usage }}</span>
-        <span data-testid="chat-retention">{{ retention }}</span>
-      </p>
+      <p class="chat-panel-footer" data-testid="chat-retention">{{ retention }}</p>
     </template>
 
     <ChatSetupDialog
@@ -199,12 +197,6 @@ const placeholder = computed(() => (chat.conversation.value?.pullRequest || (!ch
 const retention = computed(() => {
   const days = props.panel.availability.value?.retentionDays ?? 0
   return `ProPR deletes this conversation ${days === 1 ? '1 day' : `${days} days`} after its last message.`
-})
-const usage = computed(() => {
-  const used = chat.lastUsage.value
-  if (!used) return ''
-  const cost = used.costUsd === null ? '' : `, $${used.costUsd.toFixed(used.costUsd < 0.01 ? 4 : 2)}`
-  return `Last answer: ${used.inputTokens.toLocaleString('en-US')} input tokens, ${used.outputTokens.toLocaleString('en-US')} output tokens${cost}.`
 })
 
 const holdsComment = (states: ChatPreparedCommentState[]) =>
@@ -387,12 +379,11 @@ select.chat-panel-client {
 }
 
 .chat-panel-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
   margin: 0;
-  padding: 0 1rem 0.6rem;
-  font-size: 0.7rem;
+  padding: 0 1rem 0.45rem;
+  font-size: 0.66rem;
   color: var(--color-text-muted);
+  text-align: center;
+  opacity: 0.7;
 }
 </style>

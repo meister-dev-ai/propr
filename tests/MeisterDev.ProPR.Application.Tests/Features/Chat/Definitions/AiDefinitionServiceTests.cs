@@ -180,7 +180,10 @@ public sealed class AiDefinitionServiceTests
         var switched = await this._service.SetAvailabilityAsync(Client, BuiltInSkills.ExplainFindingsId, false, null);
 
         Assert.Equal(
-            [(skill.Id, true), (BuiltInSkills.ExplainFindingsId, true), (BuiltInSkills.PrepareReviewId, false), (agent.Id, true)],
+            [
+                (skill.Id, true), (BuiltInSkills.ExplainFindingsId, true), (BuiltInSkills.PrepareReviewId, false), (BuiltInSkills.TriageFindingsId, true),
+                (agent.Id, true),
+            ],
             list.Definitions.Select(definition => (definition.Id, definition.Available)));
         Assert.Equal(AiDefinitionOwnerKind.BuiltIn, read!.Definition.Owner);
         Assert.NotEmpty(read.Content.Text);

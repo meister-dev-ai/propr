@@ -100,7 +100,8 @@ public sealed class ChatModelCatalog(IAiConnectionRepository connections, IAiCon
                     candidate.ProviderFamily,
                     candidate.IsDefault,
                     candidate.ConnectionId,
-                    candidate.ConnectionName)),
+                    candidate.ConnectionName,
+                    candidate.ContextTokens)),
         ];
     }
 

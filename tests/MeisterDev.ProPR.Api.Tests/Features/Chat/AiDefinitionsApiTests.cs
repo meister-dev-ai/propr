@@ -130,7 +130,7 @@ public sealed class AiDefinitionsApiTests(ElevationApiFactory factory) : IClassF
         Assert.Equal(
             [
                 (instruction, "tenant", true), (skill, "tenant", false), (BuiltInSkills.ExplainFindingsId, "builtIn", true),
-                (BuiltInSkills.PrepareReviewId, "builtIn", true)
+                (BuiltInSkills.PrepareReviewId, "builtIn", true), (BuiltInSkills.TriageFindingsId, "builtIn", true)
             ],
             listed.Select(entry => (entry.GetProperty("id").GetGuid(), entry.GetProperty("owner").GetString()!, entry.GetProperty("available").GetBoolean())));
     }

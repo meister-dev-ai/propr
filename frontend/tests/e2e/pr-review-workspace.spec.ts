@@ -71,7 +71,7 @@ test('aligns the back link with the title and keeps tab borders inside the toolb
     await page.setViewportSize({ width, height: 1080 })
     for (const section of ['reviews', 'changes']) {
       await page.getByTestId('pr-tab-' + section).click()
-      const geometry = await page.locator('.header-row').evaluate(toolbar => {
+      const geometry = await page.locator('.header-stack').evaluate(toolbar => {
         const back = toolbar.querySelector('.back-link')!.getBoundingClientRect()
         const title = toolbar.querySelector('.pr-title-row')!.getBoundingClientRect()
         const tabsElement = toolbar.querySelector<HTMLElement>('.pr-tabs')!
@@ -151,7 +151,9 @@ test('fills the viewport with independently scrolling panes and preserves commen
   expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.width + 1)
   expect(Math.abs(geometry.fileBottom - geometry.diffBottom)).toBeLessThan(2)
   expect(geometry.height - geometry.diffBottom).toBeLessThan(24)
-  expect(Math.abs(geometry.toolbarTop - geometry.tabsTop)).toBeLessThan(12)
+  // The tabs form their own row below the title and the line of the repository and branches.
+  expect(geometry.tabsTop).toBeGreaterThan(geometry.toolbarTop)
+  expect(geometry.tabsTop - geometry.toolbarTop).toBeLessThan(140)
   expect(geometry.toolbarTop).toBeLessThan(160)
   expect(geometry.fileScroll).toBe(true)
   expect(geometry.diffScroll).toBe(true)
@@ -186,13 +188,18 @@ test('fills the viewport with independently scrolling panes and preserves commen
   await changes.getByTestId('diff-mode-side-by-side').click()
   await expect(changes.getByTestId('diff-viewer').getByTestId('inline-thread')).toBeVisible()
   await expect(changes.getByTestId('diff-viewer').getByTestId('inline-comment-human')).toBeVisible()
+  await changes.getByTestId('browser-more-filters').click()
   await changes.getByLabel('Filter finding kinds').selectOption('security')
   await changes.getByLabel('Filter finding outcomes').selectOption('duplicate')
   await expect(changes.getByTestId('retained-file-item')).toHaveCount(1)
   await expect(changes.getByTestId('diff-file-path')).toContainText(filePath)
+  await expect(changes.getByTestId('browser-more-filters-chip')).toHaveText(['Kind: Security', 'Outcome: Duplicate'])
   await changes.getByTestId('browser-clear-filters').click()
+  await expect(changes.getByTestId('browser-more-filters-chip')).toHaveCount(0)
+  await changes.getByTestId('browser-more-filters').click()
   await expect(changes.getByLabel('Filter finding kinds')).toHaveValue('')
   await expect(changes.getByLabel('Filter finding outcomes')).toHaveValue('')
+  await page.keyboard.press('Escape')
   await expect(changes.getByTestId('retained-file-item')).toHaveCount(451)
   await changes.getByTestId('diff-mode-line-by-line').click()
   await page.evaluate(() => document.fonts.ready)

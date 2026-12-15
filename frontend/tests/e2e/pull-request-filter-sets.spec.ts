@@ -35,6 +35,8 @@ test('filters Azure DevOps pull requests by area path and team', async ({ page }
   const rows = page.getByTestId('pull-request-row')
   await expect(rows).toHaveCount(4)
 
+  const moreFilters = page.getByTestId('pull-requests-more-filters')
+  await moreFilters.click()
   await page.getByTestId('pull-requests-provider').selectOption('azureDevOps')
   await expect(rows).toHaveCount(1)
   const areaPath = page.getByTestId('pull-requests-area-path')
@@ -43,6 +45,7 @@ test('filters Azure DevOps pull requests by area path and team', async ({ page }
 
   await page.getByTestId('pull-requests-state-closed').click()
   await expect(rows).toHaveCount(2)
+  await moreFilters.click()
   await page.getByTestId('pull-requests-team').selectOption('team-core')
   await expect(rows).toHaveCount(2)
   await areaPath.selectOption('Platform\\Hub')
@@ -79,8 +82,9 @@ test('saves, applies, changes and deletes filter sets', async ({ page }) => {
   await expect(trigger).toContainText('Hub team')
   await expect(rows).toHaveCount(1)
   await expect(page).toHaveURL(/set=set-hub/)
-  await expect(page.getByTestId('pull-requests-team')).toHaveValue('team-hub')
+  await expect(page.getByTestId('pull-requests-more-filters-chip').filter({ hasText: 'Team:' })).toHaveText('Team: Hub')
 
+  await page.getByTestId('pull-requests-more-filters').click()
   await page.getByTestId('pull-requests-votes').selectOption('approved')
   await expect(page.getByTestId('pull-requests-filter-set-changed')).toHaveText('(changed)')
   await trigger.click()
