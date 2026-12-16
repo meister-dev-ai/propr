@@ -45,6 +45,17 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore MeisterDev.ProPR.slnx
 
+      # The tests start containers from images on Docker Hub. Docker Hub limits anonymous pulls per IP address, and the
+      # runners share their addresses. Docker asks the mirror first and uses Docker Hub for an image the mirror lacks.
+      - name: Pull Docker Hub images through a mirror
+        run: |
+          config=/etc/docker/daemon.json
+          [ -s "$config" ] || echo '{}' | sudo tee "$config" > /dev/null
+          jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$config" > "$RUNNER_TEMP/daemon.json"
+          sudo install -m 644 "$RUNNER_TEMP/daemon.json" "$config"
+          sudo systemctl restart docker
+          docker info --format '{{json .RegistryConfig.Mirrors}}'
+
       - name: Run domain tests
         run: dotnet test tests/MeisterDev.ProPR.Domain.Tests/MeisterDev.ProPR.Domain.Tests.csproj --no-restore --configuration Release --verbosity normal
 
