@@ -15,6 +15,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using MeisterDev.ProPR.ProCursor.Contracts.Sources;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -466,8 +467,8 @@ public sealed class PrCrawlServiceTests
                 Arg.Any<int>(),
                 Arg.Any<int>())
             .Returns((ReviewJob?)null);
-        this._clientRegistry.GetDefaultReviewPipelineProfileIdAsync(DefaultConfig.ClientId, Arg.Any<CancellationToken>())
-            .Returns(ReviewPipelineProfileCatalog.FileByFileCalmProfileId);
+        this._clientRegistry.ReviewSettings().WithBehaviour(behaviour =>
+            behaviour with { DefaultReviewPipelineProfileId = ReviewPipelineProfileCatalog.FileByFileCalmProfileId });
 
         await this._sut.CrawlAsync();
 
@@ -850,7 +851,7 @@ public sealed class PrCrawlServiceTests
     [InlineData(true)]
     public async Task CrawlAsync_NewIterationRespectsClientIncrementSetting_WhenScanExists(bool reviewEveryIncrement)
     {
-        this._clientRegistry.GetReviewEveryIncrementEnabledAsync(DefaultConfig.ClientId, Arg.Any<CancellationToken>()).Returns(reviewEveryIncrement);
+        this._clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = reviewEveryIncrement });
         // Arrange
         var sut = this.CreateSutWithScanDependencies();
         this._crawlConfigs.GetAllActiveAsync().ReturnsForAnyArgs([DefaultConfig]);

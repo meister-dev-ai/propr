@@ -8,6 +8,7 @@ using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -26,8 +27,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { WithholdOutOfScopeFindings = true });
 
         var commentPoster = CreatePublicationService();
         var (service, _) = CreateService(
@@ -90,10 +90,8 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetMinimumSeverityToPostAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(CommentSeverity.Warning));
-        clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { MinimumSeverityToPost = CommentSeverity.Warning });
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { WithholdOutOfScopeFindings = true });
 
         var orchestratorResult = new ReviewResult(
             "Summary.",
@@ -155,8 +153,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { WithholdOutOfScopeFindings = true });
 
         ReviewResult? published = null;
         var commentPoster = CreatePublicationService();
@@ -188,8 +185,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { WithholdOutOfScopeFindings = true });
 
         var protocolRecorder = Substitute.For<IProtocolRecorder>();
         var protocolId = Guid.NewGuid();
@@ -224,8 +220,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetMaximumFindingsToPostAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<int?>(1));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { MaximumFindingsToPost = 1 });
 
         var protocolRecorder = Substitute.For<IProtocolRecorder>();
         var protocolId = Guid.NewGuid();
@@ -328,10 +323,8 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
-        clientRegistry.GetScmCommentPostingEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(false));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { WithholdOutOfScopeFindings = true });
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = false });
 
         var protocolRecorder = Substitute.For<IProtocolRecorder>();
         protocolRecorder.BeginAsync(default, default).ReturnsForAnyArgs(Guid.NewGuid());
@@ -376,8 +369,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetWithholdOutOfScopeFindingsAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { WithholdOutOfScopeFindings = true });
 
         var orchestratorResult = new ReviewResult(
             "Summary.",

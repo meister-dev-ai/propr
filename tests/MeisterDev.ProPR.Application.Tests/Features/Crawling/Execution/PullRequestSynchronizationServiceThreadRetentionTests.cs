@@ -18,6 +18,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using MeisterDev.ProPR.CodeInsights.Contracts;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Crawling.Execution;
 
@@ -422,8 +423,8 @@ public sealed class PullRequestSynchronizationServiceThreadRetentionTests
             var scanRepository = Substitute.For<IReviewPrScanRepository>();
             var clientRegistry = Substitute.For<IClientRegistry>();
 
-            clientRegistry.GetDefaultReviewPipelineProfileIdAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(ReviewPipelineProfileCatalog.FileByFileBalancedProfileId);
+            clientRegistry.ReviewSettings().WithBehaviour(behaviour =>
+                behaviour with { DefaultReviewPipelineProfileId = ReviewPipelineProfileCatalog.FileByFileBalancedProfileId });
 
             jobs.FindActiveJob(ClientId, "https://dev.azure.com/org", "project", "repo-1", 42, 7)
                 .Returns((ReviewJob?)null);

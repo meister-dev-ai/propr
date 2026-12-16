@@ -149,11 +149,9 @@ public sealed class ReviewOrchestrationServiceDiffRetentionTests
                     Arg.Any<IReviewRepositoryWorkspace?>())
                 .Returns(pr);
 
-            var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
-            clientRegistry.GetScmCommentPostingEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(true);
-            clientRegistry.GetCustomSystemMessageAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns((string?)null);
+            var clientRegistry = new ClientRegistryBuilder().Build();
+            clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
+            clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
 
             var prScanRepository = Substitute.For<IReviewPrScanRepository>();
             prScanRepository.GetAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

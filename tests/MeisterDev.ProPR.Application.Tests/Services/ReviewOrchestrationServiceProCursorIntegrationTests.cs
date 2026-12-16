@@ -231,7 +231,7 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
                 Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
 
-        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
+        var clientRegistry = new ClientRegistryBuilder().Build();
         var reviewerId = Guid.NewGuid();
         var reviewerIdentity = new ReviewerIdentity(
             job.ProviderHost,
@@ -243,12 +243,9 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
             .Returns(reviewerIdentity);
         clientRegistry.GetEffectiveReviewerIdentityAsync(job.ClientId, job.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(reviewerIdentity);
-        clientRegistry.GetCommentResolutionBehaviorAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(CommentResolutionBehavior.Silent);
-        clientRegistry.GetCustomSystemMessageAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns((string?)null);
-        clientRegistry.GetScmCommentPostingEnabledAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = false });
 
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
         prScanRepository.GetAsync(job.ClientId, Arg.Any<string>(), Arg.Any<string>(), job.RepositoryId, job.PullRequestId, Arg.Any<CancellationToken>())
@@ -382,7 +379,7 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
                 Arg.Any<ReviewerIdentity>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
-        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
+        var clientRegistry = new ClientRegistryBuilder().Build();
         var reviewerId = Guid.NewGuid();
         var reviewerIdentity = new ReviewerIdentity(
             job.ProviderHost,
@@ -394,12 +391,9 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
             .Returns(reviewerIdentity);
         clientRegistry.GetEffectiveReviewerIdentityAsync(job.ClientId, job.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(reviewerIdentity);
-        clientRegistry.GetCommentResolutionBehaviorAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(CommentResolutionBehavior.Silent);
-        clientRegistry.GetCustomSystemMessageAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns((string?)null);
-        clientRegistry.GetScmCommentPostingEnabledAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(true);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
 
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
         prScanRepository.GetAsync(job.ClientId, Arg.Any<string>(), Arg.Any<string>(), job.RepositoryId, job.PullRequestId, Arg.Any<CancellationToken>())

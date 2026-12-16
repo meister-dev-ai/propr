@@ -98,7 +98,10 @@ public sealed partial class RunnerJobManifestResolver(
             }
 
             // The settings of the client are read once, as the in-process review reads them at the start of its job.
-            var settings = await clientRegistry.GetReviewSettingsAsync(job.ClientId, ct) ?? ClientReviewSettings.Default;
+            // Dispatch passes the settings it read, so the registered tools and the manifest work with the same values.
+            var settings = request.Settings
+                           ?? await clientRegistry.GetReviewSettingsAsync(job.ClientId, ct)
+                           ?? ClientReviewSettings.Default;
             var behaviour = settings.Behaviour;
             var passes = behaviour.ReviewPasses;
 

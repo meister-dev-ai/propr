@@ -455,13 +455,10 @@ public sealed class ReviewOrchestrationServiceCodeInsightCollectionTests
                     Arg.Any<IReviewRepositoryWorkspace?>())
                 .Returns(pr);
 
-            var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
-            clientRegistry.GetScmCommentPostingEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(postingEnabled);
-            clientRegistry.GetCustomSystemMessageAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns((string?)null);
-            clientRegistry.GetMinimumSeverityToPostAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(minimumSeverityToPost);
+            var clientRegistry = new ClientRegistryBuilder().Build();
+            clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = postingEnabled });
+            clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
+            clientRegistry.ReviewSettings().WithPublication(publication => publication with { MinimumSeverityToPost = minimumSeverityToPost });
 
             var prScanRepository = Substitute.For<IReviewPrScanRepository>();
             prScanRepository.GetAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

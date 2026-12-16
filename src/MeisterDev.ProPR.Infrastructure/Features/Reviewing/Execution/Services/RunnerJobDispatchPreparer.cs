@@ -68,9 +68,10 @@ public sealed partial class RunnerJobDispatchPreparer(
             return RunnerJobDispatchPreparation.Failed("The job has no resolved review revision, so no workspace can be prepared for it.");
         }
 
-        var admissionPolicy = clientRegistry is null
-            ? ReviewAdmissionPolicy.None
-            : await clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, ct) ?? ReviewAdmissionPolicy.None;
+        var settings = clientRegistry is null
+            ? null
+            : await clientRegistry.GetReviewSettingsAsync(job.ClientId, ct) ?? ClientReviewSettings.Default;
+        var admissionPolicy = settings?.Admission ?? ReviewAdmissionPolicy.None;
 
         // Preparation carries the client's repository-size bound and stops the transfer that passes it, so a
         // repository over the bound occupies neither this replica's disk nor the runner's.
@@ -90,7 +91,7 @@ public sealed partial class RunnerJobDispatchPreparer(
 
         if (preparation.Failure?.RepositorySizeBreach is { } sizeBreach)
         {
-            return RunnerJobDispatchPreparation.Failed(await this.RefuseOversizedRepositoryAsync(job, sizeBreach, ct));
+            return RunnerJobDispatchPreparation.Failed(await this.RefuseOversizedRepositoryAsync(job, sizeBreach, admissionPolicy, ct));
         }
 
         if (!preparation.Succeeded)
@@ -127,7 +128,7 @@ public sealed partial class RunnerJobDispatchPreparer(
         // Both execution paths converge here: the workspace is prepared, prior work is adopted, and nothing has
         // been spent. What the review would take on is measured against the bounds the client set before the
         // manifest is built.
-        if (await this.RefuseOversizedReviewAsync(job, workspace, targetBranch, changedPaths, ct) is { } refusal)
+        if (await this.RefuseOversizedReviewAsync(job, workspace, targetBranch, changedPaths, admissionPolicy, ct) is { } refusal)
         {
             return RunnerJobDispatchPreparation.Failed(refusal);
         }
@@ -167,9 +168,7 @@ public sealed partial class RunnerJobDispatchPreparer(
                     WorkspaceFailure: preparation.Failure,
                     // The tools a runner reaches back through answer to the tenant's limit, as the in-process
                     // tools do.
-                    MaxFileSizeBytes: clientRegistry is null
-                        ? null
-                        : (await clientRegistry.GetTenantReviewLimitsAsync(job.ClientId, ct))?.MaxFileSizeBytes)),
+                    MaxFileSizeBytes: settings?.Limits.MaxFileSizeBytes)),
 
             // The same fact the in-process path gates its ProCursor tools on. Read from the gateway rather
             // than from the tools object, whose own answer is internal to the review assembly; a host with
@@ -187,7 +186,8 @@ public sealed partial class RunnerJobDispatchPreparer(
                 maxTransferBytes,
                 conversation?.Description,
                 conversation?.ExistingThreads,
-                conversation));
+                conversation,
+                settings));
     }
 
     /// <summary>
@@ -307,14 +307,9 @@ public sealed partial class RunnerJobDispatchPreparer(
         IReviewRepositoryWorkspace workspace,
         string targetBranch,
         IReadOnlyList<ChangedFileSummary> changedPaths,
+        ReviewAdmissionPolicy policy,
         CancellationToken ct)
     {
-        if (clientRegistry is null)
-        {
-            return null;
-        }
-
-        var policy = await clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, ct) ?? ReviewAdmissionPolicy.None;
         if (!policy.AnyDiffBoundConfigured)
         {
             return null;
@@ -381,18 +376,18 @@ public sealed partial class RunnerJobDispatchPreparer(
     /// </summary>
     /// <param name="job">The refused job.</param>
     /// <param name="breach">The size measured when the transfer was stopped, and the bound it passed.</param>
+    /// <param name="policy">The client's bounds that the dispatch read before the transfer.</param>
     /// <param name="ct">The cancellation token.</param>
     private async Task<string> RefuseOversizedRepositoryAsync(
         ReviewJob job,
         ReviewRepositorySizeBreach breach,
+        ReviewAdmissionPolicy policy,
         CancellationToken ct)
     {
         var decision = ReviewAdmissionEvaluator.RefuseOversizedRepository(breach.MeasuredMegabytes, breach.LimitMegabytes);
 
-        // The breach carries the measured size and the limit only, so the client's bounds are read here. The
-        // refusal records the bounds it was decided under. An automatic trigger compares them with the client's
-        // current bounds before it reviews this head again.
-        var policy = await clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, ct) ?? ReviewAdmissionPolicy.None;
+        // The refusal records the bounds it was decided under. An automatic trigger compares them with the
+        // client's current bounds before it reviews this head again.
 
         // The refusal is recorded before the notice goes out, and the store answers whether this call was the
         // one that refused the job, so a re-dispatch of the same revision posts no second notice.

@@ -90,8 +90,9 @@ public sealed class RunnerMemoryProxy(
             return null;
         }
 
-        var outputLanguage = await clients.GetOutputLanguageAsync(clientId, ct);
-        var customSystemMessage = await clients.GetCustomSystemMessageAsync(clientId, ct);
+        var settings = (await clients.GetReviewSettingsAsync(clientId, ct) ?? ClientReviewSettings.Default).Behaviour;
+        var outputLanguage = settings.OutputLanguage;
+        var customSystemMessage = settings.CustomSystemMessage;
 
         var overrides = new Dictionary<string, string>(StringComparer.Ordinal);
         if (promptOverrides is not null)

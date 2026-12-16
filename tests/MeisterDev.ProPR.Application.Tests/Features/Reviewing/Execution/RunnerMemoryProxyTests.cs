@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Reviewing.Execution;
 
@@ -95,8 +96,8 @@ public sealed class RunnerMemoryProxyTests
     {
         this.Arrange(Job(), new ReviewResult("reconsidered", []));
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetOutputLanguageAsync(ClientId, Arg.Any<CancellationToken>()).Returns("German");
-        clients.GetCustomSystemMessageAsync(ClientId, Arg.Any<CancellationToken>()).Returns("Be terse.");
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { OutputLanguage = "German" });
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = "Be terse." });
         var overrides = Substitute.For<IPromptOverrideService>();
         overrides.GetOverrideAsync(ClientId, null, "MemoryReconsiderationSystemPrompt", Arg.Any<CancellationToken>())
             .Returns("Reconsider like so.");

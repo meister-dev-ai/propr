@@ -15,6 +15,7 @@ using MeisterDev.ProPR.Application.Services;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution;
 
@@ -354,8 +355,7 @@ public sealed class RunnerJobDispatchPreparerTests
                 Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(9_000_000L);
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxDiffBytes: 4_000_000));
+        clients.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxDiffBytes: 4_000_000));
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetAdmissionRefusedAsync(job.Id, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
 
@@ -385,8 +385,7 @@ public sealed class RunnerJobDispatchPreparerTests
                 ]));
         this._toolsFactory.Create(Arg.Any<ReviewContextToolsRequest>()).Returns(Substitute.For<IReviewContextTools>());
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxChangedLines: 1_000, MaxDiffBytes: 1_000_000));
+        clients.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxChangedLines: 1_000, MaxDiffBytes: 1_000_000));
 
         await this.CreatePreparer(clientRegistry: clients).PrepareAsync(job, MakeLease());
 
@@ -412,8 +411,7 @@ public sealed class RunnerJobDispatchPreparerTests
                 Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(9_000_000L);
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxDiffBytes: 4_000_000));
+        clients.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxDiffBytes: 4_000_000));
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetAdmissionRefusedAsync(job.Id, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         var notice = Substitute.For<IReviewAdmissionNotice>();
@@ -441,8 +439,7 @@ public sealed class RunnerJobDispatchPreparerTests
         this.GivenAPreparedWorkspace();
         this._toolsFactory.Create(Arg.Any<ReviewContextToolsRequest>()).Returns(Substitute.For<IReviewContextTools>());
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 2_048));
+        clients.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 2_048));
 
         var preparation = await this.CreatePreparer(clientRegistry: clients).PrepareAsync(job, MakeLease());
 
@@ -452,15 +449,34 @@ public sealed class RunnerJobDispatchPreparerTests
             Arg.Any<CancellationToken>());
     }
 
+    // The manifest is resolved from the settings the tools were built with, so a limit changed between the two steps
+    // cannot give the runner and its tools different limits.
+    [Fact]
+    public async Task PreparingAJob_HandsTheSettingsTheToolsWereBuiltWithToTheManifestRequest()
+    {
+        var job = MakeJob();
+        this.GivenAPreparedWorkspace();
+        this._toolsFactory.Create(Arg.Any<ReviewContextToolsRequest>()).Returns(Substitute.For<IReviewContextTools>());
+        var clients = Substitute.For<IClientRegistry>();
+        clients.ReviewSettings().WithLimits(new TenantReviewLimits(262_144, 131_072));
+
+        var preparation = await this.CreatePreparer(clientRegistry: clients).PrepareAsync(job, MakeLease());
+
+        Assert.True(preparation.Succeeded);
+        this._toolsFactory.Received(1).Create(Arg.Is<ReviewContextToolsRequest>(request => request.MaxFileSizeBytes == 262_144));
+        Assert.Equal(262_144, preparation.Request!.Settings!.Limits.MaxFileSizeBytes);
+        await clients.Received(1).GetReviewSettingsAsync(job.ClientId, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task PreparingAJob_WhoseRepositoryPassedTheBoundWhileItWasFetched_RefusesItAndPostsTheReason()
     {
         var job = MakeJob();
         this.GivenAPreparedWorkspace();
         this.GivenTheRepositoryPassedTheSizeBound(measuredMegabytes: 4_096, limitMegabytes: 2_048);
+        var policy = new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 2_048);
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 2_048));
+        clients.ReviewSettings().WithAdmission(policy);
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetAdmissionRefusedAsync(job.Id, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         var notice = Substitute.For<IReviewAdmissionNotice>();
@@ -475,8 +491,9 @@ public sealed class RunnerJobDispatchPreparerTests
             job.Id,
             Arg.Is<string>(reason => reason.Contains("4,096 MB", StringComparison.Ordinal)
                                      && reason.Contains("2,048 MB", StringComparison.Ordinal)),
-            Arg.Any<string?>(),
+            policy.Fingerprint,
             Arg.Any<CancellationToken>());
+        await clients.Received(1).GetReviewSettingsAsync(job.ClientId, Arg.Any<CancellationToken>());
         await notice.Received(1).PostAsync(
             job,
             Arg.Any<string>(),
@@ -492,8 +509,7 @@ public sealed class RunnerJobDispatchPreparerTests
         this.GivenAPreparedWorkspace();
         this.GivenTheRepositoryPassedTheSizeBound(measuredMegabytes: 4_096, limitMegabytes: 2_048);
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 2_048));
+        clients.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 2_048));
 
         await this.CreatePreparer(clientRegistry: clients).PrepareAsync(job, MakeLease());
 
@@ -510,8 +526,7 @@ public sealed class RunnerJobDispatchPreparerTests
         this.GivenAPreparedWorkspace();
         this._toolsFactory.Create(Arg.Any<ReviewContextToolsRequest>()).Returns(Substitute.For<IReviewContextTools>());
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxChangedLines: 1, MaxDiffBytes: 1));
+        clients.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxChangedLines: 1, MaxDiffBytes: 1));
         var jobs = Substitute.For<IReviewJobExecutionStore>();
 
         var preparation = await this.CreatePreparer(jobs: jobs, clientRegistry: clients).PrepareAsync(job, MakeLease());

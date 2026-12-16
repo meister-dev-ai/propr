@@ -11,6 +11,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Reviewing.Intake.Commands;
 
@@ -304,8 +305,8 @@ public sealed class SubmitReviewJobHandlerTests
                     candidate.ResolvedReviewPipelineProfileId == ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId),
                 Arg.Any<CancellationToken>())
             .Returns(createdJob);
-        clientRegistry.GetDefaultReviewPipelineProfileIdAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour =>
+            behaviour with { DefaultReviewPipelineProfileId = ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId });
 
         var sut = new SubmitReviewJobHandler(
             store,
@@ -331,7 +332,7 @@ public sealed class SubmitReviewJobHandlerTests
         var queue = Substitute.For<IReviewExecutionQueue>();
         var clientRegistry = Substitute.For<IClientRegistry>();
         var grouping = new FileReviewGroupingSettings(true, 12_000);
-        clientRegistry.GetFileReviewGroupingSettingsAsync(ClientId, Arg.Any<CancellationToken>()).Returns(grouping);
+        clientRegistry.ReviewSettings().WithGrouping(grouping);
         store.CreatePendingJobAsync(ClientId, Arg.Any<SubmitReviewJobRequestDto>(), Arg.Any<CancellationToken>())
             .Returns(createdJob);
 
@@ -343,5 +344,48 @@ public sealed class SubmitReviewJobHandlerTests
             ClientId,
             Arg.Is<SubmitReviewJobRequestDto>(candidate => candidate.ResolvedFileReviewGrouping == grouping),
             Arg.Any<CancellationToken>());
+    }
+
+    // The pipeline profile and the grouping come from one read of the settings, so a change between two reads cannot
+    // give the job a profile from one state of the client and a grouping from another.
+    [Fact]
+    public async Task HandleAsync_NewJob_TakesTheProfileAndTheGroupingFromOneReadOfTheSettings()
+    {
+        var request = CreateRequest();
+        var createdJob = new ReviewJob(
+            Guid.NewGuid(), ClientId, request.ProviderScopePath, request.ProviderProjectKey, request.RepositoryId,
+            request.PullRequestId, request.IterationId);
+        var store = Substitute.For<IReviewJobIntakeStore>();
+        var queue = Substitute.For<IReviewExecutionQueue>();
+        var clientRegistry = Substitute.For<IClientRegistry>();
+        var first = clientRegistry.ReviewSettings().Settings with
+        {
+            Behaviour = clientRegistry.ReviewSettings().Settings.Behaviour with
+            {
+                DefaultReviewPipelineProfileId = ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId,
+            },
+            Grouping = new FileReviewGroupingSettings(true, 12_000),
+        };
+        clientRegistry.GetReviewSettingsAsync(ClientId, Arg.Any<CancellationToken>()).Returns(
+            first,
+            first with
+            {
+                Behaviour = first.Behaviour with { DefaultReviewPipelineProfileId = null },
+                Grouping = new FileReviewGroupingSettings(false, 4_000),
+            });
+        store.CreatePendingJobAsync(ClientId, Arg.Any<SubmitReviewJobRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(createdJob);
+
+        var sut = new SubmitReviewJobHandler(store, queue, NullLogger<SubmitReviewJobHandler>.Instance, clientRegistry: clientRegistry);
+
+        await sut.HandleAsync(new SubmitReviewJobCommand(ClientId, request));
+
+        await store.Received(1).CreatePendingJobAsync(
+            ClientId,
+            Arg.Is<SubmitReviewJobRequestDto>(candidate =>
+                candidate.ResolvedReviewPipelineProfileId == ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId
+                && candidate.ResolvedFileReviewGrouping == first.Grouping),
+            Arg.Any<CancellationToken>());
+        await clientRegistry.Received(1).GetReviewSettingsAsync(ClientId, Arg.Any<CancellationToken>());
     }
 }

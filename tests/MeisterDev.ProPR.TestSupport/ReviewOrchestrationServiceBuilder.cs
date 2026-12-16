@@ -122,7 +122,7 @@ public sealed class ReviewOrchestrationServiceBuilder
             this.Jobs ?? Substitute.For<IReviewJobExecutionStore>(),
             this.PrFetcher ?? Substitute.For<IPullRequestFetcher>(),
             this.ProviderRegistry ?? Substitute.For<IScmProviderRegistry>(),
-            this.ClientRegistry ?? Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads(),
+            this.ClientRegistry ?? new ClientRegistryBuilder().Build(),
             this.PrScanRepository ?? Substitute.For<IReviewPrScanWatermarkStore>(),
             this.ProtocolRecorder ?? Substitute.For<IProtocolRecorder>(),
             this.ReviewContextToolsFactory ?? Substitute.For<IReviewContextToolsFactory>(),

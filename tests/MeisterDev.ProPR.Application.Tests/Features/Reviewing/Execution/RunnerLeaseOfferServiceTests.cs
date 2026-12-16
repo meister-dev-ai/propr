@@ -15,6 +15,7 @@ using MeisterDev.ProPR.Runner.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Reviewing.Execution;
 
@@ -678,8 +679,10 @@ public sealed class RunnerLeaseOfferServiceTests
         var job = MakeJob();
         this.WithCandidates(runner, job);
         var clients = Substitute.For<MeisterDev.ProPR.Application.Interfaces.IClientRegistry>();
-        clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns([new MeisterDev.ProPR.Application.ValueObjects.ReviewPassSpec(Guid.NewGuid(), Scope: ReviewPassScope.PrWide, Shadow: false)]);
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with
+        {
+            ReviewPasses = [new MeisterDev.ProPR.Application.ValueObjects.ReviewPassSpec(Guid.NewGuid(), Scope: ReviewPassScope.PrWide, Shadow: false)]
+        });
 
         var offer = await this.CreateService(clients: clients).OfferAsync(new RunnerLeaseRequest(runner.Id, 1, RunnerContractVersion.Current));
 
@@ -700,8 +703,10 @@ public sealed class RunnerLeaseOfferServiceTests
         this.PreparationSucceedsFor(job);
         this.ManifestResolves();
         var clients = Substitute.For<MeisterDev.ProPR.Application.Interfaces.IClientRegistry>();
-        clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns([new MeisterDev.ProPR.Application.ValueObjects.ReviewPassSpec(Guid.NewGuid(), Scope: ReviewPassScope.PrWide, Shadow: true)]);
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with
+        {
+            ReviewPasses = [new MeisterDev.ProPR.Application.ValueObjects.ReviewPassSpec(Guid.NewGuid(), Scope: ReviewPassScope.PrWide, Shadow: true)]
+        });
 
         var offer = await this.CreateService(clients: clients).OfferAsync(new RunnerLeaseRequest(runner.Id, 1, RunnerContractVersion.Current));
 
@@ -732,11 +737,11 @@ public sealed class RunnerLeaseOfferServiceTests
             this._tools,
             this._workspaces,
             NullLogger<RunnerLeaseOfferService>.Instance,
+            clients ?? new ClientRegistryBuilder().Build(),
             budgetCaps,
             spend,
             limits,
             executionStore,
-            clients,
             licensing,
             executionAdmission);
     }

@@ -14,6 +14,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Crawling.Execution;
 
@@ -220,10 +221,8 @@ public sealed class PullRequestSynchronizationServiceThreadPassTriggerTests
                 LastThreadPassRevisionKey = "6",
             };
 
-            this._clientRegistry.GetCommentResolutionBehaviorAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(CommentResolutionBehavior.Silent);
-            this._clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(true);
+            this._clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
+            this._clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = true });
             this._providerRegistry.GetRegisteredCapabilities(Arg.Any<ScmProvider>())
                 .Returns([ReviewThreadCapabilities.Status, ReviewThreadCapabilities.Reply]);
 
@@ -271,8 +270,7 @@ public sealed class PullRequestSynchronizationServiceThreadPassTriggerTests
 
         public void WithCommentResolutionBehavior(CommentResolutionBehavior behavior)
         {
-            this._clientRegistry.GetCommentResolutionBehaviorAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(behavior);
+            this._clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = behavior });
         }
 
         public void WithProviderCapabilities(IReadOnlyList<string> capabilities)
@@ -296,8 +294,7 @@ public sealed class PullRequestSynchronizationServiceThreadPassTriggerTests
 
         public void WithEngagedReviewAtAnEarlierRevision()
         {
-            this._clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(false);
+            this._clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
             this._scan!.LastProcessedCommitId = "6";
             this.ApplyScan();
             this._jobs.GetLatestEngagedRevisionAsync(

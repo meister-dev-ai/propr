@@ -9,6 +9,7 @@ using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
+using MeisterDev.ProPR.Application.ValueObjects;
 using Microsoft.Extensions.Options;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Chat;
@@ -36,8 +37,10 @@ internal sealed class ChatRepositoryReader(
     {
         ArgumentNullException.ThrowIfNull(request);
         var source = request.Repository.Source;
-        var policy = await clients.GetReviewAdmissionPolicyAsync(request.ClientId, ct).ConfigureAwait(false);
-        var limits = await clients.GetTenantReviewLimitsAsync(request.ClientId, ct).ConfigureAwait(false);
+        var settings = await clients.GetReviewSettingsAsync(request.ClientId, ct).ConfigureAwait(false)
+                       ?? ClientReviewSettings.Default;
+        var policy = settings.Admission;
+        var limits = settings.Limits;
         var checkoutRequest = new RepositoryCheckoutRequest(
             request.ClientId,
             source.ProviderScopePath,

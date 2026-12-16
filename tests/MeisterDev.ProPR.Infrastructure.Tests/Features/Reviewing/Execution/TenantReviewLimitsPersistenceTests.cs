@@ -406,7 +406,8 @@ public sealed class TenantReviewLimitsPersistenceTests(PostgresContainerFixture 
             new RunnerJobBudgetRegistry(),
             new RunnerJobToolsRegistry(),
             new RunnerWorkspaceRegistry(),
-            NullLogger<RunnerLeaseOfferService>.Instance);
+            NullLogger<RunnerLeaseOfferService>.Instance,
+            new ClientRegistryBuilder().Build());
     }
 
     /// <summary>Claims every job at the same time, each from its own context, as separate hosts would.</summary>

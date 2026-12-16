@@ -18,6 +18,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Options;
+using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -460,8 +461,9 @@ public sealed partial class ReviewJobWorker(
             var requires = false;
             try
             {
-                var passes = await clientRegistry.GetReviewPassesAsync(clientId, stoppingToken);
-                requires = passes.Any(pass =>
+                var settings = await clientRegistry.GetReviewSettingsAsync(clientId, stoppingToken)
+                               ?? ClientReviewSettings.Default;
+                requires = settings.Behaviour.ReviewPasses.Any(pass =>
                     !pass.Shadow && string.Equals(pass.Scope, ReviewPassScope.PrWide, StringComparison.Ordinal));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -496,7 +498,8 @@ public sealed partial class ReviewJobWorker(
         CancellationToken ct)
     {
         // A registry that answers nothing leaves the review unbounded, as an unconfigured client is.
-        var policy = await clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, ct) ?? ReviewAdmissionPolicy.None;
+        var settings = await clientRegistry.GetReviewSettingsAsync(job.ClientId, ct) ?? ClientReviewSettings.Default;
+        var policy = settings.Admission;
         if (policy.MaxReviewsPerPullRequestPerHour is null)
         {
             return null;

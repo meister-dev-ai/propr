@@ -17,6 +17,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using MeisterDev.ProPR.ProCursor.Contracts.Sources;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Crawling.Execution;
 
@@ -103,8 +104,7 @@ public sealed class PullRequestAdmissionScopeTests
         var statuses = Substitute.For<IReviewerThreadStatusFetcher>();
         var scans = Substitute.For<IReviewPrScanRepository>();
         var clients = Substitute.For<IClientRegistry>();
-        var reviewEveryIncrement = false;
-        clients.GetReviewEveryIncrementEnabledAsync(state.ClientId, Arg.Any<CancellationToken>()).Returns(_ => reviewEveryIncrement);
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
         state.Jobs.GetLatestEngagedRevisionAsync(state.ClientId, Arg.Any<string>(), "owner", "native", 7, Arg.Any<CancellationToken>())
             .Returns(new EngagedReviewRevision("old", null, 1));
         ReviewJob? active = incrementGuard ? null : new ReviewJob(Guid.NewGuid(), state.ClientId, state.Config.ProviderScopePath, "owner", "native", 7, 1);
@@ -132,7 +132,7 @@ public sealed class PullRequestAdmissionScopeTests
         // A zero-finding completion removes its job and writes the matching watermark. A settings change
         // can also make change detection reachable after preparation skipped the first-only increment.
         active = null;
-        reviewEveryIncrement = true;
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = true });
         scan = new ReviewPrScan(Guid.NewGuid(), state.ClientId, state.Config.ProviderScopePath, "owner", "native", 7, "1");
         await using (var admission = await state.Configurations.AcquireReviewTargetAdmissionAsync(state.ClientId))
         {
@@ -163,6 +163,48 @@ public sealed class PullRequestAdmissionScopeTests
         {
             await state.Jobs.DidNotReceive().TryAddIfNoActiveDuplicateAsync(Arg.Any<ReviewJob>(), Arg.Any<CancellationToken>());
         }
+    }
+
+    // Preparation skips the thread read while the client reviews only the first increment. When the client switches
+    // to every increment before the completion and the watermark stays behind the head, the completion queues the
+    // review from the settings it reads then, and it reads no threads under the admission lease.
+    [Fact]
+    public async Task PreparedCompletion_EveryIncrementSwitchedOnAfterPreparation_SubmitsWithoutReadingThreads()
+    {
+        var state = new Scenario();
+        var statuses = Substitute.For<IReviewerThreadStatusFetcher>();
+        var scans = Substitute.For<IReviewPrScanRepository>();
+        var clients = Substitute.For<IClientRegistry>();
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
+        state.Jobs.GetLatestEngagedRevisionAsync(state.ClientId, Arg.Any<string>(), "owner", "native", 7, Arg.Any<CancellationToken>())
+            .Returns(new EngagedReviewRevision("old", null, 1));
+        var scan = new ReviewPrScan(Guid.NewGuid(), state.ClientId, state.Config.ProviderScopePath, "owner", "native", 7, "old");
+        scans.GetAsync(state.ClientId, Arg.Any<string>(), "owner", "native", 7, Arg.Any<CancellationToken>()).Returns(scan);
+        var reads = 0;
+        statuses.GetReviewerThreadStatusesAsync(
+                Arg.Any<string>(), "owner", "native", 7,
+                Arg.Any<ThreadOwnershipResolver>(), state.ClientId, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                reads++;
+                return (IReadOnlyList<PrThreadStatusEntry>)[];
+            });
+        var service = new PullRequestSynchronizationService(
+            MeisterDev.ProPR.TestSupport.LocalScmPolicies.Registry,
+            state.Jobs, NullLogger<PullRequestSynchronizationService>.Instance,
+            threadStatusFetcher: statuses, prScanRepository: scans, clientRegistry: clients);
+        var prepared = await service.PrepareAsync(state.Request);
+        Assert.Equal(0, reads);
+
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = true });
+        await using (var admission = await state.Configurations.AcquireReviewTargetAdmissionAsync(state.ClientId))
+        {
+            var outcome = await prepared.CompleteAsync();
+            Assert.Equal(PullRequestSynchronizationReviewDecision.Submitted, outcome.ReviewDecision);
+        }
+
+        Assert.Equal(0, reads);
+        await state.Jobs.Received(1).TryAddIfNoActiveDuplicateAsync(Arg.Any<ReviewJob>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]

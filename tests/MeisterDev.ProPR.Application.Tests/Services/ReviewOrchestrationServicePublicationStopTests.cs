@@ -15,6 +15,7 @@ using MeisterDev.ProPR.Domain.Events;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -254,8 +255,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         var clients = CreateClientRegistry(out var job);
-        clients.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
+        clients.ReviewSettings().WithPublication(publication => publication with { AutoResolveSeverities = [CommentSeverity.Warning] });
         var stopStored = false;
         jobs.GetStatusAsync(job.Id, Arg.Any<CancellationToken>())
             .Returns(_ => stopStored ? JobStatus.Stopped : JobStatus.Processing);
@@ -321,8 +321,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
     {
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         var clients = CreateClientRegistry(out var job);
-        clients.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
+        clients.ReviewSettings().WithPublication(publication => publication with { AutoResolveSeverities = [CommentSeverity.Warning] });
         var stopStored = false;
         jobs.GetStatusAsync(job.Id, Arg.Any<CancellationToken>())
             .Returns(_ => stopStored ? JobStatus.Stopped : JobStatus.Processing);

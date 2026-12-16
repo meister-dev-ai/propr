@@ -7,6 +7,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
+using MeisterDev.ProPR.Application.ValueObjects;
 using Microsoft.Extensions.Logging;
 
 namespace MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
@@ -31,7 +32,9 @@ public sealed partial class ReviewAdmissionNotice(
         ArgumentNullException.ThrowIfNull(job);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
-        if (!await clientRegistry.GetScmCommentPostingEnabledAsync(job.ClientId, ct).ConfigureAwait(false))
+        var settings = await clientRegistry.GetReviewSettingsAsync(job.ClientId, ct).ConfigureAwait(false)
+                       ?? ClientReviewSettings.Default;
+        if (!settings.Publication.ScmCommentPostingEnabled)
         {
             return;
         }

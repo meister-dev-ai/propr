@@ -24,6 +24,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Api.Tests.Workers;
 
@@ -386,8 +387,7 @@ public class ReviewJobWorkerTests
             .Returns(new ReviewSubmissionWindow(4, oldestSubmittedAt));
 
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxReviewsPerPullRequestPerHour: 4));
+        clientRegistry.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxReviewsPerPullRequestPerHour: 4));
 
         var logger = Substitute.For<ILogger<ReviewJobWorker>>();
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
@@ -455,8 +455,7 @@ public class ReviewJobWorkerTests
             .Returns(new ReviewSubmissionWindow(4, DateTimeOffset.UtcNow.AddMinutes(-59)));
 
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxReviewsPerPullRequestPerHour: 4));
+        clientRegistry.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxReviewsPerPullRequestPerHour: 4));
 
         var logger = Substitute.For<ILogger<ReviewJobWorker>>();
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
@@ -774,8 +773,10 @@ public class ReviewJobWorkerTests
         fleetMonitor.GetStatusAsync(Arg.Any<CancellationToken>())
             .Returns(new RunnerFleetStatus(ReviewExecutionMode.RunnersOnly, 1, null, new HashSet<Guid> { prWideClient }));
         var clients = Substitute.For<MeisterDev.ProPR.Application.Interfaces.IClientRegistry>();
-        clients.GetReviewPassesAsync(prWideClient, Arg.Any<CancellationToken>())
-            .Returns([new MeisterDev.ProPR.Application.ValueObjects.ReviewPassSpec(Guid.NewGuid(), Scope: ReviewPassScope.PrWide, Shadow: false)]);
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with
+        {
+            ReviewPasses = [new MeisterDev.ProPR.Application.ValueObjects.ReviewPassSpec(Guid.NewGuid(), Scope: ReviewPassScope.PrWide, Shadow: false)]
+        });
 
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         var scope = Substitute.For<IServiceScope>();

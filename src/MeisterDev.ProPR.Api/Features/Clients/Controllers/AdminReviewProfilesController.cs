@@ -127,10 +127,8 @@ public sealed class AdminReviewProfilesController(IClientAdminService clientAdmi
 
         var client = await clientAdminService.PatchAsync(
             clientId,
-            null,
-            null,
-            defaultReviewPipelineProfileId: request.DefaultReviewPipelineProfileId ?? string.Empty,
-            ct: ct);
+            new ClientChangeDto { DefaultReviewPipelineProfileId = request.DefaultReviewPipelineProfileId ?? string.Empty },
+            ct);
 
         return client is null ? this.NotFound() : this.Ok(ToClientReviewProfileResponse(clientId, client));
     }

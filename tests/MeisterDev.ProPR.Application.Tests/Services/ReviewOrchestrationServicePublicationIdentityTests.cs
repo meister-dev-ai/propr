@@ -236,10 +236,9 @@ public sealed class ReviewOrchestrationServicePublicationIdentityTests
                     Arg.Any<CancellationToken>(), Arg.Any<ReviewRevision?>(), Arg.Any<IReviewRepositoryWorkspace?>())
                 .Returns(pullRequest);
 
-            var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
-            clientRegistry.GetScmCommentPostingEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
-            clientRegistry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                .Returns(Task.FromResult(CommentResolutionBehavior.Silent));
+            var clientRegistry = new ClientRegistryBuilder().Build();
+            clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
+            clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
 
             var prScanRepository = Substitute.For<IReviewPrScanRepository>();
             prScanRepository.GetAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

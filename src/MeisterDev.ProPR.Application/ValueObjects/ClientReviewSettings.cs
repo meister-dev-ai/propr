@@ -57,7 +57,11 @@ public sealed record ClientReviewBehaviourSettings(
     bool ReviewEveryIncrementEnabled,
     string? DefaultReviewPipelineProfileId)
 {
-    /// <summary>The behaviour of a client that does not exist.</summary>
+    /// <summary>
+    ///     The behaviour of a client that does not exist. Thread interaction is switched off for it, so ProPR neither
+    ///     resolves nor answers threads on behalf of a client it cannot find. A newly created client starts with
+    ///     <see cref="Domain.Enums.CommentResolutionBehavior.Silent" /> from its stored default.
+    /// </summary>
     public static ClientReviewBehaviourSettings Default { get; } = new(
         null,
         ReviewOutputLanguage.Default,
@@ -65,7 +69,7 @@ public sealed record ClientReviewBehaviourSettings(
         true,
         [],
         null,
-        CommentResolutionBehavior.Silent,
+        CommentResolutionBehavior.Disabled,
         false,
         false,
         null);

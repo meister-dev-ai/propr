@@ -102,36 +102,10 @@ public sealed class ClientAdminService(
     }
 
     /// <inheritdoc />
-    public async Task<ClientDto?> PatchAsync(
-        Guid clientId,
-        bool? isActive,
-        string? displayName,
-        CommentResolutionBehavior? commentResolutionBehavior = null,
-        string? customSystemMessage = null,
-        string? defaultReviewPipelineProfileId = null,
-        bool? scmCommentPostingEnabled = null,
-        bool? enableMultiPassUnion = null,
-        bool? includeLinkedItemsInContext = null,
-        IReadOnlyList<ReviewPassDto>? reviewPasses = null,
-        string? baselineReasoningLevel = null,
-        BudgetConfigDto? budgetConfig = null,
-        CommentSeverity? minimumSeverityToPost = null,
-        IReadOnlyList<CommentSeverity>? autoResolveSeverities = null,
-        bool? codeInsightsCollectionEnabled = null,
-        string? outputLanguage = null,
-        bool? reviewEveryIncrementEnabled = null,
-        bool? withholdOutOfScopeFindings = null,
-        ReviewAdmissionPolicyDto? admissionPolicy = null,
-        CancellationToken ct = default,
-        FindingBadgeStyle? findingBadgeStyle = null,
-        FindingRiskSeverity? minimumRiskSeverityToPost = null,
-        IReadOnlyList<string>? withheldFindingTypes = null,
-        IReadOnlyDictionary<string, FindingPostDestination>? findingTypeDestinations = null,
-        int? maximumFindingsToPost = null,
-        bool updateMaximumFindingsToPost = false,
-        bool? groupFileReviews = null,
-        int? groupFileReviewMaxInputTokens = null)
+    public async Task<ClientDto?> PatchAsync(Guid clientId, ClientChangeDto change, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(change);
+
         var multiTenancyAvailable = await this.IsMultiTenancyAvailableAsync(ct);
         var client = await dbContext.Clients
             .Include(record => record.ReviewPasses)
@@ -146,45 +120,31 @@ public sealed class ClientAdminService(
             return null;
         }
 
-        var collectionChanged = codeInsightsCollectionEnabled.HasValue && codeInsightsCollectionEnabled.Value != client.CodeInsightsCollectionEnabled;
-        ApplyScalarPatches(
-            client,
-            isActive,
-            displayName,
-            commentResolutionBehavior,
-            customSystemMessage,
-            defaultReviewPipelineProfileId,
-            scmCommentPostingEnabled,
-            enableMultiPassUnion,
-            includeLinkedItemsInContext,
-            baselineReasoningLevel,
-            minimumSeverityToPost,
-            codeInsightsCollectionEnabled,
-            outputLanguage,
-            reviewEveryIncrementEnabled,
-            withholdOutOfScopeFindings);
-        ApplyIfHasValue(findingBadgeStyle, value => client.FindingBadgeStyle = value);
-        ApplyIfHasValue(minimumRiskSeverityToPost, value => client.MinimumRiskSeverityToPost = value);
-        ApplyIfHasValue(groupFileReviews, value => client.GroupFileReviews = value);
-        ApplyIfHasValue(groupFileReviewMaxInputTokens, value => client.GroupFileReviewMaxInputTokens = value);
+        var collectionChanged = change.CodeInsightsCollectionEnabled.HasValue
+                                && change.CodeInsightsCollectionEnabled.Value != client.CodeInsightsCollectionEnabled;
+        ApplyScalarPatches(client, change);
+        ApplyIfHasValue(change.FindingBadgeStyle, value => client.FindingBadgeStyle = value);
+        ApplyIfHasValue(change.MinimumRiskSeverityToPost, value => client.MinimumRiskSeverityToPost = value);
+        ApplyIfHasValue(change.GroupFileReviews, value => client.GroupFileReviews = value);
+        ApplyIfHasValue(change.GroupFileReviewMaxInputTokens, value => client.GroupFileReviewMaxInputTokens = value);
         ApplyIfNotNull(
-            findingTypeDestinations,
+            change.FindingTypeDestinations,
             value => client.FindingTypeDestinations = FindingPostDestinationMap.Normalize(value));
 
         // The list of finding types that are not posted is the form of the setting that API consumers wrote before a
         // destination could be chosen per type. It changes only the entries that list stands for.
         ApplyIfNotNull(
-            withheldFindingTypes,
+            change.WithheldFindingTypes,
             value => client.FindingTypeDestinations = FindingPostDestinationMap.WithReviewOnlyTypes(client.FindingTypeDestinations, value));
-        if (updateMaximumFindingsToPost)
+        if (change.UpdateMaximumFindingsToPost)
         {
-            client.MaximumFindingsToPost = maximumFindingsToPost;
+            client.MaximumFindingsToPost = change.MaximumFindingsToPost;
         }
 
-        ReplaceReviewPassesIfProvided(client, reviewPasses);
-        ReplaceBudgetCapsIfProvided(client, budgetConfig);
-        ReplaceAutoResolveSeveritiesIfProvided(client, autoResolveSeverities);
-        ReplaceAdmissionPolicyIfProvided(client, admissionPolicy);
+        ReplaceReviewPassesIfProvided(client, change.ReviewPasses);
+        ReplaceBudgetCapsIfProvided(client, change.BudgetConfig);
+        ReplaceAutoResolveSeveritiesIfProvided(client, change.AutoResolveSeverities);
+        ReplaceAdmissionPolicyIfProvided(client, change.AdmissionPolicy);
 
         if (collectionChanged)
         {
@@ -201,51 +161,36 @@ public sealed class ClientAdminService(
         return await this.GetByIdAsync(clientId, ct);
     }
 
-    private static void ApplyScalarPatches(
-        ClientRecord client,
-        bool? isActive,
-        string? displayName,
-        CommentResolutionBehavior? commentResolutionBehavior,
-        string? customSystemMessage,
-        string? defaultReviewPipelineProfileId,
-        bool? scmCommentPostingEnabled,
-        bool? enableMultiPassUnion,
-        bool? includeLinkedItemsInContext,
-        string? baselineReasoningLevel,
-        CommentSeverity? minimumSeverityToPost,
-        bool? codeInsightsCollectionEnabled,
-        string? outputLanguage,
-        bool? reviewEveryIncrementEnabled,
-        bool? withholdOutOfScopeFindings)
+    private static void ApplyScalarPatches(ClientRecord client, ClientChangeDto change)
     {
-        ApplyIfHasValue(isActive, value => client.IsActive = value);
-        ApplyIfNotNull(displayName, value => client.DisplayName = value);
-        ApplyIfHasValue(commentResolutionBehavior, value => client.CommentResolutionBehavior = value);
-        ApplyIfHasValue(minimumSeverityToPost, value => client.MinimumSeverityToPost = value);
+        ApplyIfHasValue(change.IsActive, value => client.IsActive = value);
+        ApplyIfNotNull(change.DisplayName, value => client.DisplayName = value);
+        ApplyIfHasValue(change.CommentResolutionBehavior, value => client.CommentResolutionBehavior = value);
+        ApplyIfHasValue(change.MinimumSeverityToPost, value => client.MinimumSeverityToPost = value);
 
-        if (customSystemMessage is not null)
+        if (change.CustomSystemMessage is not null)
         {
             // Empty string clears the stored value; any other non-null value sets it.
-            client.CustomSystemMessage = NormalizeToNullIfEmpty(customSystemMessage);
+            client.CustomSystemMessage = NormalizeToNullIfEmpty(change.CustomSystemMessage);
         }
 
-        if (defaultReviewPipelineProfileId is not null)
+        if (change.DefaultReviewPipelineProfileId is not null)
         {
-            ApplyDefaultReviewPipelineProfile(client, defaultReviewPipelineProfileId);
+            ApplyDefaultReviewPipelineProfile(client, change.DefaultReviewPipelineProfileId);
         }
 
-        ApplyIfHasValue(scmCommentPostingEnabled, value => client.ScmCommentPostingEnabled = value);
-        ApplyIfHasValue(enableMultiPassUnion, value => client.EnableMultiPassUnion = value);
-        ApplyIfHasValue(codeInsightsCollectionEnabled, value => client.CodeInsightsCollectionEnabled = value);
-        ApplyIfHasValue(includeLinkedItemsInContext, value => client.IncludeLinkedItemsInContext = value);
-        ApplyIfHasValue(reviewEveryIncrementEnabled, value => client.ReviewEveryIncrementEnabled = value);
-        ApplyIfHasValue(withholdOutOfScopeFindings, value => client.WithholdOutOfScopeFindings = value);
+        ApplyIfHasValue(change.ScmCommentPostingEnabled, value => client.ScmCommentPostingEnabled = value);
+        ApplyIfHasValue(change.EnableMultiPassUnion, value => client.EnableMultiPassUnion = value);
+        ApplyIfHasValue(change.CodeInsightsCollectionEnabled, value => client.CodeInsightsCollectionEnabled = value);
+        ApplyIfHasValue(change.IncludeLinkedItemsInContext, value => client.IncludeLinkedItemsInContext = value);
+        ApplyIfHasValue(change.ReviewEveryIncrementEnabled, value => client.ReviewEveryIncrementEnabled = value);
+        ApplyIfHasValue(change.WithholdOutOfScopeFindings, value => client.WithholdOutOfScopeFindings = value);
         // An empty level clears the baseline level; an absent one leaves it as it was.
-        ApplyIfNotNull(baselineReasoningLevel, value => client.BaselineReasoningLevel = ReasoningLevelSelection.Normalize(value));
+        ApplyIfNotNull(change.BaselineReasoningLevel, value => client.BaselineReasoningLevel = ReasoningLevelSelection.Normalize(value));
 
         // A blank tag reads as the default rather than as "clear it": the column is never empty, because every
         // prose prompt has to be able to name a language.
-        ApplyIfNotNull(outputLanguage, value => client.OutputLanguage = ReviewOutputLanguage.Normalize(value));
+        ApplyIfNotNull(change.OutputLanguage, value => client.OutputLanguage = ReviewOutputLanguage.Normalize(value));
     }
 
     private static void ReplaceReviewPassesIfProvided(ClientRecord client, IReadOnlyList<ReviewPassDto>? reviewPasses)

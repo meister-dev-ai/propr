@@ -424,95 +424,95 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         var second = await this.SeedClientAsync();
         first.FindingBadgeStyle = FindingBadgeStyle.Plain;
         await this._dbContext.SaveChangesAsync();
-        Assert.Equal(FindingBadgeStyle.Plain, await this._registry.GetFindingBadgeStyleAsync(first.Id));
-        Assert.Equal(FindingBadgeStyle.ShieldsIo, await this._registry.GetFindingBadgeStyleAsync(second.Id));
-        Assert.Equal(FindingBadgeStyle.ShieldsIo, await this._registry.GetFindingBadgeStyleAsync(Guid.NewGuid()));
+        Assert.Equal(FindingBadgeStyle.Plain, (await this._registry.GetReviewSettingsAsync(first.Id)).Publication.FindingBadgeStyle);
+        Assert.Equal(FindingBadgeStyle.ShieldsIo, (await this._registry.GetReviewSettingsAsync(second.Id)).Publication.FindingBadgeStyle);
+        Assert.Equal(FindingBadgeStyle.ShieldsIo, (await this._registry.GetReviewSettingsAsync(Guid.NewGuid())).Publication.FindingBadgeStyle);
     }
 
     [Fact]
-    public async Task GetScmCommentPostingEnabledAsync_ClientWithSetting_ReturnsPersistedValue()
+    public async Task ReviewSettings_ScmCommentPostingEnabled_ClientWithSetting_ReturnsPersistedValue()
     {
         var client = await this.SeedClientAsync();
         client.ScmCommentPostingEnabled = false;
         await this._dbContext.SaveChangesAsync();
 
-        var result = await this._registry.GetScmCommentPostingEnabledAsync(client.Id, CancellationToken.None);
+        var result = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Publication.ScmCommentPostingEnabled;
 
         Assert.False(result);
     }
 
     [Fact]
-    public async Task GetScmCommentPostingEnabledAsync_UnknownClient_DefaultsToTrue()
+    public async Task ReviewSettings_ScmCommentPostingEnabled_UnknownClient_DefaultsToTrue()
     {
-        var result = await this._registry.GetScmCommentPostingEnabledAsync(Guid.NewGuid(), CancellationToken.None);
+        var result = (await this._registry.GetReviewSettingsAsync(Guid.NewGuid(), CancellationToken.None)).Publication.ScmCommentPostingEnabled;
 
         Assert.True(result);
     }
 
     [Fact]
-    public async Task GetMultiPassUnionEnabledAsync_ClientWithSetting_ReturnsPersistedValue()
+    public async Task ReviewSettings_MultiPassUnionEnabled_ClientWithSetting_ReturnsPersistedValue()
     {
         var client = await this.SeedClientAsync();
         client.EnableMultiPassUnion = true;
         await this._dbContext.SaveChangesAsync();
 
-        var result = await this._registry.GetMultiPassUnionEnabledAsync(client.Id, CancellationToken.None);
+        var result = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.EnableMultiPassUnion;
 
         Assert.True(result);
     }
 
     [Fact]
-    public async Task GetMultiPassUnionEnabledAsync_UnknownClient_DefaultsToFalse()
+    public async Task ReviewSettings_MultiPassUnionEnabled_UnknownClient_DefaultsToFalse()
     {
-        var result = await this._registry.GetMultiPassUnionEnabledAsync(Guid.NewGuid(), CancellationToken.None);
+        var result = (await this._registry.GetReviewSettingsAsync(Guid.NewGuid(), CancellationToken.None)).Behaviour.EnableMultiPassUnion;
 
         Assert.False(result);
     }
 
     [Fact]
-    public async Task GetReviewEveryIncrementEnabledAsync_ClientWithSetting_ReturnsPersistedValue()
+    public async Task ReviewSettings_ReviewEveryIncrementEnabled_ClientWithSetting_ReturnsPersistedValue()
     {
         var client = await this.SeedClientAsync();
         client.ReviewEveryIncrementEnabled = true;
         await this._dbContext.SaveChangesAsync();
 
-        var result = await this._registry.GetReviewEveryIncrementEnabledAsync(client.Id, CancellationToken.None);
+        var result = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.ReviewEveryIncrementEnabled;
 
         Assert.True(result);
     }
 
     [Fact]
-    public async Task GetReviewEveryIncrementEnabledAsync_UnknownClient_DefaultsToFalse()
+    public async Task ReviewSettings_ReviewEveryIncrementEnabled_UnknownClient_DefaultsToFalse()
     {
-        var result = await this._registry.GetReviewEveryIncrementEnabledAsync(Guid.NewGuid(), CancellationToken.None);
+        var result = (await this._registry.GetReviewSettingsAsync(Guid.NewGuid(), CancellationToken.None)).Behaviour.ReviewEveryIncrementEnabled;
 
         Assert.False(result);
     }
 
     [Fact]
-    public async Task GetWithholdOutOfScopeFindingsAsync_ClientWithSetting_ReturnsPersistedValue()
+    public async Task ReviewSettings_WithholdOutOfScopeFindings_ClientWithSetting_ReturnsPersistedValue()
     {
         var client = await this.SeedClientAsync();
         client.WithholdOutOfScopeFindings = true;
         await this._dbContext.SaveChangesAsync();
 
-        var result = await this._registry.GetWithholdOutOfScopeFindingsAsync(client.Id, CancellationToken.None);
+        var result = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Publication.WithholdOutOfScopeFindings;
 
         Assert.True(result);
     }
 
     [Fact]
-    public async Task GetWithholdOutOfScopeFindingsAsync_UnknownClient_DefaultsToFalse()
+    public async Task ReviewSettings_WithholdOutOfScopeFindings_UnknownClient_DefaultsToFalse()
     {
-        var result = await this._registry.GetWithholdOutOfScopeFindingsAsync(Guid.NewGuid(), CancellationToken.None);
+        var result = (await this._registry.GetReviewSettingsAsync(Guid.NewGuid(), CancellationToken.None)).Publication.WithholdOutOfScopeFindings;
 
         Assert.False(result);
     }
 
     [Fact]
-    public async Task GetReviewPassesAsync_UnknownClient_ReturnsEmpty()
+    public async Task ReviewSettings_ReviewPasses_UnknownClient_ReturnsEmpty()
     {
-        var result = await this._registry.GetReviewPassesAsync(Guid.NewGuid(), CancellationToken.None);
+        var result = (await this._registry.GetReviewSettingsAsync(Guid.NewGuid(), CancellationToken.None)).Behaviour.ReviewPasses;
 
         Assert.Empty(result);
     }
@@ -528,11 +528,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
 
         // Supplied out of ordinal order; PatchAsync normalizes to a contiguous 0..n order.
         var updated = await adminService.PatchAsync(
-            client.Id,
-            null,
-            null,
-            reviewPasses: new List<ReviewPassDto> { new(1, modelB), new(0, modelA) },
-            ct: CancellationToken.None);
+            client.Id, new ClientChangeDto { ReviewPasses = new List<ReviewPassDto> { new(1, modelB), new(0, modelA) } }, CancellationToken.None);
 
         Assert.NotNull(updated);
         Assert.Equal(
@@ -540,7 +536,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
             updated!.ReviewPassesOrEmpty.ToArray());
 
         // The registry returns the configured-model ids in ordinal order for the review pipeline.
-        var passes = await this._registry.GetReviewPassesAsync(client.Id, CancellationToken.None);
+        var passes = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.ReviewPasses;
         Assert.Equal(new[] { modelA, modelB }, passes.Select(pass => pass.ConfiguredModelId).ToArray());
         Assert.All(passes, pass => Assert.Null(pass.Lens));
     }
@@ -548,7 +544,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
     // A name-based pass row (no configured_model_id) surfaces its LogicalModelName through the registry so
     // the runtime resolves it via the logical-model catalog.
     [Fact]
-    public async Task GetReviewPassesAsync_CarriesLogicalModelName_ForNameBasedPass()
+    public async Task ReviewSettings_ReviewPasses_CarriesLogicalModelName_ForNameBasedPass()
     {
         var client = await this.SeedClientAsync();
         this._dbContext.ClientReviewPasses.Add(
@@ -562,7 +558,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
             });
         await this._dbContext.SaveChangesAsync();
 
-        var pass = Assert.Single(await this._registry.GetReviewPassesAsync(client.Id, CancellationToken.None));
+        var pass = Assert.Single((await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.ReviewPasses);
         Assert.Equal("deep", pass.LogicalModelName);
         Assert.Equal(Guid.Empty, pass.ConfiguredModelId);
     }
@@ -576,18 +572,14 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         var adminService = new ClientAdminService(this._dbContext, new UnlimitedStockQuotaGate());
 
         var updated = await adminService.PatchAsync(
-            client.Id,
-            null,
-            null,
-            reviewPasses: new List<ReviewPassDto> { new(0, Guid.Empty, LogicalModelName: "deep") },
-            ct: CancellationToken.None);
+            client.Id, new ClientChangeDto { ReviewPasses = new List<ReviewPassDto> { new(0, Guid.Empty, LogicalModelName: "deep") } }, CancellationToken.None);
 
         Assert.NotNull(updated);
         var dto = Assert.Single(updated!.ReviewPassesOrEmpty);
         Assert.Equal("deep", dto.LogicalModelName);
         Assert.Equal(Guid.Empty, dto.ConfiguredModelId);
 
-        var pass = Assert.Single(await this._registry.GetReviewPassesAsync(client.Id, CancellationToken.None));
+        var pass = Assert.Single((await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.ReviewPasses);
         Assert.Equal("deep", pass.LogicalModelName);
         Assert.Equal(Guid.Empty, pass.ConfiguredModelId);
     }
@@ -601,11 +593,8 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         var securityModel = await this.SeedChatModelAsync(client.Id);
 
         var updated = await adminService.PatchAsync(
-            client.Id,
-            null,
-            null,
-            reviewPasses: new List<ReviewPassDto> { new(0, resampleModel), new(1, securityModel, "security") },
-            ct: CancellationToken.None);
+            client.Id, new ClientChangeDto { ReviewPasses = new List<ReviewPassDto> { new(0, resampleModel), new(1, securityModel, "security") } },
+            CancellationToken.None);
 
         Assert.NotNull(updated);
         Assert.Equal(
@@ -613,7 +602,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
             updated!.ReviewPassesOrEmpty.ToArray());
 
         // The lens survives to the review-pipeline projection so a lens pass runs the specialist prompt.
-        var passes = await this._registry.GetReviewPassesAsync(client.Id, CancellationToken.None);
+        var passes = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.ReviewPasses;
         Assert.Equal(new[] { null, "security" }, passes.Select(pass => pass.Lens).ToArray());
     }
 
@@ -626,15 +615,14 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         var prWideModel = await this.SeedChatModelAsync(client.Id);
 
         var updated = await adminService.PatchAsync(
-            client.Id,
-            null,
-            null,
-            reviewPasses: new List<ReviewPassDto>
+            client.Id, new ClientChangeDto
             {
-                new(0, perFileModel),
-                new(1, prWideModel, Scope: "pr_wide", Shadow: true),
-            },
-            ct: CancellationToken.None);
+                ReviewPasses = new List<ReviewPassDto>
+                {
+                    new(0, perFileModel),
+                    new(1, prWideModel, Scope: "pr_wide", Shadow: true),
+                }
+            }, CancellationToken.None);
 
         Assert.NotNull(updated);
         Assert.Equal(
@@ -646,7 +634,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
             updated!.ReviewPassesOrEmpty.ToArray());
 
         // The scope and shadow survive to the review-pipeline projection.
-        var passes = await this._registry.GetReviewPassesAsync(client.Id, CancellationToken.None);
+        var passes = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.ReviewPasses;
         Assert.Equal(new[] { null, "pr_wide" }, passes.Select(pass => pass.Scope).ToArray());
         Assert.Equal(new[] { false, true }, passes.Select(pass => pass.Shadow).ToArray());
     }
@@ -660,15 +648,14 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         var highModel = await this.SeedChatModelAsync(client.Id);
 
         var updated = await adminService.PatchAsync(
-            client.Id,
-            null,
-            null,
-            reviewPasses: new List<ReviewPassDto>
+            client.Id, new ClientChangeDto
             {
-                new(0, defaultModel),
-                new(1, highModel, ReasoningLevel: "high"),
-            },
-            ct: CancellationToken.None);
+                ReviewPasses = new List<ReviewPassDto>
+                {
+                    new(0, defaultModel),
+                    new(1, highModel, ReasoningLevel: "high"),
+                }
+            }, CancellationToken.None);
 
         Assert.NotNull(updated);
         Assert.Equal(
@@ -681,7 +668,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
 
         // The level survives to the review-pipeline projection so it reaches the outbound request. A pass without a
         // level reads back as null (the column is null in the database).
-        var passes = await this._registry.GetReviewPassesAsync(client.Id, CancellationToken.None);
+        var passes = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.ReviewPasses;
         Assert.Equal(
             new[] { null, "high" },
             passes.Select(pass => pass.ReasoningLevel).ToArray());
@@ -694,25 +681,20 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         var adminService = new ClientAdminService(this._dbContext, new UnlimitedStockQuotaGate());
 
         // Before any opt-in the client sets no baseline level.
-        var initial = await this._registry.GetBaselineReasoningLevelAsync(client.Id, CancellationToken.None);
+        var initial = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.BaselineReasoningLevel;
         Assert.Null(initial);
 
-        var updated = await adminService.PatchAsync(
-            client.Id,
-            null,
-            null,
-            baselineReasoningLevel: "medium",
-            ct: CancellationToken.None);
+        var updated = await adminService.PatchAsync(client.Id, new ClientChangeDto { BaselineReasoningLevel = "medium" }, CancellationToken.None);
 
         Assert.NotNull(updated);
         Assert.Equal("medium", updated!.BaselineReasoningLevel);
 
-        var persisted = await this._registry.GetBaselineReasoningLevelAsync(client.Id, CancellationToken.None);
+        var persisted = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.BaselineReasoningLevel;
         Assert.Equal("medium", persisted);
 
         // An empty level clears the setting.
-        await adminService.PatchAsync(client.Id, null, null, baselineReasoningLevel: string.Empty, ct: CancellationToken.None);
-        Assert.Null(await this._registry.GetBaselineReasoningLevelAsync(client.Id, CancellationToken.None));
+        await adminService.PatchAsync(client.Id, new ClientChangeDto { BaselineReasoningLevel = string.Empty }, CancellationToken.None);
+        Assert.Null((await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.BaselineReasoningLevel);
     }
 
     [Fact]
@@ -723,21 +705,12 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         var original = await this.SeedChatModelAsync(client.Id);
         var replacement = await this.SeedChatModelAsync(client.Id);
 
-        await adminService.PatchAsync(
-            client.Id,
-            null,
-            null,
-            reviewPasses: new List<ReviewPassDto> { new(0, original) },
-            ct: CancellationToken.None);
+        await adminService.PatchAsync(client.Id, new ClientChangeDto { ReviewPasses = new List<ReviewPassDto> { new(0, original) } }, CancellationToken.None);
 
         await adminService.PatchAsync(
-            client.Id,
-            null,
-            null,
-            reviewPasses: new List<ReviewPassDto> { new(0, replacement) },
-            ct: CancellationToken.None);
+            client.Id, new ClientChangeDto { ReviewPasses = new List<ReviewPassDto> { new(0, replacement) } }, CancellationToken.None);
 
-        var passes = await this._registry.GetReviewPassesAsync(client.Id, CancellationToken.None);
+        var passes = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.ReviewPasses;
         Assert.Equal(new[] { replacement }, passes.Select(pass => pass.ConfiguredModelId).ToArray());
     }
 
@@ -751,7 +724,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         client.DefaultReviewPipelineProfileUpdatedAtUtc = DateTimeOffset.UtcNow;
         await this._dbContext.SaveChangesAsync();
 
-        var persistedProfileId = await this._registry.GetDefaultReviewPipelineProfileIdAsync(client.Id, CancellationToken.None);
+        var persistedProfileId = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.DefaultReviewPipelineProfileId;
         var persistedClient = await adminService.GetByIdAsync(client.Id, CancellationToken.None);
 
         Assert.Equal(ReviewPipelineProfileProvider.FileByFileAssertiveProfileId, persistedProfileId);
@@ -763,7 +736,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         client.DefaultReviewPipelineProfileUpdatedAtUtc = null;
         await this._dbContext.SaveChangesAsync();
 
-        var clearedProfileId = await this._registry.GetDefaultReviewPipelineProfileIdAsync(client.Id, CancellationToken.None);
+        var clearedProfileId = (await this._registry.GetReviewSettingsAsync(client.Id, CancellationToken.None)).Behaviour.DefaultReviewPipelineProfileId;
         var clearedClient = await adminService.GetByIdAsync(client.Id, CancellationToken.None);
 
         Assert.Null(clearedProfileId);
@@ -773,37 +746,37 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
     }
 
     [Fact]
-    public async Task GetOutputLanguageAsync_NewClient_ReturnsTheDefault()
+    public async Task ReviewSettings_OutputLanguage_NewClient_ReturnsTheDefault()
     {
         var client = await this.SeedClientAsync();
 
-        var language = await this._registry.GetOutputLanguageAsync(client.Id);
+        var language = (await this._registry.GetReviewSettingsAsync(client.Id)).Behaviour.OutputLanguage;
 
         Assert.Equal(ReviewOutputLanguage.Default, language);
     }
 
     [Fact]
-    public async Task GetOutputLanguageAsync_ConfiguredClient_ReturnsTheStoredTag()
+    public async Task ReviewSettings_OutputLanguage_ConfiguredClient_ReturnsTheStoredTag()
     {
         var client = await this.SeedClientAsync();
         client.OutputLanguage = "de";
         await this._dbContext.SaveChangesAsync();
 
-        var language = await this._registry.GetOutputLanguageAsync(client.Id);
+        var language = (await this._registry.GetReviewSettingsAsync(client.Id)).Behaviour.OutputLanguage;
 
         Assert.Equal("de", language);
     }
 
     [Fact]
-    public async Task GetOutputLanguageAsync_UnknownClient_ReturnsTheDefault()
+    public async Task ReviewSettings_OutputLanguage_UnknownClient_ReturnsTheDefault()
     {
-        var language = await this._registry.GetOutputLanguageAsync(Guid.NewGuid());
+        var language = (await this._registry.GetReviewSettingsAsync(Guid.NewGuid())).Behaviour.OutputLanguage;
 
         Assert.Equal(ReviewOutputLanguage.Default, language);
     }
 
     [Fact]
-    public async Task GetReviewAdmissionPolicyAsync_ReturnsTheStoredBoundsAndLeavesAnUnsetOneNull()
+    public async Task ReviewSettings_ReviewAdmissionPolicy_ReturnsTheStoredBoundsAndLeavesAnUnsetOneNull()
     {
         var client = await this.SeedClientAsync();
         client.AdmissionMaxChangedFiles = 150;
@@ -811,7 +784,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         client.AdmissionMaxReviewsPerPullRequestPerHour = 4;
         await this._dbContext.SaveChangesAsync();
 
-        var policy = await this._registry.GetReviewAdmissionPolicyAsync(client.Id);
+        var policy = (await this._registry.GetReviewSettingsAsync(client.Id)).Admission;
 
         Assert.Equal(150, policy.MaxChangedFiles);
         Assert.Equal(20_000, policy.MaxChangedLines);
@@ -822,20 +795,20 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
     }
 
     [Fact]
-    public async Task GetReviewAdmissionPolicyAsync_ReturnsAnUnboundedPolicyForAnUnknownClient()
+    public async Task ReviewSettings_ReviewAdmissionPolicy_ReturnsAnUnboundedPolicyForAnUnknownClient()
     {
-        var policy = await this._registry.GetReviewAdmissionPolicyAsync(Guid.NewGuid());
+        var policy = (await this._registry.GetReviewSettingsAsync(Guid.NewGuid())).Admission;
 
         Assert.False(policy.AnyConfigured);
         Assert.Null(policy.MaxChangedFiles);
     }
 
     [Fact]
-    public async Task GetTenantReviewLimitsAsync_ReturnsNothingForATenantThatStatesNoLimits()
+    public async Task ReviewSettings_TenantReviewLimits_ReturnsNothingForATenantThatStatesNoLimits()
     {
         var client = await this.SeedClientAsync();
 
-        var limits = await this._registry.GetTenantReviewLimitsAsync(client.Id);
+        var limits = (await this._registry.GetReviewSettingsAsync(client.Id)).Limits;
 
         Assert.False(limits.AnyStated);
         Assert.Null(limits.MaxFileSizeBytes);
@@ -843,9 +816,9 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
     }
 
     [Fact]
-    public async Task GetTenantReviewLimitsAsync_ReturnsNothingForAnUnknownClient()
+    public async Task ReviewSettings_TenantReviewLimits_ReturnsNothingForAnUnknownClient()
     {
-        var limits = await this._registry.GetTenantReviewLimitsAsync(Guid.NewGuid());
+        var limits = (await this._registry.GetReviewSettingsAsync(Guid.NewGuid())).Limits;
 
         Assert.False(limits.AnyStated);
         Assert.Null(limits.MaxFileSizeBytes);
@@ -853,7 +826,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
     }
 
     [Fact]
-    public async Task GetTenantReviewLimitsAsync_ReturnsTheLimitsOfTheTenantTheClientBelongsTo()
+    public async Task ReviewSettings_TenantReviewLimits_ReturnsTheLimitsOfTheTenantTheClientBelongsTo()
     {
         var tenantId = Guid.NewGuid();
         this._dbContext.Tenants.Add(
@@ -882,7 +855,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
 
         try
         {
-            var limits = await this._registry.GetTenantReviewLimitsAsync(client.Id);
+            var limits = (await this._registry.GetReviewSettingsAsync(client.Id)).Limits;
 
             Assert.Equal(262_144, limits.MaxFileSizeBytes);
             Assert.Equal(131_072, limits.MaxStructuralParseBytes);
@@ -1018,6 +991,18 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
     public async Task GetReviewSettingsAsync_UnknownClient_ReturnsTheDefaults()
     {
         Assert.Equal(ClientReviewSettings.Default, await this._registry.GetReviewSettingsAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task ReviewSettings_CommentResolutionBehavior_IsOffForAnUnknownClientAndSilentForANewClient()
+    {
+        var client = await this.SeedClientAsync();
+
+        var unknown = await this._registry.GetReviewSettingsAsync(Guid.NewGuid());
+        var created = await this._registry.GetReviewSettingsAsync(client.Id);
+
+        Assert.Equal(CommentResolutionBehavior.Disabled, unknown.Behaviour.CommentResolutionBehavior);
+        Assert.Equal(CommentResolutionBehavior.Silent, created.Behaviour.CommentResolutionBehavior);
     }
 
     /// <summary>The members of a group of the settings whose value equals the default.</summary>

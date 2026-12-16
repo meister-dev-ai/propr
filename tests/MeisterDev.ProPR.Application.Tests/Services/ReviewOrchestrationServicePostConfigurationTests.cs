@@ -40,7 +40,14 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clients = CreateClientRegistry(out var job);
-        clients.GetFindingBadgeStyleAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(style);
+
+        // The first read answers the style under test and every later read answers the other one, so the published
+        // style shows which read the publication used.
+        var otherStyle = style == FindingBadgeStyle.Plain ? FindingBadgeStyle.ShieldsIo : FindingBadgeStyle.Plain;
+        var atStart = clients.ReviewSettings().Settings;
+        clients.GetReviewSettingsAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(
+            atStart with { Publication = atStart.Publication with { FindingBadgeStyle = style } },
+            atStart with { Publication = atStart.Publication with { FindingBadgeStyle = otherStyle } });
         var result = new ReviewResult("Review.", [new ReviewComment(WarningFile, 1, CommentSeverity.Warning, "Guard the request.")]);
         var publisher = CreatePublicationService();
         var (service, _) = CreateService(jobs, clients, result, publisher);
@@ -49,8 +56,33 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
             job.ClientId, Arg.Any<CodeReviewRef>(), Arg.Any<ReviewRevision>(),
             Arg.Any<ReviewResult>(), Arg.Any<ReviewerIdentity>(), Arg.Any<CancellationToken>(),
             Arg.Is<ReviewPublicationContext?>(context => context != null && context.FindingBadgeStyle == style));
-        await clients.Received(1).GetFindingBadgeStyleAsync(job.ClientId, Arg.Any<CancellationToken>());
         Assert.Equal("Guard the request.", result.Comments[0].Message);
+    }
+
+    // The posting switch is read again right before publication, so an operator who switches posting off stops a job
+    // that is already running from posting.
+    [Fact]
+    public async Task Publication_PostsNothing_WhenPostingWasSwitchedOffWhileTheJobRan()
+    {
+        var jobs = Substitute.For<IReviewJobExecutionStore>();
+        jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
+        var clients = CreateClientRegistry(out var job);
+        var atStart = clients.ReviewSettings().Settings;
+        Assert.True(atStart.Publication.ScmCommentPostingEnabled);
+        clients.GetReviewSettingsAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(
+            atStart,
+            atStart with { Publication = atStart.Publication with { ScmCommentPostingEnabled = false } });
+        var result = new ReviewResult("Review.", [new ReviewComment(WarningFile, 1, CommentSeverity.Warning, "Guard the request.")]);
+        var publisher = CreatePublicationService();
+        var (service, _) = CreateService(jobs, clients, result, publisher);
+
+        await service.ProcessAsync(job, CancellationToken.None);
+
+        // The job reaches the publication decision and reads the settings a second time there; a pipeline that
+        // failed earlier would also post nothing.
+        await clients.Received(2).GetReviewSettingsAsync(job.ClientId, Arg.Any<CancellationToken>());
+        await jobs.ReceivedWithAnyArgs(1).SetResultAsync(default, default!, default);
+        await publisher.DidNotReceiveWithAnyArgs().PublishReviewAsync(default, default!, default!, default!, default!, default, default);
     }
 
     [Fact]
@@ -59,8 +91,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clients = CreateClientRegistry(out var job);
-        clients.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Suggestion]));
+        clients.ReviewSettings().WithPublication(publication => publication with { AutoResolveSeverities = [CommentSeverity.Suggestion] });
         var finding = new ReviewComment(WarningFile, 1, CommentSeverity.Error, "The supplied input throws.")
         {
             RiskAssessment = new FindingRiskAssessment(
@@ -90,8 +121,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetMinimumSeverityToPostAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(CommentSeverity.Warning));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { MinimumSeverityToPost = CommentSeverity.Warning });
 
         var orchestratorResult = new ReviewResult(
             "Summary.",
@@ -130,8 +160,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { AutoResolveSeverities = [CommentSeverity.Warning] });
 
         var orchestratorResult = new ReviewResult(
             "Summary.",
@@ -306,8 +335,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Suggestion]));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { AutoResolveSeverities = [CommentSeverity.Suggestion] });
 
         // Two findings on the SAME (file, line): a Suggestion (in the set) and an Error (not in the set).
         var orchestratorResult = new ReviewResult(
@@ -343,8 +371,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { AutoResolveSeverities = [CommentSeverity.Warning] });
 
         var orchestratorResult = new ReviewResult(
             "Summary.",
@@ -375,8 +402,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { AutoResolveSeverities = [CommentSeverity.Warning] });
 
         var orchestratorResult = new ReviewResult(
             "Summary.",
@@ -403,8 +429,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { AutoResolveSeverities = [CommentSeverity.Warning] });
 
         var orchestratorResult = new ReviewResult(
             "Summary.",
@@ -442,8 +467,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { AutoResolveSeverities = [CommentSeverity.Warning] });
 
         var orchestratorResult = new ReviewResult(
             "Summary.",
@@ -485,8 +509,7 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
         var jobs = Substitute.For<IReviewJobExecutionStore>();
         jobs.SetResultAsync(default, default!, default).ReturnsForAnyArgs(true);
         var clientRegistry = CreateClientRegistry(out var job);
-        clientRegistry.GetAutoResolveSeveritiesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CommentSeverity>>([CommentSeverity.Warning]));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { AutoResolveSeverities = [CommentSeverity.Warning] });
 
         var orchestratorResult = new ReviewResult(
             "Summary.",
@@ -636,17 +659,14 @@ public partial class ReviewOrchestrationServicePostConfigurationTests
             reviewerId.ToString("D"),
             false);
 
-        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
+        var clientRegistry = new ClientRegistryBuilder().Build();
         clientRegistry.GetReviewerIdentityAsync(createdJob.ClientId, createdJob.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(reviewerIdentity);
         clientRegistry.GetEffectiveReviewerIdentityAsync(createdJob.ClientId, createdJob.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(reviewerIdentity);
-        clientRegistry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(CommentResolutionBehavior.Silent));
-        clientRegistry.GetCustomSystemMessageAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<string?>(null));
-        clientRegistry.GetScmCommentPostingEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
         return clientRegistry;
     }
 

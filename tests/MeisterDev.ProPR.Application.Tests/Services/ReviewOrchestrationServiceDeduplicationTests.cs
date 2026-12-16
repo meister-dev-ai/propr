@@ -181,7 +181,7 @@ public class ReviewOrchestrationServiceDeduplicationTests
             .Returns(Task.FromResult(new PullRequestRef("feature/test", "main", PrStatus.Active)));
         var orchestrator = Substitute.For<IFileByFileReviewOrchestrator>();
         var commentPoster = CreatePublicationService();
-        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
+        var clientRegistry = new ClientRegistryBuilder().Build();
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
 
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 1, 1);
@@ -200,12 +200,9 @@ public class ReviewOrchestrationServiceDeduplicationTests
             .Returns(reviewerIdentity);
         clientRegistry.GetEffectiveReviewerIdentityAsync(job.ClientId, job.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(reviewerIdentity);
-        clientRegistry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(CommentResolutionBehavior.Silent));
-        clientRegistry.GetCustomSystemMessageAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<string?>(null));
-        clientRegistry.GetScmCommentPostingEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
 
         var pr = new PullRequest(
             job.OrganizationUrl,
@@ -291,7 +288,7 @@ public class ReviewOrchestrationServiceDeduplicationTests
             .Returns(Task.FromResult(new PullRequestRef("feature/test", "main", PrStatus.Active)));
         var orchestrator = Substitute.For<IFileByFileReviewOrchestrator>();
         var commentPoster = CreatePublicationService();
-        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
+        var clientRegistry = new ClientRegistryBuilder().Build();
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
 
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 1, 1);
@@ -310,12 +307,9 @@ public class ReviewOrchestrationServiceDeduplicationTests
             .Returns(reviewerIdentity);
         clientRegistry.GetEffectiveReviewerIdentityAsync(job.ClientId, job.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(reviewerIdentity);
-        clientRegistry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(CommentResolutionBehavior.Silent));
-        clientRegistry.GetCustomSystemMessageAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<string?>(null));
-        clientRegistry.GetScmCommentPostingEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
 
         var pr = new PullRequest(
             job.OrganizationUrl,
@@ -398,7 +392,7 @@ public class ReviewOrchestrationServiceDeduplicationTests
             .Returns(Task.FromResult(new PullRequestRef("feature/test", "main", PrStatus.Active)));
         var orchestrator = Substitute.For<IFileByFileReviewOrchestrator>();
         var commentPoster = CreatePublicationService();
-        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
+        var clientRegistry = new ClientRegistryBuilder().Build();
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
 
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 1, 1);
@@ -415,12 +409,9 @@ public class ReviewOrchestrationServiceDeduplicationTests
             .Returns(reviewerIdentity);
         clientRegistry.GetEffectiveReviewerIdentityAsync(job.ClientId, job.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(reviewerIdentity);
-        clientRegistry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(CommentResolutionBehavior.Silent));
-        clientRegistry.GetCustomSystemMessageAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<string?>(null));
-        clientRegistry.GetScmCommentPostingEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
 
         var pr = new PullRequest(
             job.OrganizationUrl,

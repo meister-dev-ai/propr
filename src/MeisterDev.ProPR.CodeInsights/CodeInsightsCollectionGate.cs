@@ -5,6 +5,7 @@
 using MeisterDev.ProPR.Application.Features.Licensing.Models;
 using MeisterDev.ProPR.Application.Features.Licensing.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
+using MeisterDev.ProPR.Application.ValueObjects;
 using Microsoft.Extensions.Logging;
 using MeisterDev.ProPR.CodeInsights.Contracts;
 
@@ -49,7 +50,8 @@ public sealed partial class CodeInsightsCollectionGate(
                 return false;
             }
 
-            return await clientRegistry.GetCodeInsightsCollectionEnabledAsync(clientId, ct);
+            var settings = await clientRegistry.GetReviewSettingsAsync(clientId, ct) ?? ClientReviewSettings.Default;
+            return settings.Behaviour.CodeInsightsCollectionEnabled;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

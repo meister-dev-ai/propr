@@ -7,6 +7,7 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Domain.Enums;
+using MeisterDev.ProPR.Application.ValueObjects;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -21,9 +22,9 @@ namespace MeisterDev.ProPR.Infrastructure.AI;
 public sealed partial class ThreadMemoryEmbedder(
     IOptions<AiReviewOptions> options,
     IAiRuntimeResolver aiRuntimeResolver,
+    IClientRegistry clientRegistry,
     IChatClient? chatClient = null,
-    ILogger<ThreadMemoryEmbedder>? logger = null,
-    IClientRegistry? clientRegistry = null) : IThreadMemoryEmbedder
+    ILogger<ThreadMemoryEmbedder>? logger = null) : IThreadMemoryEmbedder
 {
     private const string FallbackSummary = ThreadResolutionSummary.GenerationFailedSummary;
 
@@ -81,9 +82,8 @@ public sealed partial class ThreadMemoryEmbedder(
             // A stored resolution summary is re-injected into later review prompts, so it follows the client's
             // output language too. Otherwise memory quietly carries the language of the thread it summarised into
             // reviews that are meant to read in one language.
-            var outputLanguage = clientRegistry is null
-                ? null
-                : await clientRegistry.GetOutputLanguageAsync(clientId, ct);
+            var outputLanguage = (await clientRegistry.GetReviewSettingsAsync(clientId, ct) ?? ClientReviewSettings.Default)
+                .Behaviour.OutputLanguage;
 
             var messages = new[]
             {

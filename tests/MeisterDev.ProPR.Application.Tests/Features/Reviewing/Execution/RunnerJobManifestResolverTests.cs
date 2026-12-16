@@ -104,12 +104,14 @@ public sealed class RunnerJobManifestResolverTests
     public async Task APassLevel_TravelsOnThePass_AndTheBindingCarriesTheLevelOfTheLogicalModel()
     {
         var job = JobWithRevision();
-        this._clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns<IReadOnlyList<ReviewPassSpec>>(_ =>
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with
+        {
+            ReviewPasses =
             [
                 new ReviewPassSpec(Guid.NewGuid(), LogicalModelName: "reviewer-medium"),
                 new ReviewPassSpec(Guid.NewGuid(), Lens: "security", ReasoningLevel: "high", LogicalModelName: "reviewer-medium"),
-            ]);
+            ]
+        });
 
         var manifest = (await this.CreateResolver().ResolveAsync(RequestFor(job))).Manifest!;
 
@@ -117,7 +119,7 @@ public sealed class RunnerJobManifestResolverTests
         Assert.Equal([null, "high"], manifest.Passes.Select(pass => pass.ReasoningLevel));
     }
 
-    private readonly IClientRegistry _clients = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
+    private readonly IClientRegistry _clients = new ClientRegistryBuilder().Build();
     private readonly IRepositoryExclusionFetcher _exclusions = Substitute.For<IRepositoryExclusionFetcher>();
     private readonly IRepositoryInstructionFetcher _instructions = Substitute.For<IRepositoryInstructionFetcher>();
     private readonly IRepositoryInstructionEvaluator _relevance = Substitute.For<IRepositoryInstructionEvaluator>();
@@ -136,14 +138,11 @@ public sealed class RunnerJobManifestResolverTests
                 LogicalModelLayer.TenantCatalog,
                 "medium"));
 
-        this._clients.GetReviewPassesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns<IReadOnlyList<ReviewPassSpec>>(_ =>
-                [new ReviewPassSpec(Guid.NewGuid(), LogicalModelName: "reviewer-medium")]);
-        this._clients.GetBaselineReasoningLevelAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns((string?)null);
-        this._clients.GetOutputLanguageAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns("en");
-        this._clients.GetCustomSystemMessageAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns((string?)null);
+        this._clients.ReviewSettings().WithBehaviour(behaviour =>
+            behaviour with { ReviewPasses = [new ReviewPassSpec(Guid.NewGuid(), LogicalModelName: "reviewer-medium")] });
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { BaselineReasoningLevel = null });
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { OutputLanguage = "en" });
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
         this._exclusions.FetchAsync(
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Guid>(),
                 Arg.Any<CancellationToken>())
@@ -244,11 +243,14 @@ public sealed class RunnerJobManifestResolverTests
     public async Task RetainedDispatchDescribesTheActualOrdinalScopeLensAndShadowAssignment()
     {
         var job = JobWithRevision();
-        this._clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns<IReadOnlyList<ReviewPassSpec>>(_ =>
-        [
-            new(Guid.NewGuid(), LogicalModelName: "reviewer-medium", Lens: ReviewPassLens.Security),
-            new(Guid.NewGuid(), LogicalModelName: "reviewer-wide", Scope: ReviewPassScope.PrWide, Shadow: true)
-        ]);
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with
+        {
+            ReviewPasses =
+            [
+                new(Guid.NewGuid(), LogicalModelName: "reviewer-medium", Lens: ReviewPassLens.Security),
+                new(Guid.NewGuid(), LogicalModelName: "reviewer-wide", Scope: ReviewPassScope.PrWide, Shadow: true)
+            ]
+        });
         var store = Substitute.For<IReviewFileResultStore>();
         ModelReviewManifest? retained = null;
         store.RecordModelManifestAsync(job.Id, 1, Arg.Do<ModelReviewManifest>(value => retained = value), Arg.Any<CancellationToken>())
@@ -395,12 +397,14 @@ public sealed class RunnerJobManifestResolverTests
     public async Task APublishingPrWidePass_RefusesDispatchByName()
     {
         var job = JobWithRevision();
-        this._clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns<IReadOnlyList<ReviewPassSpec>>(_ =>
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with
+        {
+            ReviewPasses =
             [
                 new ReviewPassSpec(Guid.NewGuid(), LogicalModelName: "reviewer-medium"),
                 new ReviewPassSpec(Guid.NewGuid(), Scope: ReviewPassScope.PrWide, LogicalModelName: "reviewer-high"),
-            ]);
+            ]
+        });
 
         var resolution = await this.CreateResolver().ResolveAsync(RequestFor(job));
 
@@ -414,9 +418,10 @@ public sealed class RunnerJobManifestResolverTests
     public async Task AShadowPrWidePass_StillDispatches()
     {
         var job = JobWithRevision();
-        this._clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns<IReadOnlyList<ReviewPassSpec>>(_ =>
-                [new ReviewPassSpec(Guid.NewGuid(), Scope: ReviewPassScope.PrWide, Shadow: true, LogicalModelName: "reviewer-high")]);
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with
+        {
+            ReviewPasses = [new ReviewPassSpec(Guid.NewGuid(), Scope: ReviewPassScope.PrWide, Shadow: true, LogicalModelName: "reviewer-high")]
+        });
 
         var resolution = await this.CreateResolver().ResolveAsync(RequestFor(job));
 
@@ -451,7 +456,7 @@ public sealed class RunnerJobManifestResolverTests
     public async Task TheManifest_CarriesTheLinkedItemsTheInProcessPathWouldAttach()
     {
         var job = JobWithRevision();
-        this._clients.GetIncludeLinkedItemsInContextEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(true);
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { IncludeLinkedItemsInContext = true });
         var registry = RegistryDiscovering(
             new LinkedItem(
                 "AB#12", "User Story", "Add the widget", "So the widget exists.", "https://items.invalid/12",
@@ -479,7 +484,7 @@ public sealed class RunnerJobManifestResolverTests
     public async Task LinkedItems_AreBoundedBeforeTheyRideTheManifest()
     {
         var job = JobWithRevision();
-        this._clients.GetIncludeLinkedItemsInContextEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(true);
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { IncludeLinkedItemsInContext = true });
         var registry = RegistryDiscovering(
             new LinkedItem("AB#1", "Bug", "One", null, null, []),
             new LinkedItem("AB#2", "Bug", "Two", null, null, []));
@@ -498,7 +503,7 @@ public sealed class RunnerJobManifestResolverTests
     public async Task LinkedItems_AreNotDiscoveredWhenTheClientKeepsThemOut()
     {
         var job = JobWithRevision();
-        this._clients.GetIncludeLinkedItemsInContextEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(false);
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { IncludeLinkedItemsInContext = false });
         var registry = MeisterDev.ProPR.TestSupport.LocalScmPolicies.CreateRuntimeSubstitute();
 
         var resolution = await this.CreateResolver(providerRegistry: registry, reviewOptions: new AiReviewOptions())
@@ -515,7 +520,7 @@ public sealed class RunnerJobManifestResolverTests
     public async Task AFailedDiscovery_CostsTheLinkedItemsAndNotTheDispatch()
     {
         var job = JobWithRevision();
-        this._clients.GetIncludeLinkedItemsInContextEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(true);
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { IncludeLinkedItemsInContext = true });
         var registry = MeisterDev.ProPR.TestSupport.LocalScmPolicies.CreateRuntimeSubstitute();
         registry.GetLinkedItemProvider(Arg.Any<ScmProvider>()).Throws(new InvalidOperationException("provider down"));
 
@@ -561,13 +566,15 @@ public sealed class RunnerJobManifestResolverTests
     public async Task TheManifest_CarriesWhatTheInProcessPathWouldRead()
     {
         var job = JobWithRevision();
-        this._clients.GetOutputLanguageAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns("de");
-        this._clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns<IReadOnlyList<ReviewPassSpec>>(_ =>
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { OutputLanguage = "de" });
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with
+        {
+            ReviewPasses =
             [
                 new ReviewPassSpec(Guid.NewGuid(), LogicalModelName: "reviewer-medium"),
                 new ReviewPassSpec(Guid.NewGuid(), Lens: "security", LogicalModelName: "reviewer-high"),
-            ]);
+            ]
+        });
         this._exclusions.FetchAsync(
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Guid>(),
                 Arg.Any<CancellationToken>())
@@ -579,8 +586,9 @@ public sealed class RunnerJobManifestResolverTests
         var manifest = resolution.Manifest!;
 
         // Each of these is read by the in-process path from the same accessor.
-        Assert.Equal(await this._clients.GetOutputLanguageAsync(job.ClientId), manifest.Prompts.Language);
-        var configuredPasses = await this._clients.GetReviewPassesAsync(job.ClientId);
+        var configured = await this._clients.GetReviewSettingsAsync(job.ClientId);
+        Assert.Equal(configured.Behaviour.OutputLanguage, manifest.Prompts.Language);
+        var configuredPasses = configured.Behaviour.ReviewPasses;
         Assert.Equal(configuredPasses.Count, manifest.Passes.Count);
         Assert.Equal(
             configuredPasses.Select(pass => pass.LogicalModelName),
@@ -606,8 +614,8 @@ public sealed class RunnerJobManifestResolverTests
         var job = JobWithRevision();
         job.SetAiConfig(null, "gpt-5.6-luna", 0.25f);
         job.SetFileReviewGrouping(new FileReviewGroupingSettings(true, 12_000));
-        this._clients.GetMultiPassUnionEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(true);
-        this._clients.GetIncludeLinkedItemsInContextEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(false);
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { EnableMultiPassUnion = true });
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { IncludeLinkedItemsInContext = false });
 
         var resolution = await this.CreateResolver().ResolveAsync(RequestFor(job));
 
@@ -646,10 +654,9 @@ public sealed class RunnerJobManifestResolverTests
         job.SetAiConfig(null, "gpt-5.6-luna", 0.25f);
         job.SetReviewPipelineProfile("pipeline-profile");
         job.SetFileReviewGrouping(new FileReviewGroupingSettings(true, 12_000));
-        this._clients.GetMultiPassUnionEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(true);
-        this._clients.GetIncludeLinkedItemsInContextEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(true);
-        this._clients.GetTenantReviewLimitsAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new TenantReviewLimits(262_144, 131_072));
+        this._clients.ReviewSettings()
+            .WithBehaviour(behaviour => behaviour with { EnableMultiPassUnion = true, IncludeLinkedItemsInContext = false })
+            .WithLimits(new TenantReviewLimits(262_144, 131_072));
         var policies = Substitute.For<ITenantReasoningCapturePolicyProvider>();
         policies.GetForClientAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(ReasoningCapturePolicy.Enabled);
 
@@ -668,13 +675,15 @@ public sealed class RunnerJobManifestResolverTests
     public async Task ThePassOrdinals_FollowTheConfiguredOrder()
     {
         var job = JobWithRevision();
-        this._clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns<IReadOnlyList<ReviewPassSpec>>(_ =>
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with
+        {
+            ReviewPasses =
             [
                 new ReviewPassSpec(Guid.NewGuid(), LogicalModelName: "first"),
                 new ReviewPassSpec(Guid.NewGuid(), LogicalModelName: "second"),
                 new ReviewPassSpec(Guid.NewGuid(), LogicalModelName: "third"),
-            ]);
+            ]
+        });
 
         var manifest = (await this.CreateResolver().ResolveAsync(RequestFor(job))).Manifest!;
 
@@ -690,9 +699,8 @@ public sealed class RunnerJobManifestResolverTests
         var job = JobWithRevision();
         var manifest = (await this.CreateResolver().ResolveAsync(RequestFor(job))).Manifest!;
 
-        this._clients.GetOutputLanguageAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns("fr");
-        this._clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns<IReadOnlyList<ReviewPassSpec>>(_ => []);
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { OutputLanguage = "fr" });
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewPasses = [] });
 
         Assert.Equal("en", manifest.Prompts.Language);
         Assert.Single(manifest.Passes);
@@ -734,8 +742,7 @@ public sealed class RunnerJobManifestResolverTests
     public async Task APassBindingAConcreteModel_RefusesTheLease()
     {
         var job = JobWithRevision();
-        this._clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns<IReadOnlyList<ReviewPassSpec>>(_ => [new ReviewPassSpec(Guid.NewGuid())]);
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewPasses = [new ReviewPassSpec(Guid.NewGuid())] });
 
         var resolution = await this.CreateResolver().ResolveAsync(RequestFor(job));
 
@@ -790,14 +797,29 @@ public sealed class RunnerJobManifestResolverTests
     public async Task Behaviour_CarriesTheTenantPerFileLimits_OntoTheManifest()
     {
         var job = JobWithRevision();
-        this._clients.GetTenantReviewLimitsAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new TenantReviewLimits(262_144, 131_072));
+        this._clients.ReviewSettings().WithLimits(new TenantReviewLimits(262_144, 131_072));
 
         var manifest = (await this.CreateResolver().ResolveAsync(RequestFor(job))).Manifest!;
 
         Assert.Equal(262_144, manifest.Behaviour!.MaxFileSizeBytes);
         Assert.Equal(131_072, manifest.Behaviour.MaxStructuralParseBytes);
         Assert.Equal(RunnerContractVersion.Current, manifest.ContractVersion);
+    }
+
+    // Dispatch registers the proxy tools with the per-file limit it read. A limit changed after that read must not
+    // reach the manifest, or the runner and its tools would apply different limits to the same job.
+    [Fact]
+    public async Task Behaviour_TakesThePerFileLimitsFromTheSettingsThatDispatchRead()
+    {
+        var job = JobWithRevision();
+        var dispatched = this._clients.ReviewSettings().Settings with { Limits = new TenantReviewLimits(262_144, 131_072) };
+        this._clients.ReviewSettings().WithLimits(new TenantReviewLimits(1_024, 512));
+
+        var manifest = (await this.CreateResolver().ResolveAsync(RequestFor(job) with { Settings = dispatched })).Manifest!;
+
+        Assert.Equal(262_144, manifest.Behaviour!.MaxFileSizeBytes);
+        Assert.Equal(131_072, manifest.Behaviour.MaxStructuralParseBytes);
+        await this._clients.DidNotReceive().GetReviewSettingsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     // A runner has no database to read the tenant's maximum review duration from, so the manifest carries it,
@@ -833,8 +855,7 @@ public sealed class RunnerJobManifestResolverTests
         var job = JobWithRevision();
         // Stated explicitly: left unconfigured the substitute answers null and the test would exercise only
         // the resolver's fallback, never a limits object whose two fields are both unset.
-        this._clients.GetTenantReviewLimitsAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(TenantReviewLimits.None);
+        this._clients.ReviewSettings().WithLimits(TenantReviewLimits.None);
 
         var manifest = (await this.CreateResolver().ResolveAsync(RequestFor(job))).Manifest!;
 
@@ -846,6 +867,7 @@ public sealed class RunnerJobManifestResolverTests
     public async Task Behaviour_LeavesThePerFileLimitsUnstated_WhenTheRegistryAnswersNothing()
     {
         var job = JobWithRevision();
+        this._clients.GetReviewSettingsAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns((ClientReviewSettings?)null);
 
         var manifest = (await this.CreateResolver().ResolveAsync(RequestFor(job))).Manifest!;
 
@@ -916,12 +938,14 @@ public sealed class RunnerJobManifestResolverTests
     public async Task AShadowPass_TravelsAsAShadowPass()
     {
         var job = JobWithRevision();
-        this._clients.GetReviewPassesAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns<IReadOnlyList<ReviewPassSpec>>(_ =>
+        this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with
+        {
+            ReviewPasses =
             [
                 new ReviewPassSpec(Guid.NewGuid(), LogicalModelName: "live"),
                 new ReviewPassSpec(Guid.NewGuid(), Shadow: true, LogicalModelName: "candidate"),
-            ]);
+            ]
+        });
 
         var manifest = (await this.CreateResolver().ResolveAsync(RequestFor(job))).Manifest!;
 

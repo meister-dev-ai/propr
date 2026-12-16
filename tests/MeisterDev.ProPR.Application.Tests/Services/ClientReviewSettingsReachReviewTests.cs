@@ -162,7 +162,6 @@ public sealed class ClientReviewSettingsReachReviewTests
 
         var clients = Substitute.For<IClientRegistry>();
         clients.GetReviewSettingsAsync(ClientId, Arg.Any<CancellationToken>()).Returns(settings);
-        clients.GetScmCommentPostingEnabledAsync(ClientId, Arg.Any<CancellationToken>()).Returns(settings.Publication.ScmCommentPostingEnabled);
         var reviewer = new ReviewerIdentity(job.ProviderHost, "reviewer", "reviewer", "reviewer", false);
         clients.GetReviewerIdentityAsync(ClientId, job.ProviderHost, Arg.Any<CancellationToken>()).Returns(reviewer);
         clients.GetEffectiveReviewerIdentityAsync(ClientId, job.ProviderHost, Arg.Any<CancellationToken>()).Returns(reviewer);

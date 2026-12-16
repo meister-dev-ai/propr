@@ -981,7 +981,8 @@ public sealed partial class ReviewOrchestrationService(
 
             // The posting switch is read here and not taken from the settings of the job start, so an operator who
             // switches posting off stops a running job from posting.
-            var scmCommentPostingEnabled = await clientRegistry.GetScmCommentPostingEnabledAsync(job.ClientId, ct);
+            var currentSettings = await clientRegistry.GetReviewSettingsAsync(job.ClientId, ct) ?? ClientReviewSettings.Default;
+            var scmCommentPostingEnabled = currentSettings.Publication.ScmCommentPostingEnabled;
             var publicationIdentity = ResolvePublicationIdentity(job, pr);
             diagnostics = ReviewCommentPostingDiagnosticsDto.Empty(
                 publicationResult.Comments.Count + publicationResult.CarriedForwardCandidatesSkipped,

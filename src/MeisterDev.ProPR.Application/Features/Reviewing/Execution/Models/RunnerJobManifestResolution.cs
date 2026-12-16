@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
+using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Runner.Contracts;
@@ -31,6 +32,11 @@ namespace MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 ///     could fetch one. The resolver uses it to discover linked items, which needs the request object the
 ///     provider's link mechanism keys on.
 /// </param>
+/// <param name="Settings">
+///     The review settings of the client that dispatch read, when it read them. The resolver builds the manifest from
+///     the same settings, so the tools that dispatch registered and the manifest apply the same per-file limits. When
+///     the request carries none, the resolver reads the settings itself.
+/// </param>
 public sealed record RunnerJobManifestRequest(
     ReviewJob Job,
     ReviewJobLease Lease,
@@ -40,7 +46,8 @@ public sealed record RunnerJobManifestRequest(
     long MaxWorkspaceTransferBytes,
     string? Description = null,
     IReadOnlyList<PrCommentThread>? ExistingThreads = null,
-    PullRequest? Conversation = null);
+    PullRequest? Conversation = null,
+    ClientReviewSettings? Settings = null);
 
 /// <summary>
 ///     The outcome of resolving a manifest: either a complete manifest, or a refusal explaining why the job

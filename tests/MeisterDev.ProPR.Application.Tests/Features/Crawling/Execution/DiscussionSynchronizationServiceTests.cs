@@ -743,7 +743,7 @@ public sealed class DiscussionSynchronizationServiceTests
         var threadJobs = Substitute.For<IThreadPassJobRepository>();
         threadJobs.TryClaimAsync(Arg.Any<ThreadPassJob>(), Arg.Any<CancellationToken>()).Returns(new TryClaimThreadPassResult(true, null));
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetCommentResolutionBehaviorAsync(request.ClientId, Arg.Any<CancellationToken>()).Returns(CommentResolutionBehavior.Silent);
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
         var registry = LocalScmPolicies.CreateRuntimeSubstitute();
         registry.GetRegisteredCapabilities(ScmProvider.AzureDevOps).Returns([ReviewThreadCapabilities.Status]);
         var service = new PullRequestSynchronizationService(
@@ -903,7 +903,7 @@ public sealed class DiscussionSynchronizationServiceTests
             request.ClientId, request.Provider, request.ProviderScopePath, request.ProviderProjectKey,
             request.RepositoryId, request.PullRequestId, Arg.Any<CancellationToken>()).Returns(true);
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetCommentResolutionBehaviorAsync(request.ClientId, Arg.Any<CancellationToken>()).Returns(CommentResolutionBehavior.Silent);
+        clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
         var threadJobs = Substitute.For<IThreadPassJobRepository>();
         threadJobs.TryClaimAsync(Arg.Any<ThreadPassJob>(), Arg.Any<CancellationToken>()).Returns(new TryClaimThreadPassResult(true, null));
         var service = new PullRequestSynchronizationService(

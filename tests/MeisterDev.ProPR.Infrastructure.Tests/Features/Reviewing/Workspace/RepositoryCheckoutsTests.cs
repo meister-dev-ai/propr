@@ -18,6 +18,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using MeisterDev.ProPR.Application.ValueObjects;
 using NSubstitute;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Workspace;
@@ -80,10 +81,12 @@ public sealed class RepositoryCheckoutsTests : IAsyncLifetime
             new ReviewWorkspacePreparationThrottle(options),
             new OutboundHostGuard(EgressUrlPolicy.Locked, Substitute.For<IOutboundHostResolver>()),
             NullLogger<GitReviewRepositoryWorkspaceManager>.Instance);
-        this._clients.GetReviewAdmissionPolicyAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(_ => ReviewAdmissionPolicy.None with { MaxRepositoryMegabytes = this._maxRepositoryMegabytes });
-        this._clients.GetTenantReviewLimitsAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(_ => new TenantReviewLimits(this._maxFileSizeBytes, null));
+        this._clients.GetReviewSettingsAsync(ClientId, Arg.Any<CancellationToken>())
+            .Returns(_ => ClientReviewSettings.Default with
+            {
+                Admission = ReviewAdmissionPolicy.None with { MaxRepositoryMegabytes = this._maxRepositoryMegabytes },
+                Limits = new TenantReviewLimits(this._maxFileSizeBytes, null),
+            });
     }
 
     public Task DisposeAsync()

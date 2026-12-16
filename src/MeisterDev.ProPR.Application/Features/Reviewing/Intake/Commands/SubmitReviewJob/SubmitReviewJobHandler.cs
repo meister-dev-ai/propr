@@ -5,6 +5,7 @@
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
+using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -61,13 +62,13 @@ public sealed partial class SubmitReviewJobHandler(
             return new SubmitReviewJobResult(Guid.Empty, JobStatus.Pending, false, true);
         }
 
-        var resolvedProfileId = await this.ResolveReviewPipelineProfileIdAsync(command.ClientId, cancellationToken);
+        var settings = clientRegistry is null
+            ? null
+            : await clientRegistry.GetReviewSettingsAsync(command.ClientId, cancellationToken) ?? ClientReviewSettings.Default;
         request = request with
         {
-            ResolvedReviewPipelineProfileId = resolvedProfileId,
-            ResolvedFileReviewGrouping = clientRegistry is null
-                ? null
-                : await clientRegistry.GetFileReviewGroupingSettingsAsync(command.ClientId, cancellationToken),
+            ResolvedReviewPipelineProfileId = ResolveReviewPipelineProfileId(settings),
+            ResolvedFileReviewGrouping = settings?.Grouping,
         };
 
         var job = await intakeStore.CreatePendingJobAsync(command.ClientId, request, cancellationToken);
@@ -136,16 +137,9 @@ public sealed partial class SubmitReviewJobHandler(
         }
     }
 
-    private async Task<string> ResolveReviewPipelineProfileIdAsync(
-        Guid clientId,
-        CancellationToken cancellationToken)
+    private static string ResolveReviewPipelineProfileId(ClientReviewSettings? settings)
     {
-        string? configuredProfileId = null;
-        if (clientRegistry is not null)
-        {
-            configuredProfileId = await clientRegistry.GetDefaultReviewPipelineProfileIdAsync(clientId, cancellationToken);
-        }
-
+        var configuredProfileId = settings?.Behaviour.DefaultReviewPipelineProfileId;
         return string.IsNullOrWhiteSpace(configuredProfileId)
             ? ReviewPipelineProfileCatalog.FileByFileBalancedProfileId
             : configuredProfileId;

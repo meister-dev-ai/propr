@@ -9,6 +9,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.Interfaces;
 using MeisterDev.ProPR.Domain.ValueObjects;
+using MeisterDev.ProPR.Application.ValueObjects;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 
@@ -66,7 +67,8 @@ internal sealed partial class AgentMentionAnswerService(
         // Mention answers resolve the output language from the client because they have no review job.
         var outputLanguage = clientRegistry is null
             ? null
-            : await clientRegistry.GetOutputLanguageAsync(clientId, cancellationToken);
+            : (await clientRegistry.GetReviewSettingsAsync(clientId, cancellationToken) ?? ClientReviewSettings.Default)
+            .Behaviour.OutputLanguage;
 
         var messages = new List<ChatMessage>
         {

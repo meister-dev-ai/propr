@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Threads.Ports;
 using MeisterDev.ProPR.Application.Features.ThreadOwnership;
 using MeisterDev.ProPR.Application.Interfaces;
+using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -270,9 +271,9 @@ public sealed partial class ThreadPassService(
         // interaction off between the pass being queued and being run, and that answer has to hold. The pass
         // is skipped rather than completed, because it did nothing: a completed pass would block the identical
         // trigger and make switching thread interaction back on a silent no-op.
-        var behavior = await clientRegistry.GetCommentResolutionBehaviorAsync(job.ClientId, ct);
+        var settings = (await clientRegistry.GetReviewSettingsAsync(job.ClientId, ct) ?? ClientReviewSettings.Default).Behaviour;
         var capabilities = providerRegistry.GetRegisteredCapabilities(job.Provider);
-        if (behavior == CommentResolutionBehavior.Disabled
+        if (settings.CommentResolutionBehavior == CommentResolutionBehavior.Disabled
             || !ReviewThreadCapabilities.Advertises(capabilities, ReviewThreadCapabilities.Status))
         {
             await threadPassJobs.SetSkippedAsync(
@@ -389,7 +390,7 @@ public sealed partial class ThreadPassService(
                     scan,
                     observed,
                     revisionMoved,
-                    behavior,
+                    settings,
                     canReply,
                     handledKeys,
                     runtime,
@@ -487,7 +488,7 @@ public sealed partial class ThreadPassService(
         ReviewPrScan? scan,
         int observed,
         bool revisionMoved,
-        CommentResolutionBehavior behavior,
+        ClientReviewBehaviourSettings settings,
         bool canReply,
         HashSet<ThreadPassHandledThreadKey> handledKeys,
         ThreadPassRuntime? runtime,
@@ -524,7 +525,7 @@ public sealed partial class ThreadPassService(
                 $"No AI runtime is configured for client {job.ClientId}, so pull request #{job.PullRequestId} cannot have its threads evaluated.");
         }
 
-        var outputLanguage = await clientRegistry.GetOutputLanguageAsync(job.ClientId, ct);
+        var outputLanguage = settings.OutputLanguage;
 
         var evaluationKind = DescribeEvaluation(revisionMoved, hasNewReplies);
         var protocolId = await this.BeginThreadProtocolAsync(job, threadId, evaluationKind, runtime, ct);
@@ -572,7 +573,7 @@ public sealed partial class ThreadPassService(
             job,
             thread,
             threadId,
-            behavior,
+            settings.CommentResolutionBehavior,
             resolution,
             canReply,
             hasNewReplies,

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using MeisterDev.ProPR.CodeInsights;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.CodeInsights.Tests;
 
@@ -56,7 +57,7 @@ public sealed class CodeInsightsCollectionGateTests
 
         Assert.False(await gate.IsCollectionEnabledAsync(ClientId));
         await clientRegistry.DidNotReceive()
-            .GetCodeInsightsCollectionEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+            .GetReviewSettingsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -67,8 +68,7 @@ public sealed class CodeInsightsCollectionGateTests
         // whether to start spending the customer's model budget and read their discussion, so an
         // unestablished edition must mean "no".
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetCodeInsightsCollectionEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(true);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CodeInsightsCollectionEnabled = true });
 
         var gate = new CodeInsightsCollectionGate(
             clientRegistry,
@@ -77,7 +77,7 @@ public sealed class CodeInsightsCollectionGateTests
 
         Assert.False(await gate.IsCollectionEnabledAsync(ClientId));
         await clientRegistry.DidNotReceive()
-            .GetCodeInsightsCollectionEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+            .GetReviewSettingsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class CodeInsightsCollectionGateTests
     public async Task AFailingClientLookup_ClosesTheGateRatherThanThrowing()
     {
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetCodeInsightsCollectionEnabledAsync(ClientId, Arg.Any<CancellationToken>())
+        clientRegistry.GetReviewSettingsAsync(ClientId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("the database is unreachable"));
         var licensing = Substitute.For<ILicensingCapabilityService>();
         licensing.IsEnabledAsync(PremiumCapabilityKey.CodeInsights, Arg.Any<CancellationToken>())
@@ -119,9 +119,9 @@ public sealed class CodeInsightsCollectionGateTests
     {
         // The edition and the opt-in can both change at runtime. A cached "yes" would keep collecting
         // after someone turned it off.
-        var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetCodeInsightsCollectionEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(true, false);
+        var clients = new ClientRegistryBuilder()
+            .WithBehaviour(behaviour => behaviour with { CodeInsightsCollectionEnabled = true });
+        var clientRegistry = clients.Build();
         var licensing = Substitute.For<ILicensingCapabilityService>();
         licensing.IsEnabledAsync(PremiumCapabilityKey.CodeInsights, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(true));
@@ -132,14 +132,14 @@ public sealed class CodeInsightsCollectionGateTests
             licensing);
 
         Assert.True(await gate.IsCollectionEnabledAsync(ClientId));
+        clients.WithBehaviour(behaviour => behaviour with { CodeInsightsCollectionEnabled = false });
         Assert.False(await gate.IsCollectionEnabledAsync(ClientId));
     }
 
     private static CodeInsightsCollectionGate CreateGate(bool licensed, bool optedIn)
     {
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetCodeInsightsCollectionEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(optedIn);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CodeInsightsCollectionEnabled = optedIn });
 
         var licensing = Substitute.For<ILicensingCapabilityService>();
         licensing.IsEnabledAsync(PremiumCapabilityKey.CodeInsights, Arg.Any<CancellationToken>())

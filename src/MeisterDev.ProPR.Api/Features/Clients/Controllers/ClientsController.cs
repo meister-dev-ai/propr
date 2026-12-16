@@ -445,39 +445,43 @@ public sealed class ClientsController(
             }
         }
 
-        var client = await clientAdminService.PatchAsync(
-            clientId,
-            request.IsActive,
-            request.DisplayName,
-            request.CommentResolutionBehavior,
-            request.CustomSystemMessage,
-            null,
-            request.ScmCommentPostingEnabled,
-            request.EnableMultiPassUnion,
-            request.IncludeLinkedItemsInContext,
-            request.ReviewPasses?
+        var client = await clientAdminService.PatchAsync(clientId, ToClientChange(request), ct);
+        return client is null ? this.NotFound() : this.Ok(ToClientResponse(client));
+    }
+
+    private static ClientChangeDto ToClientChange(PatchClientRequest request)
+    {
+        return new ClientChangeDto
+        {
+            IsActive = request.IsActive,
+            DisplayName = request.DisplayName,
+            CommentResolutionBehavior = request.CommentResolutionBehavior,
+            CustomSystemMessage = request.CustomSystemMessage,
+            ScmCommentPostingEnabled = request.ScmCommentPostingEnabled,
+            EnableMultiPassUnion = request.EnableMultiPassUnion,
+            IncludeLinkedItemsInContext = request.IncludeLinkedItemsInContext,
+            ReviewPasses = request.ReviewPasses?
                 .Select(pass => new ReviewPassDto(
                     pass.Ordinal, pass.ConfiguredModelId, pass.Lens, pass.Scope, pass.Shadow, pass.ReasoningLevel, pass.LogicalModelName))
                 .ToList(),
-            request.BaselineReasoningLevel,
-            request.BudgetConfig,
-            request.MinimumSeverityToPost,
-            request.AutoResolveSeverities,
-            request.CodeInsightsCollectionEnabled,
-            request.OutputLanguage,
-            request.ReviewEveryIncrementEnabled,
-            request.WithholdOutOfScopeFindings,
-            request.AdmissionPolicy,
-            ct,
-            request.FindingBadgeStyle,
-            request.MinimumRiskSeverityToPost,
-            request.WithheldFindingTypes,
-            request.FindingTypeDestinations,
-            request.MaximumFindingsToPost,
-            request.ShouldUpdateMaximumFindingsToPost,
-            request.GroupFileReviews,
-            request.GroupFileReviewMaxInputTokens);
-        return client is null ? this.NotFound() : this.Ok(ToClientResponse(client));
+            BaselineReasoningLevel = request.BaselineReasoningLevel,
+            BudgetConfig = request.BudgetConfig,
+            MinimumSeverityToPost = request.MinimumSeverityToPost,
+            AutoResolveSeverities = request.AutoResolveSeverities,
+            CodeInsightsCollectionEnabled = request.CodeInsightsCollectionEnabled,
+            OutputLanguage = request.OutputLanguage,
+            ReviewEveryIncrementEnabled = request.ReviewEveryIncrementEnabled,
+            WithholdOutOfScopeFindings = request.WithholdOutOfScopeFindings,
+            AdmissionPolicy = request.AdmissionPolicy,
+            FindingBadgeStyle = request.FindingBadgeStyle,
+            MinimumRiskSeverityToPost = request.MinimumRiskSeverityToPost,
+            WithheldFindingTypes = request.WithheldFindingTypes,
+            FindingTypeDestinations = request.FindingTypeDestinations,
+            MaximumFindingsToPost = request.MaximumFindingsToPost,
+            UpdateMaximumFindingsToPost = request.ShouldUpdateMaximumFindingsToPost,
+            GroupFileReviews = request.GroupFileReviews,
+            GroupFileReviewMaxInputTokens = request.GroupFileReviewMaxInputTokens,
+        };
     }
 }
 

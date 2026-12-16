@@ -8,6 +8,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
+using MeisterDev.ProPR.Application.ValueObjects;
 using NSubstitute;
 using MeisterDev.ProPR.TestSupport;
 
@@ -352,8 +353,11 @@ public sealed class AgentMentionAnswerServiceTests
                 Arg.Any<CancellationToken>())
             .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")));
 
+        // Only the client of the request answers German. A read for another client answers nothing, and the prompt
+        // then states the default language.
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetOutputLanguageAsync(ClientId, Arg.Any<CancellationToken>()).Returns("de");
+        clientRegistry.GetReviewSettingsAsync(ClientId, Arg.Any<CancellationToken>()).Returns(
+            ClientReviewSettings.Default with { Behaviour = ClientReviewSettings.Default.Behaviour with { OutputLanguage = "de" } });
         var sut = CreateSut(chatClient, clientRegistry);
 
         await sut.AnswerAsync(MakePr(), ClientId, "Is this safe?", "5");

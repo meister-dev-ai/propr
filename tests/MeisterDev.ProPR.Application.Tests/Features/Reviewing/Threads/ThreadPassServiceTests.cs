@@ -19,6 +19,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Reviewing.Threads;
 
@@ -164,6 +165,32 @@ public sealed class ThreadPassServiceTests
             Arg.Any<CancellationToken>());
         await harness.ThreadPassJobs.Received(1)
             .RecordAttemptFailureAsync(harness.Job.Id, Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    // The pass reads the settings of the client once and works every thread with that answer. Switching thread
+    // interaction off while the pass runs takes effect at the next pass, not between two threads of this one.
+    [Fact]
+    public async Task ProcessAsync_SettingsChangedWhileThePassRuns_HandlesEveryThreadWithTheSettingsReadAtItsStart()
+    {
+        var harness = new Harness();
+        harness.WithReviewerThreads(
+            CreateThread(ThreadId, nonReviewerComments: 0),
+            CreateThread("99", nonReviewerComments: 0));
+        harness.WithCodeChangeVerdict(isResolved: true, replyText: "Fixed.");
+        harness.WithCommentResolutionBehaviorAfterTheFirstRead(CommentResolutionBehavior.Disabled);
+
+        await harness.RunAsync();
+
+        foreach (var threadId in new[] { ThreadId, "99" })
+        {
+            await harness.StatusWriter.Received(1).ResolveThreadAsync(
+                ClientId,
+                Arg.Is<ReviewThreadRef>(thread => thread.ExternalThreadId == threadId),
+                Arg.Any<CancellationToken>());
+        }
+
+        await harness.ClientRegistry.Received(1).GetReviewSettingsAsync(ClientId, Arg.Any<CancellationToken>());
+        await harness.ThreadPassJobs.Received(1).SetCompletedAsync(harness.Job.Id, Arg.Any<CancellationToken>());
     }
 
     // An HTTP timeout raises a TaskCanceledException while the host keeps running. The pass records the failed attempt
@@ -1282,8 +1309,7 @@ public sealed class ThreadPassServiceTests
                 LastThreadPassRevisionKey = "6",
             };
 
-            this._clientRegistry.GetCommentResolutionBehaviorAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(CommentResolutionBehavior.Silent);
+            this._clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
             this._providerRegistry.GetRegisteredCapabilities(ScmProvider.AzureDevOps)
                 .Returns([ReviewThreadCapabilities.Status, ReviewThreadCapabilities.Reply]);
             this._providerRegistry.GetReviewThreadStatusWriter(ScmProvider.AzureDevOps).Returns(this.StatusWriter);
@@ -1564,8 +1590,18 @@ public sealed class ThreadPassServiceTests
 
         public void WithCommentResolutionBehavior(CommentResolutionBehavior behavior)
         {
-            this._clientRegistry.GetCommentResolutionBehaviorAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(behavior);
+            this._clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = behavior });
+        }
+
+        public IClientRegistry ClientRegistry => this._clientRegistry;
+
+        // The first read answers the settings of the harness; every later read answers the given behaviour.
+        public void WithCommentResolutionBehaviorAfterTheFirstRead(CommentResolutionBehavior later)
+        {
+            var first = this._clientRegistry.ReviewSettings().Settings;
+            this._clientRegistry.GetReviewSettingsAsync(ClientId, Arg.Any<CancellationToken>()).Returns(
+                first,
+                first with { Behaviour = first.Behaviour with { CommentResolutionBehavior = later } });
         }
 
         public void WithProviderCapabilities(IReadOnlyList<string> capabilities)

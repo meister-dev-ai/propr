@@ -17,6 +17,7 @@ using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Runner.Contracts;
+using MeisterDev.ProPR.Application.ValueObjects;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -47,11 +48,11 @@ public sealed partial class RunnerLeaseOfferService(
     IRunnerJobToolsRegistry tools,
     IRunnerWorkspaceRegistry workspaces,
     ILogger<RunnerLeaseOfferService> logger,
+    IClientRegistry clients,
     IBudgetCapsProvider? budgetCaps = null,
     IReviewSpendAccumulator? spend = null,
     ILicenseLimitResolver? limits = null,
     IReviewJobExecutionStore? executionStore = null,
-    IClientRegistry? clients = null,
     ILicensingCapabilityService? licensing = null,
     IExecutionAdmission? executionAdmission = null,
     IServiceProvider? services = null) : IRunnerLeaseOfferService
@@ -324,26 +325,20 @@ public sealed partial class RunnerLeaseOfferService(
 
     /// <summary>
     ///     Whether the client's pass list has a publishing pr_wide entry, cached per offer: the same
-    ///     client tends to fill a candidate window. Without a registry to ask, nothing is skipped here and
-    ///     the manifest resolver's refusal remains the guarantee.
+    ///     client tends to fill a candidate window.
     /// </summary>
     private async Task<bool> HasPublishingPrWidePassAsync(
         Guid clientId,
         Dictionary<Guid, bool> cache,
         CancellationToken ct)
     {
-        if (clients is null)
-        {
-            return false;
-        }
-
         if (cache.TryGetValue(clientId, out var known))
         {
             return known;
         }
 
-        var passes = await clients.GetReviewPassesAsync(clientId, ct);
-        var hasPublishingPrWide = passes.Any(pass =>
+        var settings = await clients.GetReviewSettingsAsync(clientId, ct) ?? ClientReviewSettings.Default;
+        var hasPublishingPrWide = settings.Behaviour.ReviewPasses.Any(pass =>
             !pass.Shadow && string.Equals(pass.Scope, ReviewPassScope.PrWide, StringComparison.Ordinal));
         cache[clientId] = hasPublishingPrWide;
         return hasPublishingPrWide;

@@ -15,6 +15,7 @@ using MeisterDev.ProPR.Domain.Events;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Crawling.Execution;
 
@@ -37,10 +38,9 @@ public sealed class PullRequestSynchronizationServiceTests
         var threadMemoryService = Substitute.For<IThreadMemoryService>();
         var scanRepository = Substitute.For<IReviewPrScanRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetDefaultReviewPipelineProfileIdAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId);
-        clientRegistry.GetFileReviewGroupingSettingsAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(new FileReviewGroupingSettings(true, 12_000));
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour =>
+            behaviour with { DefaultReviewPipelineProfileId = ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId });
+        clientRegistry.ReviewSettings().WithGrouping(new FileReviewGroupingSettings(true, 12_000));
 
         jobs.FindActiveJob(ClientId, "https://dev.azure.com/org", "project", "repo-1", 42, 7)
             .Returns((ReviewJob?)null);
@@ -661,8 +661,7 @@ public sealed class PullRequestSynchronizationServiceTests
     {
         var jobs = Substitute.For<IJobRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
         jobs.GetLatestEngagedRevisionAsync(
                 ClientId,
                 "https://dev.azure.com/org",
@@ -705,8 +704,7 @@ public sealed class PullRequestSynchronizationServiceTests
     {
         var jobs = Substitute.For<IJobRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
 
         var runningJob = new ReviewJob(Guid.NewGuid(), ClientId, "https://dev.azure.com/org", "project", "repo-1", 42, 7)
         {
@@ -756,8 +754,7 @@ public sealed class PullRequestSynchronizationServiceTests
     {
         var jobs = Substitute.For<IJobRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
         jobs.GetActiveJobsForConfigAsync(ClientId, "https://dev.azure.com/org", "project", Arg.Any<CancellationToken>())
             .Returns([]);
         jobs.GetLatestEngagedRevisionAsync(
@@ -801,8 +798,7 @@ public sealed class PullRequestSynchronizationServiceTests
     {
         var jobs = Substitute.For<IJobRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
         jobs.GetActiveJobsForConfigAsync(ClientId, "https://dev.azure.com/org", "project", Arg.Any<CancellationToken>())
             .Returns([]);
         jobs.GetLatestEngagedRevisionAsync(
@@ -850,8 +846,7 @@ public sealed class PullRequestSynchronizationServiceTests
     {
         var jobs = Substitute.For<IJobRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(true);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = true });
         jobs.GetActiveJobsForConfigAsync(ClientId, "https://dev.azure.com/org", "project", Arg.Any<CancellationToken>())
             .Returns([]);
         jobs.GetLatestEngagedRevisionAsync(
@@ -900,8 +895,7 @@ public sealed class PullRequestSynchronizationServiceTests
     {
         var jobs = Substitute.For<IJobRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
         jobs.GetActiveJobsForConfigAsync(ClientId, "https://dev.azure.com/org", "project", Arg.Any<CancellationToken>())
             .Returns([]);
         jobs.GetLatestEngagedRevisionAsync(
@@ -954,8 +948,7 @@ public sealed class PullRequestSynchronizationServiceTests
         var threadMemoryService = Substitute.For<IThreadMemoryService>();
         var scanRepository = Substitute.For<IReviewPrScanRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
 
         jobs.GetActiveJobsForConfigAsync(ClientId, "https://dev.azure.com/org", "project", Arg.Any<CancellationToken>())
             .Returns([]);
@@ -1026,8 +1019,7 @@ public sealed class PullRequestSynchronizationServiceTests
     {
         var jobs = Substitute.For<IJobRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
 
         var runningJob = new ReviewJob(
             Guid.NewGuid(),
@@ -1083,8 +1075,7 @@ public sealed class PullRequestSynchronizationServiceTests
         var jobs = Substitute.For<IJobRepository>();
         var scanRepository = Substitute.For<IReviewPrScanRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
 
         // The engagement query excludes budget-blocked jobs, and a job that never ran wrote no scan watermark.
         jobs.GetLatestEngagedRevisionAsync(
@@ -1133,8 +1124,7 @@ public sealed class PullRequestSynchronizationServiceTests
         var jobs = Substitute.For<IJobRepository>();
         var scanRepository = Substitute.For<IReviewPrScanRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
 
         jobs.GetLatestEngagedRevisionAsync(
                 ClientId,
@@ -1183,8 +1173,7 @@ public sealed class PullRequestSynchronizationServiceTests
     {
         var jobs = Substitute.For<IJobRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(true);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = true });
 
         var runningJob = new ReviewJob(Guid.NewGuid(), ClientId, "https://dev.azure.com/org", "project", "repo-1", 42, 7)
         {
@@ -1239,8 +1228,7 @@ public sealed class PullRequestSynchronizationServiceTests
         {
             var jobs = Substitute.For<IJobRepository>();
             var clientRegistry = Substitute.For<IClientRegistry>();
-            clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(false);
+            clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
             jobs.GetActiveJobsForConfigAsync(ClientId, "https://dev.azure.com/org", "project", Arg.Any<CancellationToken>())
                 .Returns([]);
             jobs.GetLatestEngagedRevisionAsync(
@@ -1285,8 +1273,7 @@ public sealed class PullRequestSynchronizationServiceTests
     {
         var jobs = Substitute.For<IJobRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
         jobs.GetActiveJobsForConfigAsync(ClientId, "https://dev.azure.com/org", "project", Arg.Any<CancellationToken>())
             .Returns([]);
         jobs.GetLatestEngagedRevisionAsync(
@@ -1332,8 +1319,7 @@ public sealed class PullRequestSynchronizationServiceTests
     {
         var jobs = Substitute.For<IJobRepository>();
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(false);
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = false });
         jobs.GetLatestEngagedRevisionAsync(
                 ClientId,
                 "https://dev.azure.com/org",
@@ -1694,8 +1680,8 @@ public sealed class PullRequestSynchronizationServiceTests
                 return new TryAddReviewJobResult(true, null, 0);
             });
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetDefaultReviewPipelineProfileIdAsync(ClientId, Arg.Any<CancellationToken>())
-            .Returns(ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId);
+        clients.ReviewSettings().WithBehaviour(behaviour =>
+            behaviour with { DefaultReviewPipelineProfileId = ReviewPipelineProfileCatalog.FileByFileAssertiveProfileId });
         var host = new ProviderHostRef(ScmProvider.GitHub, "https://github.example/team");
         var captured = new CodeReviewRef(
             new RepositoryRef(host, "repo-1", "team", "team/native"),

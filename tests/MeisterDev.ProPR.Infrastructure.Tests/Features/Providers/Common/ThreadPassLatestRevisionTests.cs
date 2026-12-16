@@ -14,6 +14,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInject
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Providers.Common;
 
@@ -136,8 +137,7 @@ public sealed class ThreadPassLatestRevisionTests
                 this._statusWriters.Add(statusWriter);
             }
 
-            this._clients.GetCommentResolutionBehaviorAsync(ClientId, Arg.Any<CancellationToken>())
-                .Returns(CommentResolutionBehavior.Silent);
+            this._clients.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
             this.ThreadPassJobs.TryBeginAttemptAsync(job.Id, Arg.Any<CancellationToken>()).Returns(true);
             this.ThreadPassJobs.SetCompletedAsync(job.Id, Arg.Any<CancellationToken>()).Returns(true);
             this.ThreadPassJobs.SetSkippedAsync(job.Id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);

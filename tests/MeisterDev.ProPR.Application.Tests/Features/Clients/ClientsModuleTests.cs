@@ -1,6 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
@@ -48,7 +49,7 @@ public sealed class ClientsModuleTests
 
         var sut = new ClientAdminService(db, new UnlimitedStockQuotaGate());
 
-        var result = await sut.PatchAsync(clientId, null, null, null, string.Empty);
+        var result = await sut.PatchAsync(clientId, new ClientChangeDto { CustomSystemMessage = string.Empty });
 
         Assert.NotNull(result);
         Assert.Null(result!.CustomSystemMessage);

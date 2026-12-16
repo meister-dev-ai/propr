@@ -244,7 +244,7 @@ public class ReviewOrchestrationServiceReasoningCaptureTests
                 Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new PullRequestRef("feature/test", "main", PrStatus.Active)));
 
-        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
+        var clientRegistry = new ClientRegistryBuilder().Build();
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
         prScanRepository.GetAsync(
                 Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(),
@@ -262,10 +262,8 @@ public class ReviewOrchestrationServiceReasoningCaptureTests
             .Returns(reviewerIdentity);
         clientRegistry.GetEffectiveReviewerIdentityAsync(job.ClientId, job.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(reviewerIdentity);
-        clientRegistry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(CommentResolutionBehavior.Silent));
-        clientRegistry.GetCustomSystemMessageAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<string?>(null));
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
 
         var pr = new PullRequest(
             job.OrganizationUrl,

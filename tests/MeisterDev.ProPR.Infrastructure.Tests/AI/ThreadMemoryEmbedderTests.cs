@@ -7,6 +7,7 @@ using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.AI;
 using Microsoft.Extensions.AI;
+using MeisterDev.ProPR.Application.ValueObjects;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using MeisterDev.ProPR.TestSupport;
@@ -34,8 +35,8 @@ public sealed class ThreadMemoryEmbedderTests
         return new ThreadMemoryEmbedder(
             opts,
             aiRuntimeResolver ?? Substitute.For<IAiRuntimeResolver>(),
-            chatClient ?? Substitute.For<IChatClient>(),
-            clientRegistry: clientRegistry);
+            clientRegistry ?? new ClientRegistryBuilder().Build(),
+            chatClient ?? Substitute.For<IChatClient>());
     }
 
     [Fact]
@@ -328,8 +329,11 @@ public sealed class ThreadMemoryEmbedderTests
                         ChatRole.Assistant,
                         """{"resolution":"AcceptedWithoutChange","summary":"Accepted as intentional."}""")));
 
+        // Only the client of the request answers German. A read for another client answers nothing, and the prompt
+        // then states the default language.
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetOutputLanguageAsync(ClientId, Arg.Any<CancellationToken>()).Returns("de");
+        clientRegistry.GetReviewSettingsAsync(ClientId, Arg.Any<CancellationToken>()).Returns(
+            ClientReviewSettings.Default with { Behaviour = ClientReviewSettings.Default.Behaviour with { OutputLanguage = "de" } });
         var embedder = BuildEmbedder(chatClient, clientRegistry: clientRegistry);
 
         await embedder.GenerateResolutionSummaryAsync("src/Foo.cs", "diff", "history", ClientId);

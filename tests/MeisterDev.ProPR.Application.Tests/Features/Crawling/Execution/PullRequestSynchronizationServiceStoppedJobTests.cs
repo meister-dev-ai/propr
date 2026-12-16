@@ -11,6 +11,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Crawling.Execution;
 
@@ -110,8 +111,8 @@ public sealed class PullRequestSynchronizationServiceStoppedJobTests
         bool reviewEveryIncrement)
     {
         var clientRegistry = Substitute.For<IClientRegistry>();
-        clientRegistry.GetReviewEveryIncrementEnabledAsync(ClientId, Arg.Any<CancellationToken>()).Returns(reviewEveryIncrement);
-        clientRegistry.GetReviewAdmissionPolicyAsync(ClientId, Arg.Any<CancellationToken>()).Returns(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 5));
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { ReviewEveryIncrementEnabled = reviewEveryIncrement });
+        clientRegistry.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 5));
 
         return new PullRequestSynchronizationService(
             MeisterDev.ProPR.TestSupport.LocalScmPolicies.Registry,

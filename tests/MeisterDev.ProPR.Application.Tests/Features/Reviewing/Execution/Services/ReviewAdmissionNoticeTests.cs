@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Reviewing.Execution.Services;
 
@@ -50,6 +51,21 @@ public sealed class ReviewAdmissionNoticeTests
         Assert.False(identity.IsBot);
     }
 
+    // A client that switched posting off receives no comment from ProPR, and the refusal notice is such a comment.
+    [Fact]
+    public async Task PostAsync_WhenTheClientSwitchedPostingOff_PostsNothing()
+    {
+        var job = CreateJob();
+        var publication = Substitute.For<ICodeReviewPublicationService>();
+        var clients = CreateClientRegistry(job, identity: null);
+        clients.ReviewSettings().WithPublication(settings => settings with { ScmCommentPostingEnabled = false });
+
+        await CreateNotice(job, publication, clients).PostAsync(job, "The repository is larger than this client allows.");
+
+        await publication.DidNotReceiveWithAnyArgs().PublishReviewAsync(default, default!, default!, default!, default!, default, default);
+        await clients.Received(1).GetReviewSettingsAsync(job.ClientId, Arg.Any<CancellationToken>());
+    }
+
     private static ReviewerIdentity CapturePublishedIdentity(ICodeReviewPublicationService publication)
     {
         var call = publication.ReceivedCalls().Single(c => c.GetMethodInfo().Name == nameof(ICodeReviewPublicationService.PublishReviewAsync));
@@ -70,7 +86,7 @@ public sealed class ReviewAdmissionNoticeTests
     private static IClientRegistry CreateClientRegistry(ReviewJob job, ReviewerIdentity? identity)
     {
         var clients = Substitute.For<IClientRegistry>();
-        clients.GetScmCommentPostingEnabledAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(true);
+        clients.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
         clients.GetEffectiveReviewerIdentityAsync(job.ClientId, job.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(identity);
         return clients;

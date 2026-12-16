@@ -44,13 +44,10 @@ public partial class ReviewOrchestrationServiceTests
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
         prScanRepository.GetAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<ReviewPrScan?>(null));
-        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
-        clientRegistry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(CommentResolutionBehavior.Silent));
-        clientRegistry.GetCustomSystemMessageAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<string?>(null));
-        clientRegistry.GetScmCommentPostingEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        var clientRegistry = new ClientRegistryBuilder().Build();
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
         var instructionFetcher = Substitute.For<IRepositoryInstructionFetcher>();
         instructionFetcher
             .FetchAsync(
@@ -489,8 +486,7 @@ public partial class ReviewOrchestrationServiceTests
         };
 
         SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
-        clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxChangedFiles: 1));
+        clientRegistry.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxChangedFiles: 1));
         jobs.SetAdmissionRefusedAsync(job.Id, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         prFetcher.FetchAsync(
                 Arg.Any<string>(),
@@ -598,7 +594,7 @@ public partial class ReviewOrchestrationServiceTests
         var job = CreateJob();
         var pr = CreatePullRequest() with { ChangedFiles = changedFiles.ToList().AsReadOnly() };
         SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
-        clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(policy);
+        clientRegistry.ReviewSettings().WithAdmission(policy);
         jobs.SetAdmissionRefusedAsync(job.Id, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         prFetcher.FetchAsync(
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
@@ -639,8 +635,7 @@ public partial class ReviewOrchestrationServiceTests
             ChangedFiles = new List<ChangedFile> { new("a.cs", ChangeType.Edit, "a", "+a") }.AsReadOnly(),
         };
         SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
-        clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 2_048));
+        clientRegistry.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 2_048));
         prFetcher.FetchAsync(
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
                 Arg.Any<int?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>(), Arg.Any<ReviewRevision?>(),
@@ -674,8 +669,7 @@ public partial class ReviewOrchestrationServiceTests
 
         var job = CreateJob();
         SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
-        clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 2_048));
+        clientRegistry.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxRepositoryMegabytes: 2_048));
         jobs.SetAdmissionRefusedAsync(job.Id, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
 
         var workspaceManager = Substitute.For<IReviewRepositoryWorkspaceManager>();
@@ -732,8 +726,7 @@ public partial class ReviewOrchestrationServiceTests
         };
 
         SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
-        clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(new ReviewAdmissionPolicy(MaxDiffBytes: 150));
+        clientRegistry.ReviewSettings().WithAdmission(new ReviewAdmissionPolicy(MaxDiffBytes: 150));
         jobs.SetAdmissionRefusedAsync(job.Id, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         prFetcher.FetchAsync(
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
@@ -768,14 +761,13 @@ public partial class ReviewOrchestrationServiceTests
 
         SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
         // Every bound the in-process path measures, each one comfortably above what this pull request is.
-        clientRegistry.GetReviewAdmissionPolicyAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(
-                new ReviewAdmissionPolicy(
-                    MaxChangedFiles: 150,
-                    MaxChangedLines: 20_000,
-                    MaxDiffBytes: 4_000_000,
-                    MaxReviewsPerPullRequestPerHour: 4,
-                    MaxRepositoryMegabytes: 2_048));
+        clientRegistry.ReviewSettings().WithAdmission(
+            new ReviewAdmissionPolicy(
+                MaxChangedFiles: 150,
+                MaxChangedLines: 20_000,
+                MaxDiffBytes: 4_000_000,
+                MaxReviewsPerPullRequestPerHour: 4,
+                MaxRepositoryMegabytes: 2_048));
         prFetcher.FetchAsync(
                 Arg.Any<string>(),
                 Arg.Any<string>(),
@@ -1449,8 +1441,7 @@ public partial class ReviewOrchestrationServiceTests
         var result = new ReviewResult("Summary", [new ReviewComment("src/Foo.cs", 42, CommentSeverity.Warning, "Issue")]);
 
         SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
-        clientRegistry.GetScmCommentPostingEnabledAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(false));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = false });
         prFetcher.FetchAsync(
                 Arg.Any<string>(),
                 Arg.Any<string>(),
@@ -1502,8 +1493,7 @@ public partial class ReviewOrchestrationServiceTests
         var result = new ReviewResult("Summary", [new ReviewComment("src/Foo.cs", 42, CommentSeverity.Warning, "Issue")]);
 
         SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
-        clientRegistry.GetScmCommentPostingEnabledAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
         prFetcher.FetchAsync(
                 Arg.Any<string>(),
                 Arg.Any<string>(),
@@ -2903,8 +2893,7 @@ public partial class ReviewOrchestrationServiceTests
         var expectedMessage = "Always flag security changes for senior review.";
 
         SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
-        clientRegistry.GetCustomSystemMessageAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<string?>(expectedMessage));
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = expectedMessage });
         prFetcher.FetchAsync(
                 Arg.Any<string>(),
                 Arg.Any<string>(),

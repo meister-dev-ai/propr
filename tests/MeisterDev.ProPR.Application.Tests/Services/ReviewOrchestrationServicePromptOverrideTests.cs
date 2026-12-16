@@ -179,7 +179,7 @@ public class ReviewOrchestrationServicePromptOverrideTests
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
                 Arg.Any<int>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new PullRequestRef("feature/test", "main", PrStatus.Active)));
-        var clientRegistry = Substitute.For<IClientRegistry>().ServeReviewSettingsFromSingleReads();
+        var clientRegistry = new ClientRegistryBuilder().Build();
         var prScanRepository = Substitute.For<IReviewPrScanRepository>();
 
         prScanRepository.GetAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -195,10 +195,8 @@ public class ReviewOrchestrationServicePromptOverrideTests
             .Returns(reviewerIdentity);
         clientRegistry.GetEffectiveReviewerIdentityAsync(job.ClientId, job.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(reviewerIdentity);
-        clientRegistry.GetCommentResolutionBehaviorAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(CommentResolutionBehavior.Silent));
-        clientRegistry.GetCustomSystemMessageAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<string?>(null));
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CommentResolutionBehavior = CommentResolutionBehavior.Silent });
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { CustomSystemMessage = null });
 
         var pr = new PullRequest(
             job.OrganizationUrl,
@@ -410,8 +408,7 @@ public class ReviewOrchestrationServicePromptOverrideTests
             .Returns(configuredReviewer);
         clientRegistry.GetEffectiveReviewerIdentityAsync(job.ClientId, job.ProviderHost, Arg.Any<CancellationToken>())
             .Returns(configuredReviewer);
-        clientRegistry.GetScmCommentPostingEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(true));
+        clientRegistry.ReviewSettings().WithPublication(publication => publication with { ScmCommentPostingEnabled = true });
 
         var authorizedPr = new PullRequest(
             job.OrganizationUrl,
@@ -485,8 +482,7 @@ public class ReviewOrchestrationServicePromptOverrideTests
     {
         // Arrange
         var (job, prFetcher, clientRegistry, prScanRepository) = BuildDefaults();
-        clientRegistry.GetOutputLanguageAsync(job.ClientId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult("de"));
+        clientRegistry.ReviewSettings().WithBehaviour(behaviour => behaviour with { OutputLanguage = "de" });
 
         var orchestrator = Substitute.For<IFileByFileReviewOrchestrator>();
         ReviewSystemContext? capturedContext = null;

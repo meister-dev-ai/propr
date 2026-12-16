@@ -13,6 +13,7 @@ using MeisterDev.ProPR.Application.Features.ReviewArchive;
 using MeisterDev.ProPR.Application.Features.ThreadOwnership;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Support;
+using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.Events;
@@ -554,8 +555,8 @@ public sealed class PullRequestSynchronizationService(
 
         try
         {
-            var behavior = await clientRegistry.GetCommentResolutionBehaviorAsync(request.ClientId, ct);
-            if (behavior == CommentResolutionBehavior.Disabled)
+            var settings = await clientRegistry.GetReviewSettingsAsync(request.ClientId, ct) ?? ClientReviewSettings.Default;
+            if (settings.Behaviour.CommentResolutionBehavior == CommentResolutionBehavior.Disabled)
             {
                 return ThreadPassTriggerResult.ResolutionDisabled;
             }
@@ -675,10 +676,13 @@ public sealed class PullRequestSynchronizationService(
             request.PullRequestId,
             iterationId);
 
-        job.SetReviewPipelineProfile(await this.ResolveReviewPipelineProfileIdAsync(request, ct));
-        if (clientRegistry is not null)
+        var settings = clientRegistry is null
+            ? null
+            : await clientRegistry.GetReviewSettingsAsync(request.ClientId, ct) ?? ClientReviewSettings.Default;
+        job.SetReviewPipelineProfile(ResolveReviewPipelineProfileId(settings));
+        if (settings is not null)
         {
-            job.SetFileReviewGrouping(await clientRegistry.GetFileReviewGroupingSettingsAsync(request.ClientId, ct));
+            job.SetFileReviewGrouping(settings.Grouping);
         }
 
         // The same "nothing has changed here" rule runs again when the job executes, where it deletes the
@@ -1213,7 +1217,8 @@ public sealed class PullRequestSynchronizationService(
             return null;
         }
 
-        if (await clientRegistry.GetReviewEveryIncrementEnabledAsync(request.ClientId, ct))
+        var settings = await clientRegistry.GetReviewSettingsAsync(request.ClientId, ct) ?? ClientReviewSettings.Default;
+        if (settings.Behaviour.ReviewEveryIncrementEnabled)
         {
             return null;
         }
@@ -1910,9 +1915,8 @@ public sealed class PullRequestSynchronizationService(
             return true;
         }
 
-        var policy = await clientRegistry.GetReviewAdmissionPolicyAsync(request.ClientId, ct)
-                     ?? ReviewAdmissionPolicy.None;
-        return string.Equals(refused.PolicyFingerprint, policy.Fingerprint, StringComparison.Ordinal);
+        var settings = await clientRegistry.GetReviewSettingsAsync(request.ClientId, ct) ?? ClientReviewSettings.Default;
+        return string.Equals(refused.PolicyFingerprint, settings.Admission.Fingerprint, StringComparison.Ordinal);
     }
 
     private static PullRequestSynchronizationOutcome CreateAdmissionRefusedOutcome(
@@ -1970,16 +1974,9 @@ public sealed class PullRequestSynchronizationService(
         return false;
     }
 
-    private async Task<string> ResolveReviewPipelineProfileIdAsync(
-        PullRequestSynchronizationRequest request,
-        CancellationToken ct)
+    private static string ResolveReviewPipelineProfileId(ClientReviewSettings? settings)
     {
-        string? configuredProfileId = null;
-        if (clientRegistry is not null)
-        {
-            configuredProfileId = await clientRegistry.GetDefaultReviewPipelineProfileIdAsync(request.ClientId, ct);
-        }
-
+        var configuredProfileId = settings?.Behaviour.DefaultReviewPipelineProfileId;
         return string.IsNullOrWhiteSpace(configuredProfileId)
             ? ReviewPipelineProfileCatalog.FileByFileBalancedProfileId
             : configuredProfileId;
