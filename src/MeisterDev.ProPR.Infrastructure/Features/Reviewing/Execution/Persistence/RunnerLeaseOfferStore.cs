@@ -4,8 +4,8 @@
 
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Domain.Entities;
+using MeisterDev.ProPR.Domain;
 using MeisterDev.ProPR.Infrastructure.Data;
-using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
 using MeisterDev.ProPR.Runner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -49,7 +49,7 @@ public sealed class RunnerLeaseOfferStore(MeisterProPRDbContext dbContext) : IRu
         // only platform administrators can enroll into it, so a host there is the operator's own, and one
         // shared pool is what an installation running many small tenants can staff. Such a runner is
         // offered every tenant's work. Its stamped scope, if it has one, still narrows which clients.
-        var servesEveryTenant = TenantCatalog.IsSystemTenant(tenantId);
+        var servesEveryTenant = SystemTenant.Is(tenantId);
         var scope = clientScope.ToArray();
         var tags = runnerTags.Select(t => t.Trim().ToLowerInvariant()).Where(t => t.Length > 0).ToArray();
 
@@ -168,7 +168,7 @@ public sealed class RunnerLeaseOfferStore(MeisterProPRDbContext dbContext) : IRu
                 """,
                 activeSince,
                 limit,
-                TenantCatalog.SystemTenantId,
+                SystemTenant.Id,
                 RunnerContractVersion.Oldest,
                 RunnerContractVersion.Current,
                 RunnerContractVersion.FirstWithFileReviewGrouping)
@@ -239,7 +239,7 @@ public sealed class RunnerLeaseOfferStore(MeisterProPRDbContext dbContext) : IRu
                 activeSince,
                 oldestSupportedContractVersion,
                 newestSupportedContractVersion,
-                TenantCatalog.SystemTenantId)
+                SystemTenant.Id)
             .ToListAsync(ct);
 
         return new RunnerFleetSnapshot(registered, active, eligibleClients.ToHashSet());

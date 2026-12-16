@@ -115,7 +115,7 @@ public sealed class ClientAdminService(
             return null;
         }
 
-        if (!TenantCatalog.IsClientVisible(client.TenantId, multiTenancyAvailable))
+        if (!VisibleClientQueries.IsClientVisible(client.TenantId, multiTenancyAvailable))
         {
             return null;
         }
@@ -393,7 +393,7 @@ public sealed class ClientAdminService(
             .Include(client => client.Tenant)
             .Include(client => client.ReviewPasses);
 
-        return TenantCatalog.VisibleClients(query, multiTenancyAvailable);
+        return VisibleClientQueries.VisibleClients(query, multiTenancyAvailable);
     }
 
     private async Task<bool> ExistsVisibleAsync(Guid clientId, CancellationToken ct)

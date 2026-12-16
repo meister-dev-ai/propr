@@ -873,6 +873,7 @@ Do not edit it manually.
 | `src/MeisterDev.ProPR.Infrastructure/Data/Models/ProvisionedUserRecord.cs` | Elastic License 2.0 | Commercial capability implementation | Marked in-source with the commercial-only functionality notice. |
 | `src/MeisterDev.ProPR.Infrastructure/Data/Models/PullRequestReviewDraftRecord.cs` | Elastic License 2.0 | Commercial capability implementation | Marked in-source with the commercial-only functionality notice. |
 | `src/MeisterDev.ProPR.Infrastructure/Data/TenantReviewCapQueries.cs` | Elastic License 2.0 | Commercial capability implementation | Marked in-source with the commercial-only functionality notice. |
+| `src/MeisterDev.ProPR.Infrastructure/Data/VisibleClientQueries.cs` | Elastic License 2.0 | Commercial capability implementation | Marked in-source with the commercial-only functionality notice. |
 | `src/MeisterDev.ProPR.Infrastructure/DependencyInjection/InfrastructureServiceExtensions.cs` | Elastic License 2.0 | Commercial capability implementation | Marked in-source with the commercial-only functionality notice. |
 | `src/MeisterDev.ProPR.Infrastructure/Features/Budgeting/BudgetCapsProvider.cs` | Elastic License 2.0 | Commercial capability implementation | Marked in-source with the commercial-only functionality notice. |
 | `src/MeisterDev.ProPR.Infrastructure/Features/Budgeting/BudgetEventPublisher.cs` | Elastic License 2.0 | Commercial capability implementation | Marked in-source with the commercial-only functionality notice. |

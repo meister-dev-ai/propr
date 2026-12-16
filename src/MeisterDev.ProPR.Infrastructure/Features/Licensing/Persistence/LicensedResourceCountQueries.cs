@@ -6,7 +6,6 @@ using MeisterDev.ProPR.Application.Features.Licensing.Models;
 using MeisterDev.ProPR.Application.Features.Licensing.Ports;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Data;
-using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
 using Microsoft.EntityFrameworkCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Licensing.Persistence;
@@ -35,7 +34,7 @@ internal static class LicensedResourceCountQueries
     /// </summary>
     /// <remarks>
     ///     Counted over the clients the installation can list, patch and delete, which is the same visibility
-    ///     rule <see cref="TenantCatalog.VisibleClients" /> states for those surfaces. Without
+    ///     rule <see cref="VisibleClientQueries.VisibleClients" /> states for those surfaces. Without
     ///     multi-tenancy a client outside the System tenant is not one of them, so counting it would hold the
     ///     installation to a number no action available to the operator can lower.
     /// </remarks>
@@ -56,7 +55,7 @@ internal static class LicensedResourceCountQueries
                                         .IsEnabledAsync(PremiumCapabilityKey.MultiTenancy, cancellationToken)
                                         .ConfigureAwait(false);
 
-        return await TenantCatalog
+        return await VisibleClientQueries
             .VisibleClients(dbContext.Clients.AsNoTracking(), multiTenancyAvailable)
             .LongCountAsync(cancellationToken)
             .ConfigureAwait(false);

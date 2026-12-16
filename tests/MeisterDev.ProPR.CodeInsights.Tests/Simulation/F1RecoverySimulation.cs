@@ -27,7 +27,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit.Abstractions;
-using MeisterDev.ProPR.Application.Features.Providers.Identity;
+using MeisterDev.ProPR.Application.ValueObjects;
 
 namespace MeisterDev.ProPR.CodeInsights.Tests.Simulation;
 

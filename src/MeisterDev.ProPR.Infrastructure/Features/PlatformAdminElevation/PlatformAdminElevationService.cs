@@ -7,9 +7,9 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.PlatformAdminElevation;
 using MeisterDev.ProPR.Application.Features.TenantAudit;
 using MeisterDev.ProPR.Domain.Enums;
+using MeisterDev.ProPR.Domain;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
-using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -57,7 +57,7 @@ public sealed class PlatformAdminElevationService(
             return new StartElevationResult(StartElevationOutcome.InvalidDuration, null);
         }
 
-        if (TenantCatalog.IsSystemTenant(tenantId))
+        if (SystemTenant.Is(tenantId))
         {
             return new StartElevationResult(StartElevationOutcome.SystemTenant, null);
         }
@@ -325,7 +325,7 @@ public sealed class PlatformAdminElevationService(
         var active = await this.LoadActiveAsync(administratorUserId, ct);
         var elevatedTenants = active.Where(elevation => elevation.ClientId is null).Select(elevation => elevation.TenantId).ToList();
         var elevatedClients = active.Where(elevation => elevation.ClientId is not null).Select(elevation => elevation.ClientId!.Value).ToList();
-        var systemTenantId = TenantCatalog.SystemTenantId;
+        var systemTenantId = SystemTenant.Id;
         var clients = await database.Clients.AsNoTracking()
             .Where(client => client.TenantId == Guid.Empty
                              || client.TenantId == systemTenantId
@@ -541,7 +541,7 @@ public sealed class PlatformAdminElevationService(
     // A client without a tenant counts as a client of the System tenant, as it does everywhere else in ProPR. A migrated
     // database holds no such client, because the tenant of a client is required and refers to an existing tenant.
     private static bool IsInstallationClient(ClientRow client) =>
-        client.TenantId == Guid.Empty || TenantCatalog.IsSystemTenant(client.TenantId);
+        client.TenantId == Guid.Empty || SystemTenant.Is(client.TenantId);
 
     private async Task<IReadOnlyList<ContentAccessGrant>> GrantAsync(
         Guid administratorUserId,

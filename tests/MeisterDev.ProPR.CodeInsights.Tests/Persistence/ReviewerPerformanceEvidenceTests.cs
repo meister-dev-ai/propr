@@ -16,7 +16,7 @@ using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
-using MeisterDev.ProPR.Application.Features.Providers.Identity;
+using MeisterDev.ProPR.Application.ValueObjects;
 
 namespace MeisterDev.ProPR.CodeInsights.Tests.Persistence;
 

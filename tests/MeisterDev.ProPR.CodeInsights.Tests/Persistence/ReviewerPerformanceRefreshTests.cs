@@ -21,7 +21,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using MeisterDev.ProPR.Application.Features.Providers.Identity;
+using MeisterDev.ProPR.Application.ValueObjects;
 
 namespace MeisterDev.ProPR.CodeInsights.Tests.Persistence;
 

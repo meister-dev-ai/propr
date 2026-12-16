@@ -6,7 +6,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Application.Interfaces;
 
-namespace MeisterDev.ProPR.Application.Features.Providers.Identity;
+namespace MeisterDev.ProPR.Application.ValueObjects;
 
 /// <summary>A captured provider namespace without credentials, queries or fragments.</summary>
 public sealed record ProviderSourceIdentity

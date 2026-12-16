@@ -3,7 +3,7 @@
 
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
-using MeisterDev.ProPR.Application.Features.Providers.Identity;
+using MeisterDev.ProPR.Application.ValueObjects;
 
 namespace MeisterDev.ProPR.Application.Tests.Features.Crawling.Execution;
 

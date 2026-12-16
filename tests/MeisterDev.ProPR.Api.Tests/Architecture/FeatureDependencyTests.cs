@@ -29,65 +29,32 @@ public sealed partial class FeatureDependencyTests
     private static readonly HashSet<string> KnownCycleReferences = new(StringComparer.Ordinal)
     {
         "Chat -> Licensing",
-        "Chat -> PullRequestIndex",
         "Chat -> PullRequestView",
         "Chat -> Reviewing",
         "Chat -> UsageReporting",
         "Clients -> Crawling",
         "Clients -> Licensing",
         "Clients -> Providers",
-        "Crawling -> Clients",
         "Crawling -> Licensing",
         "Crawling -> Providers",
-        "Crawling -> ReviewArchive",
-        "Crawling -> ThreadOwnership",
-        "IdentityAndAccess -> Chat",
-        "IdentityAndAccess -> Clients",
-        "IdentityAndAccess -> Crawling",
-        "IdentityAndAccess -> Licensing",
-        "IdentityAndAccess -> Reviewing",
-        "IdentityAndAccess -> TenantData",
-        "IdentityAndAccess -> UsageStatistics",
-        "Licensing -> IdentityAndAccess",
         "Licensing -> Providers",
-        "PlatformAdminElevation -> IdentityAndAccess",
         "ProCursor -> Crawling",
         "ProCursor -> Providers",
         "Providers -> Clients",
         "Providers -> Crawling",
-        "Providers -> IdentityAndAccess",
         "Providers -> Licensing",
         "Providers -> ProCursor",
-        "Providers -> PullRequestIndex",
         "Providers -> PullRequestView",
-        "Providers -> ReviewArchive",
         "Providers -> Reviewing",
-        "Providers -> ThreadOwnership",
-        "PullRequestIndex -> PlatformAdminElevation",
         "PullRequestView -> Chat",
-        "PullRequestView -> IdentityAndAccess",
         "PullRequestView -> Licensing",
-        "PullRequestView -> PlatformAdminElevation",
-        "PullRequestView -> Providers",
-        "PullRequestView -> PullRequestIndex",
-        "PullRequestView -> ReviewArchive",
         "PullRequestView -> Reviewing",
-        "PullRequestView -> ThreadOwnership",
-        "ReviewArchive -> Providers",
         "Reviewing -> Clients",
         "Reviewing -> Crawling",
-        "Reviewing -> IdentityAndAccess",
         "Reviewing -> Licensing",
         "Reviewing -> ProCursor",
         "Reviewing -> Providers",
-        "Reviewing -> PullRequestIndex",
-        "Reviewing -> ReviewArchive",
-        "Reviewing -> ThreadOwnership",
-        "TenantData -> Chat",
-        "TenantData -> Reviewing",
-        "ThreadOwnership -> ReviewArchive",
         "UsageReporting -> ProCursor",
-        "UsageStatistics -> Licensing",
     };
 
     private static readonly Lazy<IReadOnlyList<FeatureReference>> References = new(ReadReferences);
@@ -102,6 +69,45 @@ public sealed partial class FeatureDependencyTests
         var inCycles = CycleReferences(application);
 
         Assert.True(inCycles.Count == 0, "The Application layer has references in a cycle:\n" + Describe(application, inCycles));
+    }
+
+    // The size of the cycles in each layer today. The largest cycle is the largest strongly connected component, so it
+    // can consist of several shorter cycles. A layer holds the references that its own types make, to a feature in
+    // any layer. A change may lower a value, and the test then asks to lower the entry. A layer above its entry fails.
+    private static readonly Dictionary<string, LayerBaseline> KnownLayerCycles = new(StringComparer.Ordinal)
+    {
+        { "All", new LayerBaseline(FeaturesInLargestCycle: 9, MutualPairs: 6) },
+        { "Api", new LayerBaseline(FeaturesInLargestCycle: 0, MutualPairs: 0) },
+        { "Application", new LayerBaseline(FeaturesInLargestCycle: 0, MutualPairs: 0) },
+        { "Infrastructure", new LayerBaseline(FeaturesInLargestCycle: 9, MutualPairs: 6) },
+        { "Reviewing", new LayerBaseline(FeaturesInLargestCycle: 2, MutualPairs: 1) },
+    };
+
+    [Fact]
+    public void TheCyclesOfEachLayer_DoNotGrow()
+    {
+        var measurements = Layers.Select(layer => Measure(layer, LayerReferences(layer))).ToList();
+        if (Environment.GetEnvironmentVariable("FEATURE_CYCLES_REPORT") is { Length: > 0 } reportPath)
+        {
+            File.WriteAllText(reportPath, Report(measurements));
+        }
+
+        var grown = measurements
+            .Where(measurement => !KnownLayerCycles.TryGetValue(measurement.Layer, out var known) ||
+                                  measurement.FeaturesInLargestCycle > known.FeaturesInLargestCycle ||
+                                  measurement.MutualPairs.Count > known.MutualPairs)
+            .Select(measurement =>
+                $"{measurement.Layer}: {measurement.FeaturesInLargestCycle} features in the largest cycle, {measurement.MutualPairs.Count} mutual pairs")
+            .ToList();
+        var shrunk = measurements
+            .Where(measurement => KnownLayerCycles.TryGetValue(measurement.Layer, out var known) &&
+                                  (measurement.FeaturesInLargestCycle < known.FeaturesInLargestCycle || measurement.MutualPairs.Count < known.MutualPairs))
+            .Select(measurement =>
+                $"{{ \"{measurement.Layer}\", new LayerBaseline(FeaturesInLargestCycle: {measurement.FeaturesInLargestCycle}, MutualPairs: {measurement.MutualPairs.Count}) }},")
+            .ToList();
+
+        Assert.True(grown.Count == 0, "The cycles between features grew:\n" + string.Join('\n', grown) + "\n\n" + Report(measurements));
+        Assert.True(shrunk.Count == 0, "The cycles between features shrank. Lower the entries of the layers:\n" + string.Join('\n', shrunk));
     }
 
     [Fact]
@@ -119,6 +125,228 @@ public sealed partial class FeatureDependencyTests
         Assert.True(
             removed.Count == 0,
             "These references no longer lie in a cycle. Remove them from the list of known references:\n" + string.Join('\n', removed));
+    }
+
+    [Fact]
+    public void Measure_OfAChain_FindsNoCycleAndOrdersTheReferencedFeatureFirst()
+    {
+        var measurement = Measure("Test", [Reference("C", "B"), Reference("B", "A")]);
+
+        Assert.Equal(3, measurement.Features);
+        Assert.Equal(0, measurement.FeaturesInLargestCycle);
+        Assert.Empty(measurement.MutualPairs);
+        Assert.Empty(measurement.AgainstOrder);
+        Assert.Equal(["A", "B", "C"], measurement.Order);
+    }
+
+    [Fact]
+    public void Measure_OfACycleWithoutAMutualPair_CountsItsFeaturesAndOneReferenceAgainstTheOrder()
+    {
+        var measurement = Measure("Test", [Reference("A", "B"), Reference("B", "C"), Reference("C", "A"), Reference("D", "A")]);
+
+        Assert.Equal(4, measurement.Features);
+        Assert.Equal(3, measurement.FeaturesInLargestCycle);
+        Assert.Equal(["A -> B", "B -> C", "C -> A"], measurement.CycleReferences.Select(pair => pair.Key));
+        Assert.Empty(measurement.MutualPairs);
+        Assert.Equal(1, Assert.Single(measurement.AgainstOrder).Count);
+    }
+
+    [Fact]
+    public void Measure_OfAMutualPair_PutsTheFewerReferencesAgainstTheOrder()
+    {
+        var measurement = Measure("Test", [Reference("A", "B"), Reference("A", "B"), Reference("B", "A")]);
+
+        Assert.Equal(2, measurement.FeaturesInLargestCycle);
+        Assert.Equal(["A <-> B (2/1)"], measurement.MutualPairs);
+        Assert.Equal(["B", "A"], measurement.Order);
+        Assert.Equal(("B -> A", 1), Assert.Single(measurement.AgainstOrder));
+    }
+
+    [Fact]
+    public void Measure_OfTwoSeparateCycles_ReportsTheLargerOne()
+    {
+        var measurement = Measure(
+            "Test",
+            [Reference("A", "B"), Reference("B", "A"), Reference("C", "D"), Reference("D", "E"), Reference("E", "C")]);
+
+        Assert.Equal(3, measurement.FeaturesInLargestCycle);
+        Assert.Equal(["C -> D", "D -> E", "E -> C"], measurement.CycleReferences.Select(pair => pair.Key));
+        Assert.Equal(["A <-> B (1/1)"], measurement.MutualPairs);
+    }
+
+    private static FeatureReference Reference(string from, string to)
+    {
+        return new FeatureReference(from, to, "Test", "Test", from + "Type", to + "Type");
+    }
+
+    private static readonly string[] Layers = ["All", .. AssemblyNames.Select(name => name["MeisterDev.ProPR.".Length..])];
+
+    private static IReadOnlyList<FeatureReference> LayerReferences(string layer)
+    {
+        return layer == "All"
+            ? References.Value
+            : References.Value.Where(reference => reference.FromAssembly == "MeisterDev.ProPR." + layer).ToList();
+    }
+
+    private static LayerMeasurement Measure(string layer, IReadOnlyList<FeatureReference> references)
+    {
+        var weights = references
+            .GroupBy(reference => (reference.From, reference.To))
+            .ToDictionary(group => group.Key, group => group.Count());
+        var graph = weights.Keys
+            .GroupBy(edge => edge.From, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Select(edge => edge.To).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        var component = StronglyConnectedComponents(graph);
+        var largestCycle = component
+            .GroupBy(entry => entry.Value)
+            .Where(group => group.Count() > 1)
+            .OrderByDescending(group => group.Count())
+            .Select(group => group.Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal))
+            .FirstOrDefault() ?? [];
+        var cycleReferences = weights
+            .Where(edge => largestCycle.Contains(edge.Key.From) && largestCycle.Contains(edge.Key.To))
+            .OrderBy(edge => edge.Key.From, StringComparer.Ordinal)
+            .ThenBy(edge => edge.Key.To, StringComparer.Ordinal)
+            .Select(edge => (Key: $"{edge.Key.From} -> {edge.Key.To}", Count: edge.Value))
+            .ToList();
+        var mutualPairs = weights.Keys
+            .Where(edge => string.CompareOrdinal(edge.From, edge.To) < 0 && weights.ContainsKey((edge.To, edge.From)))
+            .Select(edge => $"{edge.From} <-> {edge.To} ({weights[edge]}/{weights[(edge.To, edge.From)]})")
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        var order = FeatureOrder(weights);
+        var position = order.Select((feature, index) => (feature, index)).ToDictionary(entry => entry.feature, entry => entry.index, StringComparer.Ordinal);
+        var against = weights
+            .Where(edge => position[edge.Key.To] > position[edge.Key.From])
+            .OrderByDescending(edge => edge.Value)
+            .ThenBy(edge => edge.Key.From, StringComparer.Ordinal)
+            .ThenBy(edge => edge.Key.To, StringComparer.Ordinal)
+            .Select(edge => (Key: $"{edge.Key.From} -> {edge.Key.To}", Count: edge.Value))
+            .ToList();
+        return new LayerMeasurement(
+            layer,
+            position.Count,
+            references.Count,
+            largestCycle.Count,
+            mutualPairs,
+            order,
+            against,
+            cycleReferences);
+    }
+
+    // An order of the features in which a feature comes after the features it references, with as few references
+    // against the order as the heuristic finds. The greedy order of Eades, Lin and Smyth places sinks first and
+    // sources last; moving single features to their best position then improves it until no move helps. Finding the
+    // best order is NP-hard, so the count is an upper bound of the references that a redesign has to turn around.
+    private static IReadOnlyList<string> FeatureOrder(IReadOnlyDictionary<(string From, string To), int> weights)
+    {
+        var remaining = weights.Keys.SelectMany(edge => new[] { edge.From, edge.To }).ToHashSet(StringComparer.Ordinal);
+        var first = new List<string>();
+        var last = new List<string>();
+        int Out(string node) => weights.Where(edge => edge.Key.From == node && edge.Key.To != node && remaining.Contains(edge.Key.To)).Sum(edge => edge.Value);
+        int In(string node) => weights.Where(edge => edge.Key.To == node && edge.Key.From != node && remaining.Contains(edge.Key.From)).Sum(edge => edge.Value);
+        while (remaining.Count > 0)
+        {
+            var sink = remaining.Order(StringComparer.Ordinal).FirstOrDefault(node => Out(node) == 0);
+            if (sink is not null)
+            {
+                first.Add(sink);
+                remaining.Remove(sink);
+                continue;
+            }
+
+            var source = remaining.Order(StringComparer.Ordinal).FirstOrDefault(node => In(node) == 0);
+            if (source is not null)
+            {
+                last.Insert(0, source);
+                remaining.Remove(source);
+                continue;
+            }
+
+            var next = remaining.OrderBy(node => In(node) - Out(node)).ThenBy(node => node, StringComparer.Ordinal).First();
+            first.Add(next);
+            remaining.Remove(next);
+        }
+
+        var order = first.Concat(last).ToList();
+
+        int Cost(IReadOnlyList<string> candidate)
+        {
+            var index = candidate.Select((feature, at) => (feature, at)).ToDictionary(entry => entry.feature, entry => entry.at, StringComparer.Ordinal);
+            return weights.Where(edge => index[edge.Key.To] > index[edge.Key.From]).Sum(edge => edge.Value);
+        }
+
+        var cost = Cost(order);
+        var improved = true;
+        while (improved)
+        {
+            improved = false;
+            foreach (var feature in order.ToList())
+            {
+                var without = order.Where(other => other != feature).ToList();
+                for (var at = 0; at <= without.Count; at++)
+                {
+                    var candidate = without.Take(at).Append(feature).Concat(without.Skip(at)).ToList();
+                    var candidateCost = Cost(candidate);
+                    if (candidateCost < cost)
+                    {
+                        order = candidate;
+                        cost = candidateCost;
+                        improved = true;
+                    }
+                }
+            }
+        }
+
+        return order;
+    }
+
+    private static string Report(IEnumerable<LayerMeasurement> measurements)
+    {
+        var report = new System.Text.StringBuilder();
+        report.AppendLine(
+            "| Layer | Features with references | References | Features in the largest cycle | Mutual pairs | Pairs against the order | References against the order |");
+        report.AppendLine("|---|---:|---:|---:|---:|---:|---:|");
+        var list = measurements.ToList();
+        foreach (var measurement in list)
+        {
+            report.AppendLine(
+                $"| {measurement.Layer} | {measurement.Features} | {measurement.References} | {measurement.FeaturesInLargestCycle} | " +
+                $"{measurement.MutualPairs.Count} | {measurement.AgainstOrder.Count} | {measurement.AgainstOrder.Sum(pair => pair.Count)} |");
+        }
+
+        report.AppendLine();
+        report.AppendLine(
+            "The largest cycle is the largest strongly connected component: the features that all reach each other through " +
+            "references. It can consist of several shorter cycles. Features without a reference to or from another feature are not counted.");
+
+        foreach (var measurement in list)
+        {
+            report.AppendLine();
+            report.AppendLine($"## {measurement.Layer}");
+            report.AppendLine();
+            report.AppendLine("Order: " + string.Join(", ", measurement.Order));
+            report.AppendLine();
+            report.AppendLine("Mutual pairs (references each way): " + string.Join("; ", measurement.MutualPairs));
+            report.AppendLine();
+            report.AppendLine(
+                "References between the features of the largest cycle: " +
+                string.Join("; ", measurement.CycleReferences.Select(pair => $"{pair.Key} ({pair.Count})")));
+            report.AppendLine();
+            report.AppendLine("References against the order, with up to three of the referencing types:");
+            foreach (var (key, count) in measurement.AgainstOrder)
+            {
+                var examples = LayerReferences(measurement.Layer)
+                    .Where(reference => reference.Key == key)
+                    .Select(reference => $"{reference.FromType} uses {reference.ToType}")
+                    .Distinct()
+                    .Order(StringComparer.Ordinal)
+                    .Take(3);
+                report.AppendLine($"- {key}: {count} ({string.Join("; ", examples)})");
+            }
+        }
+
+        return report.ToString();
     }
 
     private static HashSet<string> CycleReferences(IReadOnlyCollection<FeatureReference> references)
@@ -450,6 +678,18 @@ public sealed partial class FeatureDependencyTests
 
     [GeneratedRegex(@"^MeisterDev\.ProPR\.\w+\.Features\.(\w+)")]
     private static partial Regex FeatureNamespace();
+
+    private sealed record LayerBaseline(int FeaturesInLargestCycle, int MutualPairs);
+
+    private sealed record LayerMeasurement(
+        string Layer,
+        int Features,
+        int References,
+        int FeaturesInLargestCycle,
+        IReadOnlyList<string> MutualPairs,
+        IReadOnlyList<string> Order,
+        IReadOnlyList<(string Key, int Count)> AgainstOrder,
+        IReadOnlyList<(string Key, int Count)> CycleReferences);
 
     private sealed record FeatureReference(string From, string To, string FromAssembly, string ToAssembly, string FromType, string ToType)
     {

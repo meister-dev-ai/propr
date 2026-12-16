@@ -16,7 +16,7 @@ using MeisterDev.ProPR.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using FactAttribute = Xunit.SkippableFactAttribute;
-using MeisterDev.ProPR.Application.Features.Providers.Identity;
+using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Support;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 

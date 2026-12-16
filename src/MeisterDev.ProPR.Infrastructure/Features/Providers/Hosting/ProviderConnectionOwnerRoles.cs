@@ -3,8 +3,8 @@
 
 using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Domain.Enums;
+using MeisterDev.ProPR.Domain;
 using MeisterDev.ProPR.Infrastructure.Data;
-using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
 using Microsoft.EntityFrameworkCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Hosting;
@@ -272,7 +272,7 @@ public sealed class ProviderConnectionOwnerRoles(IDbContextFactory<MeisterProPRD
         // member of that tenant, which is the same qualification the request path applies when it resolves a
         // caller's client roles. Without it this check would admit an administrator the request path refuses.
         if (tenantId != Guid.Empty
-            && !TenantCatalog.IsSystemTenant(tenantId)
+            && !SystemTenant.Is(tenantId)
             && !await db.TenantMemberships
                 .AsNoTracking()
                 .AnyAsync(

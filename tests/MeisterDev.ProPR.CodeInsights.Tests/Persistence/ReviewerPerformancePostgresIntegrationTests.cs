@@ -38,7 +38,6 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Application.DTOs;
-using MeisterDev.ProPR.Application.Features.Providers.Identity;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
@@ -445,7 +444,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         var pr = new CodeInsightPullRequest
             { Id = Guid.NewGuid(), ClientId = this._a, RepositoryId = "source-link-id", RepositoryName = "source-link", PullRequestId = 17 };
         var job = new ReviewJob(Guid.NewGuid(), this._a, "https://dev.azure.com/test", "Team Project", pr.RepositoryId, 17, 1);
-        var capturedScope = MeisterDev.ProPR.Application.Features.Providers.Identity.ProviderSourceIdentity.FromReviewJob(
+        var capturedScope = MeisterDev.ProPR.Application.ValueObjects.ProviderSourceIdentity.FromReviewJob(
             job, LocalScmPolicies.Registry.GetSourceIdentityPolicy(job.Provider)).Value;
         this._db.AddRange(
             pr, job,

@@ -5,7 +5,7 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.PullRequestIndex;
 using MeisterDev.ProPR.Application.Features.PullRequestView;
-using MeisterDev.ProPR.Application.Features.Providers.Identity;
+using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Application.Features.ReviewArchive;
 using MeisterDev.ProPR.Application.Features.Reviewing.Diagnostics;
 using MeisterDev.ProPR.Application.Features.Reviewing.Diagnostics.Ports;

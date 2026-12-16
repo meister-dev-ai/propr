@@ -4,9 +4,9 @@
 
 using System.Globalization;
 using MeisterDev.ProPR.Application.Features.PullRequestView;
+using MeisterDev.ProPR.Domain;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
-using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
 using Microsoft.EntityFrameworkCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.PullRequestView;
@@ -42,7 +42,7 @@ public sealed class TenantAuditPolicyBypassWriter(IDbContextFactory<MeisterProPR
             new TenantAuditEntryRecord
             {
                 Id = Guid.NewGuid(),
-                TenantId = tenantId == Guid.Empty ? TenantCatalog.SystemTenantId : tenantId,
+                TenantId = tenantId == Guid.Empty ? SystemTenant.Id : tenantId,
                 ActorUserId = bypass.UserId,
                 EventType = IPullRequestPolicyBypassAudit.EventType,
                 Summary = Limit(

@@ -12,7 +12,6 @@ using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
-using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -218,7 +217,7 @@ public sealed partial class ClientConfigurationCopyService(
     private async Task<IQueryable<ClientRecord>> EligibleClientsAsync(ClientConfigurationCopyAccess access, CancellationToken ct)
     {
         var multiTenancyAvailable = await licensing.IsEnabledAsync(PremiumCapabilityKey.MultiTenancy, ct);
-        var clients = TenantCatalog.VisibleClients(db.Clients.Where(client => client.WorkStoppedAt == null), multiTenancyAvailable);
+        var clients = VisibleClientQueries.VisibleClients(db.Clients.Where(client => client.WorkStoppedAt == null), multiTenancyAvailable);
         return access.IsPlatformAdmin
             ? clients
             : clients.Where(client => access.ClientIds.Contains(client.Id) && access.TenantIds.Contains(client.TenantId));

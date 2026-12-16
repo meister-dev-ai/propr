@@ -21,7 +21,6 @@ using MeisterDev.ProPR.Domain.Services;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 using MeisterDev.ProPR.CodeInsights.Contracts;
-using MeisterDev.ProPR.Application.Features.Providers.Identity;
 
 namespace MeisterDev.ProPR.Application.Features.Crawling.Execution.Services;
 

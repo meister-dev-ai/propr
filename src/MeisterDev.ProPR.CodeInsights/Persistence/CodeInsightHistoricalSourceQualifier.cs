@@ -4,7 +4,7 @@
 
 using System.Security.Cryptography;
 using System.Text.Json;
-using MeisterDev.ProPR.Application.Features.Providers.Identity;
+using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.CodeInsights.Contracts;
 using MeisterDev.ProPR.Domain.Entities;

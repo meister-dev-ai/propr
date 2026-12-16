@@ -4,7 +4,7 @@
 
 using MeisterDev.ProPR.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
-using MeisterDev.ProPR.Application.Features.Providers.Identity;
+using MeisterDev.ProPR.Application.ValueObjects;
 
 namespace MeisterDev.ProPR.CodeInsights.Persistence;
 
