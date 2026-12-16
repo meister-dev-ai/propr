@@ -118,42 +118,86 @@ public sealed class ReviewOrchestrationServiceBuilder
 
     public ReviewOrchestrationService Build()
     {
-        return new ReviewOrchestrationService(
-            this.Jobs ?? Substitute.For<IReviewJobExecutionStore>(),
-            this.PrFetcher ?? Substitute.For<IPullRequestFetcher>(),
-            this.ProviderRegistry ?? Substitute.For<IScmProviderRegistry>(),
-            this.ClientRegistry ?? new ClientRegistryBuilder().Build(),
-            this.PrScanRepository ?? Substitute.For<IReviewPrScanWatermarkStore>(),
-            this.ProtocolRecorder ?? Substitute.For<IProtocolRecorder>(),
-            this.ReviewContextToolsFactory ?? Substitute.For<IReviewContextToolsFactory>(),
-            this.InstructionFetcher ?? Substitute.For<IRepositoryInstructionFetcher>(),
-            this.ExclusionFetcher ?? Substitute.For<IRepositoryExclusionFetcher>(),
-            this.InstructionEvaluator ?? Substitute.For<IRepositoryInstructionEvaluator>(),
-            this.Options ?? Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
-            this.Logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ReviewOrchestrationService>.Instance,
-            this.AiRuntimeResolver ?? Substitute.For<IAiRuntimeResolver>(),
-            this.FileByFileReviewOrchestrator ?? Substitute.For<IFileByFileReviewOrchestrator>(),
-            this.PromptOverrideService ?? NoPromptOverrides(),
-            this.ProviderActivationService ?? EnabledProviders(),
-            this.WorkspaceManager ?? PreparedWorkspaces(),
-            this.ScmConnectionRepository ?? Substitute.For<IClientScmConnectionRepository>(),
-            this.ReviewArchiveIngestionService ?? Substitute.For<IReviewArchiveIngestionService>(),
+        var jobs = this.Jobs ?? Substitute.For<IReviewJobExecutionStore>();
+        var providerRegistry = this.ProviderRegistry ?? Substitute.For<IScmProviderRegistry>();
+        var clientRegistry = this.ClientRegistry ?? new ClientRegistryBuilder().Build();
+        var protocolRecorder = this.ProtocolRecorder ?? Substitute.For<IProtocolRecorder>();
+        var logger = this.Logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ReviewOrchestrationService>.Instance;
+        var prScanRepository = this.PrScanRepository ?? Substitute.For<IReviewPrScanWatermarkStore>();
+        var scmConnectionRepository = this.ScmConnectionRepository ?? Substitute.For<IClientScmConnectionRepository>();
+        var options = this.Options ?? Microsoft.Extensions.Options.Options.Create(new AiReviewOptions());
+        var reuse = new ReviewJobReuse(jobs, prScanRepository, logger, providerRegistry);
+
+        var postedComments = new PostedReviewCommentRecorder(
             this.PostedCommentOriginStore ?? Substitute.For<IPostedCommentOriginStore>(),
-            this.CodeInsightFindingIngestionService ?? Substitute.For<ICodeInsightFindingIngestionService>(),
-            this.BudgetCapsProvider ?? NoBudgetCaps(),
-            this.SpendAccumulator ?? Substitute.For<IReviewSpendAccumulator>(),
-            this.BudgetScopeAccessor ?? Substitute.For<IBudgetScopeAccessor>(),
-            this.BudgetEventPublisher ?? Substitute.For<IBudgetEventPublisher>(),
             this.PostedFindingIndex ?? Substitute.For<IPostedFindingIndex>(),
+            new ForwardingLogger<PostedReviewCommentRecorder>(logger));
+        var publication = new ReviewResultPublication(
+            jobs,
+            providerRegistry,
+            clientRegistry,
+            protocolRecorder,
             this.LeaseStore ?? UnleasedJobs(),
             this.PublicApplicationOptions ?? Microsoft.Extensions.Options.Options.Create(new PublicApplicationOptions()),
-            this.ReasoningCapturePolicies ?? Substitute.For<ITenantReasoningCapturePolicyProvider>(),
-            this.AdmissionNotice ?? Substitute.For<IReviewAdmissionNotice>(),
-            this.ExecutionScopeAccessor ?? Substitute.For<IExecutionScopeAccessor>(),
-            this.ExecutionAdmission ?? NoExecutionAuthority(),
-            this.FindingTypeVocabularyProvider ?? Substitute.For<IFindingTypeVocabularyProvider>(),
-            this.TimeLimits ?? Substitute.For<IReviewTimeLimitReader>(),
-            this.SkippedJobs ?? DeletingSkippedJobs());
+            this.CodeInsightFindingIngestionService ?? Substitute.For<ICodeInsightFindingIngestionService>(),
+            postedComments,
+            new PostedThreadAutoResolver(providerRegistry, postedComments, new ForwardingLogger<PostedThreadAutoResolver>(logger)),
+            new ReviewPostingProtocol(protocolRecorder),
+            new ForwardingLogger<ReviewResultPublication>(logger));
+
+        return new ReviewOrchestrationService(
+            jobs,
+            this.ProviderActivationService ?? EnabledProviders(),
+            clientRegistry,
+            this.AiRuntimeResolver ?? Substitute.For<IAiRuntimeResolver>(),
+            new ReviewExecutionScopes(
+                this.BudgetCapsProvider ?? NoBudgetCaps(),
+                this.SpendAccumulator ?? Substitute.For<IReviewSpendAccumulator>(),
+                this.BudgetScopeAccessor ?? Substitute.For<IBudgetScopeAccessor>(),
+                this.BudgetEventPublisher ?? Substitute.For<IBudgetEventPublisher>(),
+                this.ExecutionAdmission ?? NoExecutionAuthority(),
+                this.ExecutionScopeAccessor ?? Substitute.For<IExecutionScopeAccessor>(),
+                clientRegistry,
+                jobs,
+                new ForwardingLogger<ReviewExecutionScopes>(logger)),
+            reuse,
+            new ReviewPullRequestSource(
+                this.PrFetcher ?? Substitute.For<IPullRequestFetcher>(),
+                this.WorkspaceManager ?? PreparedWorkspaces(),
+                jobs,
+                new ForwardingLogger<ReviewPullRequestSource>(logger)),
+            new ReviewerAssignment(clientRegistry, providerRegistry),
+            new ReviewContextBuilder(
+                jobs,
+                reuse,
+                providerRegistry,
+                scmConnectionRepository,
+                protocolRecorder,
+                this.ReviewContextToolsFactory ?? Substitute.For<IReviewContextToolsFactory>(),
+                this.InstructionFetcher ?? Substitute.For<IRepositoryInstructionFetcher>(),
+                this.InstructionEvaluator ?? Substitute.For<IRepositoryInstructionEvaluator>(),
+                this.ExclusionFetcher ?? Substitute.For<IRepositoryExclusionFetcher>(),
+                this.PromptOverrideService ?? NoPromptOverrides(),
+                this.ReasoningCapturePolicies ?? Substitute.For<ITenantReasoningCapturePolicyProvider>(),
+                this.FindingTypeVocabularyProvider ?? Substitute.For<IFindingTypeVocabularyProvider>(),
+                options,
+                new ForwardingLogger<ReviewContextBuilder>(logger)),
+            new ReviewAdmissionRefusal(
+                jobs,
+                this.AdmissionNotice ?? Substitute.For<IReviewAdmissionNotice>(),
+                new ForwardingLogger<ReviewAdmissionRefusal>(logger)),
+            new ReviewFileDispatch(
+                this.TimeLimits ?? Substitute.For<IReviewTimeLimitReader>(),
+                this.FileByFileReviewOrchestrator ?? Substitute.For<IFileByFileReviewOrchestrator>()),
+            publication,
+            new ReviewedRevisionRecorder(
+                prScanRepository,
+                this.SkippedJobs ?? DeletingSkippedJobs(),
+                scmConnectionRepository,
+                this.ReviewArchiveIngestionService ?? Substitute.For<IReviewArchiveIngestionService>(),
+                new ForwardingLogger<ReviewedRevisionRecorder>(logger)),
+            options,
+            logger);
     }
 
     /// <summary>Answers that every source control provider is enabled.</summary>

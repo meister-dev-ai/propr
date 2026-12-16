@@ -254,6 +254,17 @@ public static class ReviewingModuleServiceCollectionExtensions
         // Scoped, so the two execution paths share one notice within a scope and each gets its own across
         // scopes. Nothing is carried between calls, so that is all the notice needs.
         services.AddScoped<IReviewAdmissionNotice, ReviewAdmissionNotice>();
+        services.AddTransient<ReviewPostingProtocol>();
+        services.AddTransient<PostedReviewCommentRecorder>();
+        services.AddTransient<PostedThreadAutoResolver>();
+        services.AddTransient<ReviewResultPublication>();
+        services.AddTransient<ReviewExecutionScopes>();
+        services.AddTransient<ReviewContextBuilder>();
+        services.AddTransient<ReviewPullRequestSource>();
+        services.AddTransient<ReviewerAssignment>();
+        services.AddTransient<ReviewAdmissionRefusal>();
+        services.AddTransient<ReviewFileDispatch>();
+        services.AddTransient<ReviewedRevisionRecorder>();
         services.AddTransient<ReviewOrchestrationService>();
 
         services.AddAzureDevOpsReviewingServices(configuration);

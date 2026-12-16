@@ -58,7 +58,12 @@ public sealed class ReviewPrScanWriterSegregationTests
     [Fact]
     public void FilePass_TakesOnlyTheWatermarkStore()
     {
-        Assert.Equal([typeof(IReviewPrScanWatermarkStore)], ScanPortsOf(typeof(ReviewOrchestrationService)));
+        // The file pass is the orchestrator and every application class its constructor reaches, directly or through
+        // another such class. The scan ports of all of them together are the watermark store.
+        var filePass = ApplicationClassesReachedFrom(typeof(ReviewOrchestrationService));
+
+        Assert.Contains(typeof(PostedThreadAutoResolver), filePass);
+        Assert.Equal([typeof(IReviewPrScanWatermarkStore)], filePass.SelectMany(ScanPortsOf).Distinct().ToList());
     }
 
     [Fact]
@@ -104,6 +109,29 @@ public sealed class ReviewPrScanWriterSegregationTests
             new HashSet<string>(expected, StringComparer.Ordinal),
             reachable.Select(method => method.Name).ToHashSet(StringComparer.Ordinal));
         Assert.Equal(expected.Length, reachable.Count);
+    }
+
+    private static HashSet<Type> ApplicationClassesReachedFrom(Type root)
+    {
+        var reached = new HashSet<Type> { root };
+        var pending = new Queue<Type>([root]);
+        while (pending.TryDequeue(out var consumer))
+        {
+            var collaborators = consumer
+                .GetConstructors()
+                .SelectMany(constructor => constructor.GetParameters())
+                .Select(parameter => parameter.ParameterType)
+                .Where(type => type.IsClass && type.Assembly == root.Assembly);
+            foreach (var collaborator in collaborators)
+            {
+                if (reached.Add(collaborator))
+                {
+                    pending.Enqueue(collaborator);
+                }
+            }
+        }
+
+        return reached;
     }
 
     private static List<Type> ScanPortsOf(Type consumer)

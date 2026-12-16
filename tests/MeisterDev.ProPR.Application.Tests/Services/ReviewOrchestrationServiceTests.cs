@@ -7,6 +7,8 @@ using MeisterDev.ProPR.Application.Features.Admission;
 using MeisterDev.ProPR.Application.Features.Admission.Models;
 using MeisterDev.ProPR.Application.Exceptions;
 using MeisterDev.ProPR.Application.Features.Budgeting;
+using MeisterDev.ProPR.Application.Features.Budgeting.Models;
+using MeisterDev.ProPR.Application.Features.ExecutionAuthority;
 using MeisterDev.ProPR.Application.Features.ReviewArchive;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
@@ -266,7 +268,12 @@ public partial class ReviewOrchestrationServiceTests
         IReviewRepositoryWorkspaceManager? workspaceManager = null,
         IReviewAdmissionNotice? admissionNotice = null,
         ICodeInsightFindingIngestionService? codeInsightFindingIngestionService = null,
-        ISkippedReviewJobStore? skippedJobs = null)
+        ISkippedReviewJobStore? skippedJobs = null,
+        IBudgetCapsProvider? budgetCapsProvider = null,
+        IReviewSpendAccumulator? spendAccumulator = null,
+        IBudgetScopeAccessor? budgetScopeAccessor = null,
+        IExecutionAdmission? executionAdmission = null,
+        IExecutionScopeAccessor? executionScopeAccessor = null)
     {
         var fetcher = instructionFetcher ?? CreateDefaultInstructionFetcher();
         var evaluator = instructionEvaluator ?? CreateDefaultInstructionEvaluator();
@@ -302,6 +309,11 @@ public partial class ReviewOrchestrationServiceTests
             AdmissionNotice = admissionNotice,
             CodeInsightFindingIngestionService = codeInsightFindingIngestionService,
             SkippedJobs = skippedJobs,
+            BudgetCapsProvider = budgetCapsProvider,
+            SpendAccumulator = spendAccumulator,
+            BudgetScopeAccessor = budgetScopeAccessor,
+            ExecutionAdmission = executionAdmission,
+            ExecutionScopeAccessor = executionScopeAccessor,
         }.Build();
     }
 
@@ -846,6 +858,89 @@ public partial class ReviewOrchestrationServiceTests
         // Assert
         await jobs.Received(1).SetFailedAsync(job.Id, Arg.Is<string>(s => s.Contains("AI error")));
         await jobs.DidNotReceive().SetResultAsync(Arg.Any<Guid>(), Arg.Any<ReviewResult>());
+    }
+
+    // The budget scope and the execution scope are ambient values of the call context. A model call made by the file
+    // reviews enforces the caps and the stop only when it runs in both scopes.
+    [Fact]
+    public async Task ProcessAsync_TheFileReviewsRunInTheBudgetScopeAndTheExecutionScopeOfTheJob()
+    {
+        var (jobs, prFetcher, orchestrator, commentPoster, reviewerManager, clientRegistry, prScanRepository,
+                _, _, logger) =
+            CreateDeps();
+
+        var job = CreateJob();
+        var tenant = Guid.NewGuid();
+        clientRegistry.GetTenantIdAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(tenant);
+        SetupReviewerIdReturns(clientRegistry, job, Guid.NewGuid());
+        prFetcher.FetchAsync(
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<int>(),
+                Arg.Any<int>(),
+                Arg.Any<int?>(),
+                Arg.Any<Guid?>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<ReviewRevision?>(),
+                Arg.Any<IReviewRepositoryWorkspace?>())
+            .Returns(CreatePullRequest());
+
+        var budgetScopes = new CountingBudgetScopeAccessor();
+        var executionScopes = new CountingExecutionScopeAccessor();
+        var closedDuringReview = -1;
+        BudgetScope? budgetDuringReview = null;
+        ExecutionScope? executionDuringReview = null;
+        orchestrator.ReviewAsync(
+                Arg.Any<ReviewJob>(),
+                Arg.Any<PullRequest>(),
+                Arg.Any<ReviewSystemContext>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<IChatClient?>())
+            .Returns(_ =>
+            {
+                budgetDuringReview = budgetScopes.Current;
+                executionDuringReview = executionScopes.Current;
+                closedDuringReview = budgetScopes.Handles.Closed + executionScopes.Handles.Closed;
+                return CreateReviewResult();
+            });
+
+        var caps = Substitute.For<IBudgetCapsProvider>();
+        caps.GetCapsAsync(job.ClientId, Arg.Any<CancellationToken>()).Returns(new BudgetCaps(null, null, null, null, null, 5m));
+        var spend = Substitute.For<IReviewSpendAccumulator>();
+        spend.GetBaselineAsync(default!, default, default)
+            .ReturnsForAnyArgs(new ReviewSpendBaseline(ReviewScopeSpend.None, ReviewScopeSpend.None, ReviewScopeSpend.None, ReviewScopeSpend.None));
+        var admission = Substitute.For<IExecutionAdmission>();
+        admission.IsActive.Returns(true);
+
+        var service = CreateService(
+            jobs,
+            prFetcher,
+            orchestrator,
+            commentPoster,
+            reviewerManager,
+            clientRegistry,
+            prScanRepository,
+            logger,
+            budgetCapsProvider: caps,
+            spendAccumulator: spend,
+            budgetScopeAccessor: budgetScopes,
+            executionAdmission: admission,
+            executionScopeAccessor: executionScopes);
+
+        await service.ProcessAsync(job, CancellationToken.None);
+
+        Assert.NotNull(budgetDuringReview);
+        Assert.Equal(5m, budgetDuringReview.Caps.IncrementHardCapUsd);
+        Assert.NotNull(executionDuringReview);
+        Assert.Equal(job.Id, executionDuringReview.Identity.Id);
+        Assert.Equal(tenant, executionDuringReview.TenantId);
+        Assert.Equal(0, closedDuringReview);
+
+        // The scopes are AsyncLocal values, so the test method cannot see from Current whether ProcessAsync closed
+        // them. The counted handles show that ProcessAsync opened and closed each scope once.
+        Assert.Equal((1, 1), (budgetScopes.Handles.Opened, budgetScopes.Handles.Closed));
+        Assert.Equal((1, 1), (executionScopes.Handles.Opened, executionScopes.Handles.Closed));
     }
 
     // A hard-cap refusal relayed from the control plane names the condition without carrying the cap, and
@@ -5550,5 +5645,56 @@ public partial class ReviewOrchestrationServiceTests
             .Returns(Task.FromResult<IReadOnlyList<ClientScmConnectionDto>>([connection]));
 
         return repository;
+    }
+
+    // Counts the scope handles that a real accessor hands out and the handles that were disposed.
+    private sealed class ScopeHandleCount
+    {
+        public int Opened { get; private set; }
+
+        public int Closed { get; private set; }
+
+        public IDisposable Track(IDisposable handle)
+        {
+            this.Opened++;
+            return new CountedHandle(handle, this);
+        }
+
+        private sealed class CountedHandle(IDisposable inner, ScopeHandleCount count) : IDisposable
+        {
+            public void Dispose()
+            {
+                count.Closed++;
+                inner.Dispose();
+            }
+        }
+    }
+
+    private sealed class CountingBudgetScopeAccessor : IBudgetScopeAccessor
+    {
+        private readonly BudgetScopeAccessor inner = new();
+
+        public ScopeHandleCount Handles { get; } = new();
+
+        public BudgetScope? Current => this.inner.Current;
+
+        public IDisposable BeginScope(BudgetScope scope)
+        {
+            return this.Handles.Track(this.inner.BeginScope(scope));
+        }
+    }
+
+    private sealed class CountingExecutionScopeAccessor : IExecutionScopeAccessor
+    {
+        private readonly ExecutionScopeAccessor inner = new();
+
+        public ScopeHandleCount Handles { get; } = new();
+
+        public ExecutionScope? Current => this.inner.Current;
+
+        public IDisposable BeginScope(ExecutionScope scope)
+        {
+            return this.Handles.Track(this.inner.BeginScope(scope));
+        }
     }
 }
