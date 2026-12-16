@@ -13,6 +13,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Security;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Support;
 

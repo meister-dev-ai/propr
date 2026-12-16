@@ -15,7 +15,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 
 internal abstract class ProviderReviewContextToolsBase(
     ProCursorReviewContextDto? symbolReviewContext,

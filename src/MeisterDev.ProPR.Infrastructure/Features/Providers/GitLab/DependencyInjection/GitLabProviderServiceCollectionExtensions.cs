@@ -7,6 +7,7 @@ using MeisterDev.ProPR.Application.Features.PullRequestView;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Support;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Discovery;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Identity;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Parsing;

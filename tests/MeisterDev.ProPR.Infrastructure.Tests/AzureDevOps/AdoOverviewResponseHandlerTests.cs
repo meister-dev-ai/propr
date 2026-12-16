@@ -8,7 +8,7 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Support;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 using Microsoft.VisualStudio.Services.Common;
 using Microsoft.VisualStudio.Services.WebApi;
 using NSubstitute;

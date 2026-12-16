@@ -1,7 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+namespace MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 
 /// <summary>Shared bounded-retention and failure-categorization rules for provider operational data.</summary>
 public static class ProviderRetentionPolicy

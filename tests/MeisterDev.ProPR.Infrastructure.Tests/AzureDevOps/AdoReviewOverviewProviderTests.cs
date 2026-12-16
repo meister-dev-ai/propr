@@ -45,7 +45,7 @@ public sealed class AdoReviewOverviewProviderTests
         Assert.DoesNotContain("Private detail", error.Message, StringComparison.Ordinal);
         Assert.Equal(
             status == System.Net.HttpStatusCode.Unauthorized,
-            MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderReadFailures.IsConnectionDenied(error));
+            MeisterDev.ProPR.Infrastructure.Features.ProviderSupport.ProviderReadFailures.IsConnectionDenied(error));
     }
 
     [Theory]
@@ -70,7 +70,7 @@ public sealed class AdoReviewOverviewProviderTests
                 .ThrowsAsync(wrapped);
         }
 
-        await Assert.ThrowsAsync<MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderThrottledException>(() => this.Read(sut));
+        await Assert.ThrowsAsync<MeisterDev.ProPR.Infrastructure.Features.ProviderSupport.ProviderThrottledException>(() => this.Read(sut));
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class AdoReviewOverviewProviderTests
         var sut = this.CreateProvider();
         using var git = SyntheticAdoReadClient.Create(status, true, throttle);
         sut.GitClientResolver = (_, _) => Task.FromResult(git);
-        await Assert.ThrowsAsync<MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderThrottledException>(() => this.Read(sut));
+        await Assert.ThrowsAsync<MeisterDev.ProPR.Infrastructure.Features.ProviderSupport.ProviderThrottledException>(() => this.Read(sut));
     }
 
     [Theory]

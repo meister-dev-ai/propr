@@ -5,7 +5,7 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 using MeisterDev.ProPR.Domain.Enums;
 
-namespace MeisterDev.ProPR.Api.Features.Providers.Support;
+namespace MeisterDev.ProPR.Api.Features.ProviderSupport;
 
 /// <summary>Preserves public SCM names and compatibility parser contexts.</summary>
 public static class ScmProviderVocabulary

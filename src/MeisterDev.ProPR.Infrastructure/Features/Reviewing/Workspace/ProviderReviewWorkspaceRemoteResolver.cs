@@ -5,7 +5,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Domain.Enums;
 
-namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
 
 internal sealed class ProviderReviewWorkspaceRemoteResolver(IEnumerable<IProviderReviewWorkspaceRemoteResolver> resolvers) : IReviewWorkspaceRemoteResolver
 {

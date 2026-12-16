@@ -8,6 +8,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
 using NSubstitute;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Providers.Common;

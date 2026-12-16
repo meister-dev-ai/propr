@@ -3,7 +3,7 @@
 
 using System.Net;
 
-namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+namespace MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 
 /// <summary>Preserves provider denial and throttle outcomes without provider response text.</summary>
 internal static class ProviderReadFailures

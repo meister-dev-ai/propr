@@ -13,7 +13,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Security;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Support;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 using Microsoft.TeamFoundation.Core.WebApi;
 using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;

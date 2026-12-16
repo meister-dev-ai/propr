@@ -10,7 +10,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using System.Security.Cryptography;
 using System.Text.Json;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Crawling.Configuration;
 

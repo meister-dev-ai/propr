@@ -13,6 +13,7 @@ using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling.Webhooks.Runtime;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Stub;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
 using MeisterDev.ProPR.Infrastructure.Repositories;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

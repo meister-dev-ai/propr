@@ -53,7 +53,7 @@ public sealed class ClientReviewTargetsControllerTests
         this.StubConnection();
         configurations.GetByClientAsync(clientId, Arg.Any<CancellationToken>()).Returns([Target()]);
         var type = typeof(MeisterDev.ProPR.Infrastructure.Features.Crawling.Configuration.ClientPullRequestOverviewService).Assembly
-            .GetType("MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderThrottledException", true)!;
+            .GetType("MeisterDev.ProPR.Infrastructure.Features.ProviderSupport.ProviderThrottledException", true)!;
         var failure = (Exception)Activator.CreateInstance(type, "private throttle detail")!;
         var discovery = Substitute.For<IReviewDiscoveryProvider>();
         var overview = Substitute.For<IReviewOverviewProvider>();

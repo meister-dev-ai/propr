@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Text.Json;
+using MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 

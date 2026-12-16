@@ -3,10 +3,10 @@
 
 using System.Text;
 using MeisterDev.ProPR.Domain.ValueObjects;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 using Xunit;
 
-namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Providers.Common;
+namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution;
 
 public sealed class ContextBudgetSummarySectionsTests
 {

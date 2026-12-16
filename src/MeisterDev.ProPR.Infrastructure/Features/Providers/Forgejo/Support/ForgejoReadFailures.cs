@@ -3,7 +3,7 @@
 
 using System.Net;
 using System.Globalization;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Support;
 

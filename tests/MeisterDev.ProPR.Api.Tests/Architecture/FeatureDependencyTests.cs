@@ -80,7 +80,7 @@ public sealed partial class FeatureDependencyTests
         { "Api", new LayerBaseline(FeaturesInLargestCycle: 0, MutualPairs: 0) },
         { "Application", new LayerBaseline(FeaturesInLargestCycle: 0, MutualPairs: 0) },
         { "Infrastructure", new LayerBaseline(FeaturesInLargestCycle: 9, MutualPairs: 6) },
-        { "Reviewing", new LayerBaseline(FeaturesInLargestCycle: 2, MutualPairs: 1) },
+        { "Reviewing", new LayerBaseline(FeaturesInLargestCycle: 0, MutualPairs: 0) },
     };
 
     [Fact]

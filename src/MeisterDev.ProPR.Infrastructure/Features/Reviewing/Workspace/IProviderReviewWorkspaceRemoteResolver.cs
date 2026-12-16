@@ -4,7 +4,7 @@
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Domain.Enums;
 
-namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
 
 internal interface IProviderReviewWorkspaceRemoteResolver
 {

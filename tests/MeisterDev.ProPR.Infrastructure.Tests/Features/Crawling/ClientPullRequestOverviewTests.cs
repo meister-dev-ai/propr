@@ -352,7 +352,7 @@ public sealed partial class ClientPullRequestOverviewTests(PostgresContainerFixt
                     var continuation = call.ArgAt<string?>(3);
                     if (continuation is not null && (scenario == "laterThrottle" || scenario is "partialReload" or "partialPolicyReload" && refreshed))
                     {
-                        throw new MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderThrottledException();
+                        throw new MeisterDev.ProPR.Infrastructure.Features.ProviderSupport.ProviderThrottledException();
                     }
 
                     if (continuation is not null && scenario == "laterTimeout")

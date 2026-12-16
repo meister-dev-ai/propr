@@ -134,7 +134,7 @@ public sealed class AdoAssignedPrFetcherTests
                 Arg.Any<int?>(), Arg.Any<int?>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
             .Returns(new List<GitPullRequest> { MakePr(1, Guid.NewGuid()) });
         Exception failure = status == System.Net.HttpStatusCode.TooManyRequests
-            ? new MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderThrottledException()
+            ? new MeisterDev.ProPR.Infrastructure.Features.ProviderSupport.ProviderThrottledException()
             : new HttpRequestException("Denied", null, status);
         git.GetPullRequestIterationsAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), false, null, Arg.Any<CancellationToken>())
             .Returns(_ => phase == "iterations"

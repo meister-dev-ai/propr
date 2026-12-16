@@ -14,7 +14,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
 using MeisterDev.ProPR.Application.Services;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Security;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Reviewing;

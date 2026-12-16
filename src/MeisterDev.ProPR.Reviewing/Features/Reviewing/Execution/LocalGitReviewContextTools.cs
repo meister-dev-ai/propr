@@ -8,7 +8,6 @@ using MeisterDev.ProPR.Application.DTOs.ProCursor;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.CodeAnalysis;
 using MeisterDev.ProPR.Domain.ValueObjects;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 

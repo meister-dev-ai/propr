@@ -3,10 +3,10 @@
 
 using System.Net;
 using System.Net.Http.Headers;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Support;
 
-namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Providers.Common;
+namespace MeisterDev.ProPR.Infrastructure.Tests.Features.ProviderSupport;
 
 public sealed class ProviderThrottleSignalTests
 {

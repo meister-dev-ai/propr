@@ -6,7 +6,7 @@ using System.Text;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
 using MeisterDev.ProPR.Domain.ValueObjects;
 
-namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 
 /// <summary>
 ///     Renders the plain-markdown sections of a review summary that list the files a review did not cover in full:

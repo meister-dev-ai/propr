@@ -3,7 +3,7 @@
 
 using MeisterDev.ProPR.Application.Exceptions;
 
-namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+namespace MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 
 /// <summary>
 ///     Identifies a provider throttle refusal.

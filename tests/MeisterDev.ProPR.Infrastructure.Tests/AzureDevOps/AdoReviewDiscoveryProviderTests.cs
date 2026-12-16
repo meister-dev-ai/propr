@@ -106,7 +106,7 @@ public sealed class AdoReviewDiscoveryProviderTests
         var operation = () => sut.ListOpenReviewsAsync(this._clientId, this.Repository(), null, context: new(connection, "https://dev.azure.com/acme"));
         if (status == System.Net.HttpStatusCode.TooManyRequests)
         {
-            await Assert.ThrowsAsync<MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderThrottledException>(operation);
+            await Assert.ThrowsAsync<MeisterDev.ProPR.Infrastructure.Features.ProviderSupport.ProviderThrottledException>(operation);
             return;
         }
 
@@ -115,7 +115,7 @@ public sealed class AdoReviewDiscoveryProviderTests
         Assert.DoesNotContain("Private detail", error.Message, StringComparison.Ordinal);
         Assert.Equal(
             status == System.Net.HttpStatusCode.Unauthorized,
-            MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderReadFailures.IsConnectionDenied(error));
+            MeisterDev.ProPR.Infrastructure.Features.ProviderSupport.ProviderReadFailures.IsConnectionDenied(error));
     }
 
     [Fact]
@@ -124,11 +124,11 @@ public sealed class AdoReviewDiscoveryProviderTests
         var connection = Guid.NewGuid();
         var sut = this.CreateProvider(this.SelectedConnection(connection));
         sut.GitClientResolver = (_, _) => Task.FromException<GitHttpClient>(
-            MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderReadFailures.Denial(System.Net.HttpStatusCode.Forbidden, true));
+            MeisterDev.ProPR.Infrastructure.Features.ProviderSupport.ProviderReadFailures.Denial(System.Net.HttpStatusCode.Forbidden, true));
         var error = await Assert.ThrowsAnyAsync<HttpRequestException>(() => sut.ListOpenReviewsAsync(
             this._clientId, this.Repository(), null, context: new(connection, "https://dev.azure.com/acme")));
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, error.StatusCode);
-        Assert.True(MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ProviderReadFailures.IsConnectionDenied(error));
+        Assert.True(MeisterDev.ProPR.Infrastructure.Features.ProviderSupport.ProviderReadFailures.IsConnectionDenied(error));
     }
 
     [Theory]

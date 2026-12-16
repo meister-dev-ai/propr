@@ -15,6 +15,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Security;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Security;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 using NSubstitute;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Providers;

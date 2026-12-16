@@ -4,7 +4,7 @@
 using System.Net;
 using MeisterDev.ProPR.Application.Exceptions;
 
-namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+namespace MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
 
 /// <summary>Recognizes standard HTTP throttling responses and normalized failures.</summary>
 internal static class ProviderThrottleSignal
