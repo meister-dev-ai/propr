@@ -199,6 +199,22 @@ public sealed class AdoPullRequestMergeWriterTests
         Assert.Single(this._handler.Requests);
     }
 
+    // The client library raises this answer without the HTTP status, and its message has no error number of a limit.
+    [Fact]
+    public async Task ALimitWithoutAnErrorNumber_IsRecognisedByTheStatusOfTheAnswer()
+    {
+        this._handler.Answers.Enqueue(
+            (HttpStatusCode.TooManyRequests,
+                """{"$id":"1","innerException":null,"message":"Too many requests.","typeKey":"RequestBlockedException","errorCode":0}"""));
+        var sut = this.CreateWriter();
+
+        var failure = await Assert.ThrowsAsync<PullRequestWriteException>(() => sut.MergeAsync(
+            Target(), new ProviderWriteCredential("alice-pat"), Merge(), default));
+
+        Assert.Equal(PullRequestWriteFailure.Throttled, failure.Failure);
+        Assert.Equal(429, failure.ProviderStatus);
+    }
+
     [Fact]
     public async Task ATokenOfTheConnectionsIdentity_IsRefusedBeforeTheCompletion()
     {

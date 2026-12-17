@@ -61,6 +61,7 @@ internal sealed class AdoPullRequestCommentWriter(
     {
         using var session = await this.OpenAsync(target, credential, ct).ConfigureAwait(false);
         var created = await RunAsync(
+                session.Client,
                 () => AdoCommentTransport.CreateGeneralThreadAsync(session.Client, target.ProviderProjectKey, target.RepositoryId, target.Number, body, ct),
                 "post the comment",
                 ct)
@@ -91,14 +92,29 @@ internal sealed class AdoPullRequestCommentWriter(
         }
 
         using var session = await this.OpenAsync(target, credential, ct).ConfigureAwait(false);
-        var changes = await RunAsync(
-                () => AdoPullRequestIterationChangePager.LoadAllAsync(
-                    (top, skip, token) => session.Client.GetPullRequestIterationChangesAsync(
-                        target.ProviderProjectKey, target.RepositoryId, target.Number, iteration, top, skip, null, cancellationToken: token),
-                    ct),
-                "read the changes of the pull request",
-                ct)
-            .ConfigureAwait(false);
+        IReadOnlyList<GitPullRequestChange> changes;
+        try
+        {
+            changes = await RunAsync(
+                    session.Client,
+                    () => AdoPullRequestIterationChangePager.LoadAllAsync(
+                        (top, skip, token) => session.Client.GetPullRequestIterationChangesAsync(
+                            target.ProviderProjectKey, target.RepositoryId, target.Number, iteration, top, skip, null, cancellationToken: token),
+                        ct),
+                    "read the changes of the pull request",
+                    ct)
+                .ConfigureAwait(false);
+        }
+        catch (PullRequestWriteException exception) when (exception.Failure == PullRequestWriteFailure.Unconfirmed)
+        {
+            // Only the read failed, so the comment was not sent and the user can post it again.
+            throw new PullRequestWriteException(
+                PullRequestWriteFailure.Unavailable,
+                "Azure DevOps did not list the changes of the pull request.",
+                providerStatus: exception.ProviderStatus,
+                innerException: exception);
+        }
+
         if (!AdoCommentPoster.BuildChangeTrackingIds(changes).TryGetValue(FilePath(anchor.Path), out var changeTrackingId))
         {
             throw new PullRequestWriteException(
@@ -111,6 +127,7 @@ internal sealed class AdoPullRequestCommentWriter(
         try
         {
             created = await RunAsync(
+                    session.Client,
                     () => AdoCommentTransport.CreateFileThreadAsync(
                         session.Client, target.ProviderProjectKey, target.RepositoryId, target.Number, body, threadContext, pullRequestThreadContext, ct),
                     "post the comment",
@@ -170,6 +187,7 @@ internal sealed class AdoPullRequestCommentWriter(
         var threadId = RequireThreadId(thread);
         using var session = await this.OpenAsync(target, credential, ct).ConfigureAwait(false);
         var created = await RunAsync(
+                session.Client,
                 () => AdoCommentTransport.CreateReplyAsync(session.Client, target.ProviderProjectKey, target.RepositoryId, target.Number, threadId, body, ct),
                 "post the reply",
                 ct)
@@ -200,6 +218,7 @@ internal sealed class AdoPullRequestCommentWriter(
 
         using var session = await this.OpenAsync(target, credential, ct).ConfigureAwait(false);
         await RunAsync(
+                session.Client,
                 () => AdoCommentTransport.UpdateStatusAsync(
                     session.Client, target.ProviderProjectKey, target.RepositoryId, target.Number, threadId, parsed, ct),
                 "change the status of the thread",
@@ -220,6 +239,7 @@ internal sealed class AdoPullRequestCommentWriter(
         var commentId = RequireCommentId(comment);
         using var session = await this.OpenAsync(target, credential, ct).ConfigureAwait(false);
         var updated = await RunAsync(
+                session.Client,
                 () => AdoCommentTransport.UpdateCommentAsync(
                     session.Client, target.ProviderProjectKey, target.RepositoryId, target.Number, threadId, commentId, body, ct),
                 "edit the comment",
@@ -243,6 +263,7 @@ internal sealed class AdoPullRequestCommentWriter(
         var commentId = RequireCommentId(comment);
         using var session = await this.OpenAsync(target, credential, ct).ConfigureAwait(false);
         await RunAsync(
+                session.Client,
                 async () =>
                 {
                     await AdoCommentTransport.DeleteCommentAsync(
@@ -282,15 +303,14 @@ internal sealed class AdoPullRequestCommentWriter(
             : throw new PullRequestWriteException(PullRequestWriteFailure.Rejected, "The comment has no Azure DevOps comment id.");
     }
 
-    /// <summary>
-    ///     Runs a write and reports the exceptions of the Azure DevOps client as failures of the write. The client raises an
-    ///     answer of the service as a VSS exception, with the HTTP status where the answer had one.
-    /// </summary>
+    /// <summary>Runs a write and reports the exceptions of the Azure DevOps client as failures of the write.</summary>
+    /// <param name="client">The Git client that sends the write.</param>
     /// <param name="write">The write.</param>
     /// <param name="action">What the write does, such as "post the comment", for the messages.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="permissionAdvice">The permission that the write needs, for a refusal with 403; by default the one of comments.</param>
-    internal static async Task<T> RunAsync<T>(Func<Task<T>> write, string action, CancellationToken ct, string permissionAdvice = PermissionAdvice)
+    internal static async Task<T> RunAsync<T>(
+        GitHttpClient client, Func<Task<T>> write, string action, CancellationToken ct, string permissionAdvice = PermissionAdvice)
     {
         try
         {
@@ -298,42 +318,46 @@ internal sealed class AdoPullRequestCommentWriter(
         }
         catch (Exception exception) when (exception is not PullRequestWriteException && !ct.IsCancellationRequested)
         {
-            if (AdoReadFailures.IsThrottled(exception))
+            var status = AnswerStatus(client, exception);
+            var (failure, message) = status switch
             {
-                throw new PullRequestWriteException(
-                    PullRequestWriteFailure.Throttled, "Azure DevOps limited the requests of the token's account.", innerException: exception);
-            }
+                _ when status == HttpStatusCode.TooManyRequests || AdoReadFailures.IsThrottled(exception) =>
+                    (PullRequestWriteFailure.Throttled, "Azure DevOps limited the requests of the token's account."),
+                HttpStatusCode.Unauthorized => (PullRequestWriteFailure.TokenRefused, "Azure DevOps refused the personal token."),
+                HttpStatusCode.Forbidden => (
+                    PullRequestWriteFailure.TokenPermission, $"Azure DevOps refused to {action} with your token (HTTP 403). {permissionAdvice}"),
+                HttpStatusCode.NotFound => (PullRequestWriteFailure.NotFound, "Azure DevOps did not find the target of the write."),
+                >= HttpStatusCode.InternalServerError => (PullRequestWriteFailure.Unconfirmed, "Azure DevOps did not confirm the write."),
+                { } refused => (
+                    PullRequestWriteFailure.Rejected,
+                    $"Azure DevOps refused to {action} (HTTP {((int)refused).ToString(CultureInfo.InvariantCulture)})."),
+                null => exception switch
+                {
+                    HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError } =>
+                        (PullRequestWriteFailure.Unavailable, "ProPR could not reach Azure DevOps."),
 
-            throw exception switch
-            {
-                VssUnauthorizedException => new PullRequestWriteException(
-                    PullRequestWriteFailure.TokenRefused, "Azure DevOps refused the personal token.", providerStatus: 401, innerException: exception),
-                VssServiceResponseException { HttpStatusCode: HttpStatusCode.Unauthorized } => new PullRequestWriteException(
-                    PullRequestWriteFailure.TokenRefused, "Azure DevOps refused the personal token.", providerStatus: 401, innerException: exception),
-                VssServiceResponseException { HttpStatusCode: HttpStatusCode.Forbidden } => new PullRequestWriteException(
-                    PullRequestWriteFailure.TokenPermission,
-                    $"Azure DevOps refused to {action} with your token (HTTP 403). {permissionAdvice}",
-                    providerStatus: 403,
-                    innerException: exception),
-                VssServiceResponseException { HttpStatusCode: HttpStatusCode.NotFound } => new PullRequestWriteException(
-                    PullRequestWriteFailure.NotFound, "Azure DevOps did not find the target of the write.", providerStatus: 404,
-                    innerException: exception),
-                VssServiceResponseException { HttpStatusCode: var status } when (int)status >= 500 => new PullRequestWriteException(
-                    PullRequestWriteFailure.Unconfirmed, "Azure DevOps did not confirm the write.", providerStatus: (int)status,
-                    innerException: exception),
-                VssServiceResponseException { HttpStatusCode: var status } => new PullRequestWriteException(
-                    PullRequestWriteFailure.Rejected, $"Azure DevOps refused to {action} (HTTP {((int)status).ToString(CultureInfo.InvariantCulture)}).",
-                    providerStatus: (int)status, innerException: exception),
-                VssServiceException => new PullRequestWriteException(
-                    PullRequestWriteFailure.Rejected, $"Azure DevOps refused to {action}.", innerException: exception),
-                HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError } =>
-                    new PullRequestWriteException(PullRequestWriteFailure.Unavailable, "ProPR could not reach Azure DevOps.", innerException: exception),
-                HttpRequestException or IOException or OperationCanceledException => new PullRequestWriteException(
-                    PullRequestWriteFailure.Unconfirmed, "Azure DevOps did not confirm the write.", innerException: exception),
-                _ => new PullRequestWriteException(PullRequestWriteFailure.Rejected, $"Azure DevOps refused to {action}.", innerException: exception),
+                    // The client library reports its expired time limit as a TimeoutException. The service may have received the
+                    // write before.
+                    HttpRequestException or IOException or OperationCanceledException or TimeoutException =>
+                        (PullRequestWriteFailure.Unconfirmed, "Azure DevOps did not confirm the write."),
+                    _ => (PullRequestWriteFailure.Rejected, $"Azure DevOps refused to {action}."),
+                },
             };
+            throw new PullRequestWriteException(failure, message, providerStatus: (int?)status, innerException: exception);
         }
     }
+
+    // The HTTP status of the answer that raised the exception, or null when the request got no answer. The client library
+    // raises an error in the JSON format of the service as an exception without the status, and the client keeps the status of
+    // its last answer together with the exception that this answer raised. When a request gets no answer, the last answer
+    // belongs to an earlier request, so its status counts only for the same exception.
+    private static HttpStatusCode? AnswerStatus(GitHttpClient client, Exception exception) => exception switch
+    {
+        VssUnauthorizedException => HttpStatusCode.Unauthorized,
+        VssServiceResponseException answer => answer.HttpStatusCode,
+        _ when client.LastResponseContext is { } last && ReferenceEquals(last.Exception, exception) => last.HttpStatusCode,
+        _ => null,
+    };
 
     /// <summary>
     ///     Opens the Git client of the personal token and refuses a token of the connection's identity, whose comments the

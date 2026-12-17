@@ -97,6 +97,22 @@ public sealed class AdoPullRequestCommentWriterTests
         Assert.Equal(400, failure.ProviderStatus);
     }
 
+    // The writer reads the changes of the iteration before it sends the comment, so a failed read wrote nothing.
+    [Fact]
+    public async Task PostFileThreadAsync_ChangesNotReadInTime_IsUnavailableWithoutAWrite()
+    {
+        this._gitClient.GetPullRequestIterationChangesAsync(
+                "project", "repository", 7, 3, Arg.Any<int?>(), Arg.Any<int?>(), Arg.Any<int?>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new TimeoutException("The request timed out."));
+        var sut = this.CreateWriter();
+
+        var failure = await Assert.ThrowsAsync<PullRequestWriteException>(() => sut.PostFileThreadAsync(
+            Target(), new ProviderWriteCredential(PersonalToken), Anchor(PullRequestDiffSide.New, 12), "Text", default));
+
+        Assert.Equal(PullRequestWriteFailure.Unavailable, failure.Failure);
+        await this._gitClient.DidNotReceiveWithAnyArgs().CreateThreadAsync(default!, default(string)!, default(string)!, default, default, default);
+    }
+
     [Fact]
     public async Task PostFileThreadAsync_RevisionWithoutAnIteration_IsRefusedWithoutASession()
     {

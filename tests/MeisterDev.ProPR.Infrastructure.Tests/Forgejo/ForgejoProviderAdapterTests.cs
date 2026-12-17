@@ -232,6 +232,38 @@ public sealed class ForgejoCodeReviewQueryServiceTests
         Assert.Equal("101", result.ProviderRepositoryId);
     }
 
+    // A repository that was rebuilt from stored data holds its id where the name belongs, so the adapter asks for the name first.
+    [Fact]
+    public async Task GetReviewAsync_RepositoryWithoutAName_IsMissingOnThePlatform_ReturnsNull() =>
+        Assert.Null(await ReadReviewOfARepositoryWithoutANameAsync(HttpStatusCode.NotFound));
+
+    [Fact]
+    public async Task GetReviewAsync_RepositoryWithoutAName_LookupFails_Throws()
+    {
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => ReadReviewOfARepositoryWithoutANameAsync(HttpStatusCode.InternalServerError));
+
+        Assert.Contains("repository lookup for 101 failed with status 500", failure.Message, StringComparison.Ordinal);
+    }
+
+    private static async Task<ReviewDiscoveryItemDto?> ReadReviewOfARepositoryWithoutANameAsync(HttpStatusCode lookup)
+    {
+        var clientId = Guid.NewGuid();
+        var host = new ProviderHostRef(ScmProvider.Forgejo, "https://codeberg.example.com");
+        var review = new CodeReviewRef(new RepositoryRef(host, "101", "acme", "101"), CodeReviewPlatformKind.PullRequest, "42", 42);
+        var httpClientFactory = ForgejoTestHelpers.CreateHttpClientFactory(request =>
+            request.RequestUri!.AbsoluteUri switch
+            {
+                "https://codeberg.example.com/api/v1/user" => ForgejoTestHelpers.CreateJsonResponse(new { login = "meister-dev" }),
+                "https://codeberg.example.com/api/v1/repositories/101" => new HttpResponseMessage(lookup),
+                var other => throw new InvalidOperationException($"The test has no answer for {other}."),
+            });
+        var sut = new ForgejoCodeReviewQueryService(
+            new ForgejoConnectionVerifier(ForgejoTestHelpers.CreateConnectionRepository(clientId, host), httpClientFactory),
+            httpClientFactory);
+
+        return await sut.GetReviewAsync(clientId, review);
+    }
+
     [Fact]
     public async Task GetReviewAsync_PathBasedRepositoryIdentifier_FallsBackToAssigneeWhenReviewerMissing()
     {

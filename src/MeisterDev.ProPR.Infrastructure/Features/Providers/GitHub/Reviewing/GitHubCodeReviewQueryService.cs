@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
+using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -123,21 +124,16 @@ internal sealed class GitHubCodeReviewQueryService(
     }
 
     /// <summary>Returns the owner and name to address, or null when GitHub knows no repository with the captured id.</summary>
-    /// <remarks>
-    ///     A discussion target stores only the numeric repository id, so a repository rebuilt from it carries that id
-    ///     where the name belongs. GitHub addresses pull requests by owner and name, so the name is read by id first.
-    /// </remarks>
     private async Task<string?> ResolveRepositoryPathAsync(
         GitHubConnectionVerifier.GitHubConnectionContext context, RepositoryRef repository, CancellationToken ct)
     {
-        var id = repository.ExternalRepositoryId;
-        if (!id.All(char.IsAsciiDigit) || !string.Equals(
-                repository.ProjectPath.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault(), id, StringComparison.Ordinal))
+        if (!ProviderRepositoryPath.HoldsTheIdAsItsName(repository))
         {
             return BuildRepositoryPath(repository);
         }
 
-        using var request = await context.CreateAuthenticatedRequestAsync(GitHubConnectionVerifier.BuildApiUri(repository.Host, $"/repositories/{id}"), ct: ct);
+        using var request = await context.CreateAuthenticatedRequestAsync(
+            GitHubConnectionVerifier.BuildApiUri(repository.Host, $"/repositories/{repository.ExternalRepositoryId}"), ct: ct);
         using var response = await httpClientFactory.CreateClient("GitHubProvider").SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {

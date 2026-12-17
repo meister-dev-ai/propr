@@ -55,7 +55,8 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
         => this.GetConnectionCoreAsync(organizationUrl, credentials, true, ct);
 
     /// <summary>
-    ///     Creates a connection that authenticates with a personal access token and that the factory does not cache.
+    ///     Creates a connection that authenticates with a personal access token, that sends a write once, and that the factory
+    ///     does not cache.
     /// </summary>
     /// <param name="organizationUrl">The Azure DevOps organisation URL.</param>
     /// <param name="personalAccessToken">The token.</param>
@@ -63,14 +64,15 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
     ///     A user's personal token is checked on request, and a token that the host refuses or that the user replaces
     ///     is not used again. A cached connection would keep each checked token in memory until the process ends, so
     ///     the caller disposes this connection after the check. The egress rule applies as for every other
-    ///     connection.
+    ///     connection. A user's write goes out once, because a repeated comment can appear twice; a failed read is repeated as
+    ///     on every other connection.
     /// </remarks>
     /// <exception cref="InvalidOperationException">The installation refuses the organisation URL.</exception>
     internal VssConnection CreateUncachedPersonalAccessTokenConnection(string organizationUrl, string personalAccessToken)
     {
         var normalizedUrl = organizationUrl.TrimEnd('/');
         this.RefuseUnlessPermitted(normalizedUrl);
-        return this.CreateGuardedConnection(normalizedUrl, new VssBasicCredential(string.Empty, personalAccessToken));
+        return this.CreateGuardedConnection(normalizedUrl, new VssBasicCredential(string.Empty, personalAccessToken), writeOnce: true);
     }
 
     private async Task<VssConnection> GetConnectionCoreAsync(string organizationUrl, AdoConnectionCredentials? credentials, bool overview, CancellationToken ct)
@@ -212,6 +214,8 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
     ///     The account a Windows-authenticated connection answers a challenge with, or <see langword="null" />
     ///     where the credential rides on the request instead.
     /// </param>
+    /// <param name="overview">Whether the connection reports a denied or limited read as an exception of its own.</param>
+    /// <param name="writeOnce">Whether the connection sends a write once, without the repetition of the client library.</param>
     /// <remarks>
     ///     The SDK builds its own transport and applies its request settings to it, and it recognises only the
     ///     handler type it builds. A transport supplied from here therefore carries those settings itself: no
@@ -221,7 +225,7 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
     private VssConnection CreateGuardedConnection(
         string normalizedUrl,
         VssCredentials credentials,
-        NetworkCredential? transportCredentials = null, bool overview = false)
+        NetworkCredential? transportCredentials = null, bool overview = false, bool writeOnce = false)
     {
         var settings = VssClientHttpRequestSettings.Default.Clone();
         var transport = CreateGuardedTransport(
@@ -229,10 +233,18 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
             settings.CompressionEnabled,
             transportCredentials);
 
-        return new VssConnection(
-            new Uri(normalizedUrl),
-            new VssHttpMessageHandler(credentials, settings, transport),
-            overview ? [new AdoOverviewResponseHandler(), new AdoDiscussionResponseHandler()] : [new AdoDiscussionResponseHandler()]);
+        List<DelegatingHandler> handlers = [new AdoDiscussionResponseHandler()];
+        if (overview)
+        {
+            handlers.Insert(0, new AdoOverviewResponseHandler());
+        }
+
+        if (writeOnce)
+        {
+            handlers.Add(new AdoSingleWriteHandler());
+        }
+
+        return new VssConnection(new Uri(normalizedUrl), new VssHttpMessageHandler(credentials, settings, transport), handlers);
     }
 
     /// <summary>The transport every connection this factory hands out sends its requests through.</summary>

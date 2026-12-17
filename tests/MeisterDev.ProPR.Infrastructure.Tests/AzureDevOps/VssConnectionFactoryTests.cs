@@ -1,8 +1,10 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using Azure.Core;
 using MeisterDev.Ai.Providers.Egress;
@@ -10,6 +12,7 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Support;
 using Microsoft.VisualStudio.Services.Common;
+using Microsoft.VisualStudio.Services.WebApi;
 using NSubstitute;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Security;
 
@@ -154,39 +157,16 @@ public class VssConnectionFactoryTests
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
         using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var requestedPaths = new List<string>();
+        var requests = new ConcurrentQueue<string>();
 
         // Two answers are prepared: the redirect, and a 200 at the address it points to. A transport that
-        // followed the hop would reach the second one and the request count would show it. The server ends only
-        // through the cancellation of its accept, read or write. A loop condition on the token would end it
-        // without an exception when the cancellation arrives between two requests.
-        var serving = Task.Run(
-            async () =>
+        // followed the hop would reach the second one and the request count would show it.
+        var serving = ServeAsync(
+            listener,
+            request =>
             {
-                while (true)
-                {
-                    using var client = await listener.AcceptTcpClientAsync(bound.Token);
-                    await using var stream = client.GetStream();
-                    using var reader = new StreamReader(stream);
-
-                    var requestLine = await reader.ReadLineAsync(bound.Token) ?? string.Empty;
-                    lock (requestedPaths)
-                    {
-                        requestedPaths.Add(requestLine);
-                    }
-
-                    string? header;
-                    while (!string.IsNullOrEmpty(header = await reader.ReadLineAsync(bound.Token)))
-                    {
-                        // The headers are read to the blank line so the response is written to a drained socket.
-                    }
-
-                    var answer = requestLine.Contains("/_apis/hop", StringComparison.Ordinal)
-                        ? "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                        : $"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port}/_apis/hop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-
-                    await stream.WriteAsync(Encoding.ASCII.GetBytes(answer), bound.Token);
-                }
+                requests.Enqueue(request);
+                return request.Contains("/_apis/hop", StringComparison.Ordinal) ? "200 OK" : $"302 Found\r\nLocation: http://127.0.0.1:{port}/_apis/hop";
             },
             bound.Token);
 
@@ -203,12 +183,102 @@ public class VssConnectionFactoryTests
         await bound.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => serving);
 
-        lock (requestedPaths)
-        {
-            Assert.Single(requestedPaths);
-            Assert.Contains("/_apis/projects", requestedPaths[0], StringComparison.Ordinal);
-        }
+        Assert.Contains("/_apis/projects", Assert.Single(requests), StringComparison.Ordinal);
     }
+
+    // The client library sends a failed request again, and a comment that is sent again appears twice. The factory passes a handler
+    // that limits a write to one request, and this handler has an effect only in front of the repetition. The library decides the
+    // order when it builds the pipeline of the connection, so the write goes through the pipeline of a connection of the factory.
+    [Fact]
+    public async Task CreateUncachedPersonalAccessTokenConnection_AFailedWrite_ReachesTheServerOnce()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var server = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/tfs";
+
+        using var bound = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var requests = new ConcurrentQueue<string>();
+
+        // Only the first request fails. If the library sends the write again, the second request succeeds, and this test fails after
+        // one wait of the library, which takes about ten seconds.
+        var serving = ServeAsync(
+            listener,
+            request =>
+            {
+                requests.Enqueue(request);
+                return requests.Count == 1 ? "503 Service Unavailable" : "200 OK";
+            },
+            bound.Token);
+
+        var factory = new VssConnectionFactory(
+            Substitute.For<TokenCredential>(),
+            new EgressUrlPolicy(AllowPrivateEgress: true, AllowInsecureScheme: false));
+        using var connection = factory.CreateUncachedPersonalAccessTokenConnection(server, "personal-token");
+        using var http = new HttpClient(PipelineOf(connection), disposeHandler: false);
+
+        // The library sends a personal token over plain HTTP only while this variable is set. No other test sends one to a server.
+        const string permission = "VSS_ALLOW_UNSAFE_BASICAUTH";
+        var previous = Environment.GetEnvironmentVariable(permission);
+        Environment.SetEnvironmentVariable(permission, "true");
+        try
+        {
+            using var response = await http.PostAsync(new Uri($"{server}/_apis/git/repositories/pricing/pullRequests/1/threads"), null, bound.Token);
+
+            Assert.StartsWith("POST /tfs/_apis/git/", Assert.Single(requests), StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(permission, previous);
+        }
+
+        await bound.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => serving);
+    }
+
+    /// <summary>The message handlers that every client of the connection sends its requests through.</summary>
+    /// <remarks>
+    ///     The field is private. A client of the connection would give the same pipeline through the public API, but the library then
+    ///     also reads the connection data of the server and stores the address of the server in the settings folder of the user.
+    /// </remarks>
+    /// <param name="connection">The connection to read.</param>
+    private static HttpMessageHandler PipelineOf(VssConnection connection)
+    {
+        var pipeline = typeof(VssConnection).GetField("m_pipeline", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(connection);
+
+        return pipeline as HttpMessageHandler ?? throw new InvalidOperationException(
+            $"{nameof(VssConnection)} has no field m_pipeline with its message handlers. An update of Microsoft.VisualStudio.Services.Client " +
+            "changed how a connection builds its pipeline. Read the pipeline from its new place, so that this test still sends its request through it.");
+    }
+
+    /// <summary>Answers every request to the listener without a body until the token is cancelled.</summary>
+    /// <remarks>
+    ///     The server ends only through the cancellation of its accept, read or write. A loop condition on the token would end it
+    ///     without an exception when the cancellation arrives between two requests.
+    /// </remarks>
+    /// <param name="listener">The started listener.</param>
+    /// <param name="answer">Returns the status and the headers of the answer to a request line.</param>
+    /// <param name="ct">The token that ends the server.</param>
+    private static Task ServeAsync(TcpListener listener, Func<string, string> answer, CancellationToken ct) => Task.Run(
+        async () =>
+        {
+            while (true)
+            {
+                using var client = await listener.AcceptTcpClientAsync(ct);
+                await using var stream = client.GetStream();
+                using var reader = new StreamReader(stream);
+
+                var requestLine = await reader.ReadLineAsync(ct) ?? string.Empty;
+                while (!string.IsNullOrEmpty(await reader.ReadLineAsync(ct)))
+                {
+                    // The headers are read to the blank line so the response is written to a drained socket.
+                }
+
+                var response = $"HTTP/1.1 {answer(requestLine)}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                await stream.WriteAsync(Encoding.ASCII.GetBytes(response), ct);
+            }
+        },
+        ct);
 
     /// <summary>The message of an exception and of everything it wraps.</summary>
     /// <param name="exception">The failure to read.</param>

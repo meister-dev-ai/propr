@@ -23,6 +23,13 @@ when-to-use: When test files change in tests/ or frontend/, or when production c
 - Direct controller or narrow unit tests still sometimes set `HttpContext.Items["IsAdmin"]`, `HttpContext.Items["UserId"]`, `HttpContext.Items["ClientRoles"]`, or request headers manually when they are testing controller behavior without the full middleware pipeline. That is also intentional.
 - `MeisterDev.ProPR.ProCursor.Service.Tests` boot the extracted ProCursor host separately. Do not force ProCursor-host behavior through the API host when a dedicated service-host test already fits better.
 
+## Provider Conformance Suites
+
+- `tests/MeisterDev.ProPR.Infrastructure.Tests/Features/Providers/Conformance/` holds the cases that every SCM provider has to pass. One abstract class per provider interface holds the cases, and one derived class per platform supplies the implementation and the answers of the platform. The cases check the behaviour that the XML documentation of the interface describes. The format of the requests of a platform belongs to the tests of that platform.
+- A new member of a provider interface needs a case in the shared suite of the interface. A test of each suite records the members that the shared cases call and fails when no shared case calls the new member. A new interface that more than one platform implements needs a suite for each of these platforms, which `ProviderConformanceCompletenessTests` demands.
+- A derived class lists each outcome that differs from the documented one, with the reason. `DesignDifferences` holds an intended difference of the platform, and `KnownDeviations` holds a behaviour that contradicts the documentation. A product change that removes a deviation also removes its entry, because the case fails otherwise.
+- The list of known gaps in `ProviderConformanceCompletenessTests` names the interfaces without any suite. An interface with a suite for one platform needs a suite for each of its platforms. A change that adds a provider interface writes its suites and adds no entry to the list.
+
 ## Database Patterns
 
 - Many API and slice tests override DI to use `UseInMemoryDatabase(...)`, often with a shared `InMemoryDatabaseRoot` per factory so state persists across multiple requests in one test flow.

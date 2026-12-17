@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -233,6 +234,22 @@ internal static class ForgejoCommentTransport
         ProviderHostRef host,
         string token,
         string repositoryId,
+        CancellationToken ct) =>
+        await FindRepositoryPathAsync(httpClientFactory, host, token, repositoryId, ct).ConfigureAwait(false) ??
+        throw new InvalidOperationException($"Forgejo repository lookup for {repositoryId} failed with status {(int)HttpStatusCode.NotFound}.");
+
+    /// <summary>Returns the path as <see cref="ResolveRepositoryPathAsync" /> does, or null when Forgejo has no repository with the id.</summary>
+    /// <param name="httpClientFactory">The HTTP client factory.</param>
+    /// <param name="host">The Forgejo host.</param>
+    /// <param name="token">The token that authorizes the lookup.</param>
+    /// <param name="repositoryId">The stored identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="InvalidOperationException">The lookup failed or returned no name.</exception>
+    internal static async Task<string?> FindRepositoryPathAsync(
+        IHttpClientFactory httpClientFactory,
+        ProviderHostRef host,
+        string token,
+        string repositoryId,
         CancellationToken ct)
     {
         if (ProviderRepositoryPath.LooksLikeOwnerAndName(repositoryId))
@@ -244,6 +261,10 @@ internal static class ForgejoCommentTransport
             ForgejoConnectionVerifier.BuildApiUri(host, $"/repositories/{Uri.EscapeDataString(repositoryId)}"),
             token);
         using var response = await httpClientFactory.CreateClient(HttpClientName).SendAsync(request, ct).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
 
         if (!response.IsSuccessStatusCode)
         {

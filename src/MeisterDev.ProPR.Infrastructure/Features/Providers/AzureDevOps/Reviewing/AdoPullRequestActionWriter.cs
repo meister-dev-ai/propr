@@ -132,6 +132,7 @@ internal sealed class AdoPullRequestActionWriter(
         // The session refuses a token without an identity, so the identity is known here.
         var reviewerId = session.IdentityId!.Value.ToString("D", CultureInfo.InvariantCulture);
         await AdoPullRequestCommentWriter.RunAsync(
+                session.Client,
                 () => session.Client.CreatePullRequestReviewerAsync(
                     new IdentityRefWithVote { Vote = value },
                     target.ProviderProjectKey,
@@ -182,6 +183,7 @@ internal sealed class AdoPullRequestActionWriter(
         try
         {
             answer = await AdoPullRequestCommentWriter.RunAsync(
+                    session.Client,
                     () => session.Client.UpdatePullRequestAsync(update, target.ProviderProjectKey, target.RepositoryId, target.Number, cancellationToken: ct),
                     CompleteAction,
                     ct,
@@ -289,6 +291,7 @@ internal sealed class AdoPullRequestActionWriter(
         try
         {
             return await AdoPullRequestCommentWriter.RunAsync(
+                    session.Client,
                     () => session.Client.UpdatePullRequestAsync(update, target.ProviderProjectKey, target.RepositoryId, target.Number, cancellationToken: ct),
                     action,
                     ct,
@@ -335,12 +338,11 @@ internal sealed class AdoPullRequestActionWriter(
         };
     }
 
-    // Azure DevOps answers a missing permission with HTTP 403 and the type GitNeedsPermissionException. The client library
-    // turns the answer into an exception of that type without the HTTP status, so the shared mapping reports a refused
-    // write, and the writer recognises the error number in the message to report the missing permission with its advice.
+    // Azure DevOps names a missing permission by the error number in the message of its answer. The writer recognises the
+    // number for each HTTP status, because Azure DevOps answers some refusals of these writes with the status 500, which
+    // otherwise reports an unconfirmed write.
     private static PullRequestWriteException? MissingPermissionFailure(PullRequestWriteException exception, string action, string advice) =>
-        exception is { Failure: PullRequestWriteFailure.Rejected, InnerException: { } inner } &&
-        inner.Message.Contains(MissingPermission, StringComparison.Ordinal)
+        exception.InnerException is { } inner && inner.Message.Contains(MissingPermission, StringComparison.Ordinal)
             ? new PullRequestWriteException(
                 PullRequestWriteFailure.TokenPermission,
                 $"Azure DevOps refused to {action} with your token. {advice}",

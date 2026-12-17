@@ -194,6 +194,18 @@ check_discovery() {
   log "Discovery lists $names"
 }
 
+# Selects every repository of the scope for the pull request list. The index lists only selected repositories, so a
+# connection without a selection shows no pull request. A selection that a test changed is replaced.
+select_list_repositories() {
+  local client_id="$1" connection_id="$2" scope_id="$3" path
+  path="/clients/$client_id/provider-connections/$connection_id/pull-request-list/scopes/$scope_id/repositories"
+  pp GET "$path"
+  expect_status "Listing the repositories of $FJ_ORG for the pull request list" 200
+  pp PUT "$path" "$(jq -c '{repositoryIds: [.[].repositoryId]}' <<< "$HTTP_BODY")"
+  expect_status "Selecting the repositories of $FJ_ORG for the pull request list" 200
+  log "The pull request list of the client $client_id shows $(jq -r '[.[].displayPath] | sort | join(", ")' <<< "$HTTP_BODY")"
+}
+
 # A review target needs the licensed capability crawl-configs. Without it the installation answers 409, and the
 # environment configures a webhook for acme/shop instead, which Community edition offers.
 ensure_review_target_or_webhook() {
@@ -491,11 +503,12 @@ ensure_second_client() {
     expect_status "Assigning the client role on the second client" 204 200
   fi
 
+  select_list_repositories "$client_id" "$connection_id" "$scope_id"
   wait_for_second_client_index "$client_id"
   log "The second client $client_id reaches $FJ_ORG/shop through the scope $scope_id"
 }
 
-# The PR view finds a client through an indexed pull request or a review job of that client. A new scope does not fill
+# The PR view finds a client through an indexed pull request or a review job of that client. A selection does not fill
 # the pull request index, so the seed forces a refresh of the index of the second client and reads the pull request list
 # until the open pull request of acme/shop is listed for that client. The list is narrowed to acme/shop and the number of
 # the pull request, so the pull request is found however many other pull requests the scope lists. Each read of the
@@ -701,6 +714,7 @@ seed_propr() {
   ensure_scope
   ensure_reviewer_identity
   check_discovery
+  select_list_repositories "$(env_get PROPR_CLIENT_ID)" "$(env_get PROPR_CONNECTION_ID)" "$(env_get PROPR_SCOPE_ID)"
   ensure_review_target_or_webhook
   ensure_alice
   ensure_alice_personal_token

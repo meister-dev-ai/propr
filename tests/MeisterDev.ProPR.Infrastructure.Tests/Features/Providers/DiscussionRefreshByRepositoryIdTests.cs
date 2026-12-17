@@ -13,32 +13,40 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
+using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Reviewing;
+using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Security;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Security;
 using MeisterDev.ProPR.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
-namespace MeisterDev.ProPR.Infrastructure.Tests.GitHub;
+namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Providers;
 
-public sealed class GitHubDiscussionRefreshTests
+/// <summary>
+///     The refresh of a discussion reads the pull request on a platform that addresses it by owner and name, although the stored
+///     state holds only the numeric id of the repository.
+/// </summary>
+public sealed class DiscussionRefreshByRepositoryIdTests
 {
     private const string RepositoryId = "123456789";
 
-    [Fact]
-    public async Task DiscussionOnlyRefreshOfAStateKeyedByTheNumericRepositoryIdReadsThePullRequest()
+    [Theory]
+    [InlineData(ScmProvider.GitHub, "https://github.com", "")]
+    [InlineData(ScmProvider.Forgejo, "https://code.example.com", "/api/v1")]
+    public async Task DiscussionOnlyRefreshOfAStateKeyedByTheNumericRepositoryIdReadsThePullRequest(ScmProvider provider, string hostUrl, string apiPath)
     {
         var clientId = Guid.NewGuid();
         var connectionId = Guid.NewGuid();
         var requested = new ConcurrentQueue<string>();
         var http = Substitute.For<IHttpClientFactory>();
-        http.CreateClient("GitHubProvider").Returns(_ => new HttpClient(
+        http.CreateClient($"{provider}Provider").Returns(_ => new HttpClient(
             new StubHttpMessageHandler(request =>
             {
                 requested.Enqueue(request.RequestUri!.AbsolutePath);
-                return request.RequestUri.AbsolutePath switch
+                return request.RequestUri.AbsolutePath[apiPath.Length..] switch
                 {
-                    "/user" => Json(new { login = "meister-dev" }),
+                    "/user" => Json(new { id = 1, login = "meister-dev" }),
                     "/repositories/" + RepositoryId => Json(new { id = long.Parse(RepositoryId), full_name = "acme/widgets" }),
                     "/repos/acme/widgets/pulls/7" => Json(
                         new
@@ -53,22 +61,24 @@ public sealed class GitHubDiscussionRefreshTests
         var connections = Substitute.For<IClientScmConnectionRepository>();
         connections.GetOperationalConnectionByIdAsync(clientId, connectionId, Arg.Any<CancellationToken>()).Returns(
             new ClientScmConnectionCredentialDto(
-                connectionId, clientId, ScmProvider.GitHub, "https://github.com", ScmAuthenticationKind.PersonalAccessToken, "GitHub", "ghp_test",
+                connectionId, clientId, provider, hostUrl, ScmAuthenticationKind.PersonalAccessToken, "Connection", "token",
                 true));
         connections.GetByIdAsync(clientId, connectionId, Arg.Any<CancellationToken>()).Returns(
             new ClientScmConnectionDto(
-                connectionId, clientId, ScmProvider.GitHub, "https://github.com", ScmAuthenticationKind.PersonalAccessToken, "GitHub", true,
+                connectionId, clientId, provider, hostUrl, ScmAuthenticationKind.PersonalAccessToken, "Connection", true,
                 "verified", null, null, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
         var registry = LocalScmPolicies.CreateRuntimeSubstitute();
         registry.GetReviewSourcePolicy(Arg.Any<ScmProvider>()).Returns(call => LocalScmPolicies.Registry.GetReviewSourcePolicy(call.Arg<ScmProvider>()));
-        registry.GetCodeReviewQueryService(ScmProvider.GitHub)
-            .Returns(new GitHubCodeReviewQueryService(new GitHubConnectionVerifier(connections, http), http));
+        ICodeReviewQueryService reviews = provider == ScmProvider.GitHub
+            ? new GitHubCodeReviewQueryService(new GitHubConnectionVerifier(connections, http), http)
+            : new ForgejoCodeReviewQueryService(new ForgejoConnectionVerifier(connections, http), http);
+        registry.GetCodeReviewQueryService(provider).Returns(reviews);
 
-        // A GitHub target is keyed by the numeric repository id that discovery, webhooks and by-coordinates intake capture.
+        // The target is keyed by the numeric repository id that discovery, webhooks and by-coordinates intake capture.
         var state = new DiscussionSynchronizationState
         {
-            Id = Guid.NewGuid(), ClientId = clientId, ConnectionId = connectionId, Provider = ScmProvider.GitHub,
-            ProviderScopePath = "https://github.com", ProviderProjectKey = "acme", RepositoryId = RepositoryId, PullRequestId = 7,
+            Id = Guid.NewGuid(), ClientId = clientId, ConnectionId = connectionId, Provider = provider,
+            ProviderScopePath = hostUrl, ProviderProjectKey = "acme", RepositoryId = RepositoryId, PullRequestId = 7,
             RequestedGeneration = 1, FullRefreshRequested = true,
         };
         var store = Substitute.For<IDiscussionSynchronizationStore>();
@@ -101,7 +111,7 @@ public sealed class GitHubDiscussionRefreshTests
 
         Assert.Equal(PrStatus.Active, observation.ObservedPullRequestStatus);
         Assert.Equal("head-sha", observation.ObservedReviewRevision?.HeadSha);
-        Assert.DoesNotContain("/repos/acme/" + RepositoryId + "/pulls/7", requested);
+        Assert.DoesNotContain(apiPath + "/repos/acme/" + RepositoryId + "/pulls/7", requested);
     }
 
     private static HttpResponseMessage Json<T>(T payload) => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(payload)) };

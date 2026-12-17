@@ -9,6 +9,7 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
+using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Security;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.Support;
 
@@ -29,10 +30,17 @@ internal sealed class ForgejoCodeReviewQueryService(
         var context = selected is null
             ? await connectionVerifier.VerifyAsync(clientId, review.Repository.Host, ct)
             : await connectionVerifier.VerifyAsync(clientId, review.Repository.Host, selected, ct);
+        var repositoryPath = ProviderRepositoryPath.HoldsTheIdAsItsName(review.Repository)
+            ? await ForgejoCommentTransport.FindRepositoryPathAsync(
+                httpClientFactory, review.Repository.Host, context.Connection.Secret, review.Repository.ExternalRepositoryId, ct)
+            : BuildRepositoryPath(review.Repository);
+        if (repositoryPath is null)
+        {
+            return null;
+        }
+
         using var request = ForgejoConnectionVerifier.CreateAuthenticatedRequest(
-            ForgejoConnectionVerifier.BuildApiUri(
-                review.Repository.Host,
-                $"/repos/{BuildRepositoryPath(review.Repository)}/pulls/{review.Number}"),
+            ForgejoConnectionVerifier.BuildApiUri(review.Repository.Host, $"/repos/{repositoryPath}/pulls/{review.Number}"),
             context.Connection.Secret);
         using var response = await httpClientFactory.CreateClient("ForgejoProvider").SendAsync(request, ct);
 
