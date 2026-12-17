@@ -155,7 +155,6 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
             ReviewGroup = group?.Group,
             FollowUp = ResolveFollowUp(protocol),
             RepeatedJudgment = ResolveRepeatedJudgment(protocol),
-            Workspace = ResolveWorkspace(protocol),
             TotalCachedInputTokens = inheritedGroup ? null : protocol.TotalCachedInputTokens,
             TotalCacheWriteTokens = inheritedGroup ? null : protocol.TotalCacheWriteTokens,
             TotalReasoningTokens = inheritedGroup ? null : protocol.TotalReasoningTokens,
@@ -178,51 +177,6 @@ public sealed class InMemoryReviewDiagnosticsReader(InMemoryReviewJobRepository 
             InheritedReviewProtocol.CreateMetadata(source, result),
             filesByPath,
             sourceFileIds);
-
-    private static ProtocolWorkspaceDto? ResolveWorkspace(ReviewJobProtocol protocol)
-    {
-        var prepared = protocol.Events.FirstOrDefault(evt => string.Equals(evt.Name, "local_workspace_prepared", StringComparison.Ordinal));
-        var failed = protocol.Events.FirstOrDefault(evt => string.Equals(evt.Name, "local_workspace_failed", StringComparison.Ordinal));
-        var fallback = protocol.Events.FirstOrDefault(evt => string.Equals(evt.Name, "local_workspace_fallback_applied", StringComparison.Ordinal));
-        if (prepared is null && failed is null && fallback is null)
-        {
-            return null;
-        }
-
-        return new ProtocolWorkspaceDto(
-            true,
-            prepared is not null,
-            fallback is not null,
-            TryGetWorkspaceString(prepared?.OutputSummary, "workspaceKey"),
-            TryGetWorkspaceString(failed?.OutputSummary, "stage"),
-            TryGetWorkspaceString(failed?.OutputSummary, "code"),
-            TryGetWorkspaceString(failed?.OutputSummary, "message"));
-    }
-
-    private static string? TryGetWorkspaceString(string? json, string propertyName)
-    {
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            return null;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind == JsonValueKind.Object &&
-                document.RootElement.TryGetProperty(propertyName, out var property) &&
-                property.ValueKind == JsonValueKind.String)
-            {
-                return property.GetString();
-            }
-        }
-        catch (JsonException)
-        {
-            // Malformed diagnostics JSON is treated as absent rather than surfaced as an error.
-        }
-
-        return null;
-    }
 
     private static IReadOnlyList<ProtocolEventDto> CreateEventDtos(
         ReviewJobProtocol protocol,

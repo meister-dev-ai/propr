@@ -59673,38 +59673,6 @@
         "additionalProperties": false,
         "description": "Visibility for one tool-result evidence bounding or refresh action."
       },
-      "ProtocolWorkspaceDto": {
-        "type": "object",
-        "properties": {
-          "attempted": {
-            "type": "boolean"
-          },
-          "prepared": {
-            "type": "boolean"
-          },
-          "fallbackApplied": {
-            "type": "boolean"
-          },
-          "workspaceKey": {
-            "type": "string",
-            "nullable": true
-          },
-          "failureStage": {
-            "type": "string",
-            "nullable": true
-          },
-          "failureCode": {
-            "type": "string",
-            "nullable": true
-          },
-          "failureMessage": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false,
-        "description": "Local workspace preparation and fallback visibility metadata for one protocol pass."
-      },
       "ProviderActivationStatusDto": {
         "type": "object",
         "properties": {
@@ -64508,9 +64476,6 @@
           "agentSession": {
             "$ref": "#/components/schemas/ProtocolAgentSessionDto"
           },
-          "workspace": {
-            "$ref": "#/components/schemas/ProtocolWorkspaceDto"
-          },
           "totalCachedInputTokens": {
             "type": "integer",
             "description": "Sum of cached input tokens across AI calls where the provider reported cached usage.",
@@ -64959,9 +64924,6 @@
           },
           "reviewRevision": {
             "$ref": "#/components/schemas/ReviewRevisionRefDto"
-          },
-          "workspace": {
-            "$ref": "#/components/schemas/ReviewWorkspaceStatusDto"
           }
         },
         "additionalProperties": false,
@@ -65012,38 +64974,6 @@
         },
         "additionalProperties": false,
         "description": "An optional replacement for a contiguous range in the reviewed file."
-      },
-      "ReviewWorkspaceStatusDto": {
-        "type": "object",
-        "properties": {
-          "attempted": {
-            "type": "boolean"
-          },
-          "prepared": {
-            "type": "boolean"
-          },
-          "fallbackApplied": {
-            "type": "boolean"
-          },
-          "workspaceKey": {
-            "type": "string",
-            "nullable": true
-          },
-          "failureStage": {
-            "type": "string",
-            "nullable": true
-          },
-          "failureCode": {
-            "type": "string",
-            "nullable": true
-          },
-          "failureMessage": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false,
-        "description": "DTO representing local review workspace adoption and fallback visibility."
       },
       "ReviewerPerformanceBreakdownQuery": {
         "type": "object",

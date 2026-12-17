@@ -106,8 +106,6 @@ public sealed class ReviewWorkflowRunner(
                         pullRequest.ChangedFiles.Select(ChangedPathSnapshot.FromChangedFile).ToList().AsReadOnly()),
                     cancellationToken);
 
-            await this.RecordWorkspaceProtocolAsync(job, workspacePreparation, cancellationToken);
-
             var reviewTools = reviewContextToolsFactory.Create(
                 new ReviewContextToolsRequest(
                     fixture.PullRequestSnapshot.CodeReview,
@@ -241,16 +239,5 @@ public sealed class ReviewWorkflowRunner(
                 tierModelAccessor.Selection = null;
             }
         }
-    }
-
-    private async Task RecordWorkspaceProtocolAsync(
-        ReviewJob? job,
-        ReviewRepositoryWorkspacePreparationResult workspacePreparation,
-        CancellationToken ct)
-    {
-        _ = job;
-        _ = workspacePreparation;
-        await Task.CompletedTask;
-        _ = ct;
     }
 }

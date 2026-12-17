@@ -38632,16 +38632,6 @@ export interface components {
             action?: string | null;
             refreshable?: boolean;
         };
-        /** @description Local workspace preparation and fallback visibility metadata for one protocol pass. */
-        ProtocolWorkspaceDto: {
-            attempted?: boolean;
-            prepared?: boolean;
-            fallbackApplied?: boolean;
-            workspaceKey?: string | null;
-            failureStage?: string | null;
-            failureCode?: string | null;
-            failureMessage?: string | null;
-        };
         /** @description Global provider-family activation status for installation-wide administration. */
         ProviderActivationStatusDto: {
             providerFamily?: components["schemas"]["ScmProvider"];
@@ -41242,7 +41232,6 @@ export interface components {
             repeatedJudgment?: components["schemas"]["ProtocolRepeatedJudgmentDto"];
             proRvPrefilter?: components["schemas"]["ProtocolProRvPrefilterDto"];
             agentSession?: components["schemas"]["ProtocolAgentSessionDto"];
-            workspace?: components["schemas"]["ProtocolWorkspaceDto"];
             /**
              * Format: int64
              * @description Sum of cached input tokens across AI calls where the provider reported cached usage.
@@ -41472,7 +41461,6 @@ export interface components {
             repository?: components["schemas"]["ReviewRepositoryRefDto"];
             codeReview?: components["schemas"]["ReviewCodeReviewRefDto"];
             reviewRevision?: components["schemas"]["ReviewRevisionRefDto"];
-            workspace?: components["schemas"]["ReviewWorkspaceStatusDto"];
         };
         /** @description An optional replacement for a contiguous range in the reviewed file. */
         ReviewSuggestedFix: {
@@ -41489,16 +41477,6 @@ export interface components {
             sourceAnchorLineNumber?: number | null;
             isAnchorRemapped?: boolean;
             rejectionReason?: string | null;
-        };
-        /** @description DTO representing local review workspace adoption and fallback visibility. */
-        ReviewWorkspaceStatusDto: {
-            attempted?: boolean;
-            prepared?: boolean;
-            fallbackApplied?: boolean;
-            workspaceKey?: string | null;
-            failureStage?: string | null;
-            failureCode?: string | null;
-            failureMessage?: string | null;
         };
         /** @description Two dimensions for a bounded supplementary matrix. */
         ReviewerPerformanceBreakdownQuery: {

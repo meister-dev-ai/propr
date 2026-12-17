@@ -86,9 +86,6 @@ public partial record ReviewJobProtocolDto
     /// <summary>Managed file-review session visibility metadata associated with this pass, when available.</summary>
     public ProtocolAgentSessionDto? AgentSession { get; init; }
 
-    /// <summary>Local review workspace visibility metadata associated with this pass, when available.</summary>
-    public ProtocolWorkspaceDto? Workspace { get; init; }
-
     /// <summary>Sum of cached input tokens across AI calls where the provider reported cached usage.</summary>
     public long? TotalCachedInputTokens { get; init; }
 
@@ -152,7 +149,6 @@ public partial record ReviewJobProtocolDto
         RepeatedJudgment = value.RepeatedJudgment,
         ProRvPrefilter = value.ProRvPrefilter,
         AgentSession = value.AgentSession,
-        Workspace = value.Workspace,
         TotalCachedInputTokens = value.TotalCachedInputTokens,
         TotalCacheWriteTokens = value.TotalCacheWriteTokens,
         TotalReasoningTokens = value.TotalReasoningTokens,

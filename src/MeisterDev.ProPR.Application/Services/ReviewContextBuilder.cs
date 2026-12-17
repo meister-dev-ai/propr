@@ -2,7 +2,6 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
-using System.Text.Json;
 using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
@@ -30,7 +29,6 @@ namespace MeisterDev.ProPR.Application.Services;
 ///     the behaviour settings of the client, and the linked work items of the pull request.
 /// </summary>
 public sealed partial class ReviewContextBuilder(
-    IReviewJobExecutionStore jobs,
     ReviewJobReuse reuse,
     IScmProviderRegistry providerRegistry,
     IClientScmConnectionRepository scmConnectionRepository,
@@ -45,10 +43,6 @@ public sealed partial class ReviewContextBuilder(
     IOptions<AiReviewOptions> options,
     ILogger<ReviewContextBuilder> logger)
 {
-    private const string LocalWorkspacePreparedEventName = "local_workspace_prepared";
-    private const string LocalWorkspaceFailedEventName = "local_workspace_failed";
-    private const string LocalWorkspaceFallbackAppliedEventName = "local_workspace_fallback_applied";
-
     /// <summary>
     ///     Adopts the prior results the scan state allows, and builds the context of the file reviews.
     /// </summary>
@@ -109,8 +103,6 @@ public sealed partial class ReviewContextBuilder(
             var failure = preparedWorkspace.Failure;
             throw new InvalidOperationException($"Local review workspace preparation failed at stage '{failure?.Stage}' ({failure?.Code}): {failure?.Message}");
         }
-
-        await this.RecordWorkspaceProtocolAsync(job, preparedWorkspace, ct);
 
         var reviewTools = reviewContextToolsFactory.Create(
             new ReviewContextToolsRequest(
@@ -302,73 +294,6 @@ public sealed partial class ReviewContextBuilder(
                 "Failed to load prompt overrides for client {ClientId}; review will proceed with global defaults",
                 clientId);
             return new Dictionary<string, string>();
-        }
-    }
-
-    private async Task RecordWorkspaceProtocolAsync(
-        ReviewJob job,
-        ReviewRepositoryWorkspacePreparationResult workspacePreparation,
-        CancellationToken ct)
-    {
-        if (!workspacePreparation.Succeeded && workspacePreparation.Failure is null)
-        {
-            return;
-        }
-
-        var protocolId = jobs.GetById(job.Id)?.Protocols
-            .OrderByDescending(protocol => protocol.StartedAt)
-            .FirstOrDefault()?.Id;
-        if (!protocolId.HasValue)
-        {
-            return;
-        }
-
-        if (workspacePreparation.Workspace is not null)
-        {
-            var details = JsonSerializer.Serialize(
-                new
-                {
-                    attempted = true,
-                    prepared = true,
-                    fallbackApplied = false,
-                    workspaceKey = workspacePreparation.Workspace.Lease.WorkspaceKey,
-                });
-            await protocolRecorder.RecordReviewStrategyEventAsync(
-                protocolId.Value,
-                LocalWorkspacePreparedEventName,
-                details,
-                details,
-                null,
-                ct);
-            return;
-        }
-
-        if (workspacePreparation.Failure is not null)
-        {
-            var failureDetails = JsonSerializer.Serialize(
-                new
-                {
-                    attempted = true,
-                    prepared = false,
-                    fallbackApplied = true,
-                    stage = workspacePreparation.Failure.Stage,
-                    code = workspacePreparation.Failure.Code,
-                    message = workspacePreparation.Failure.Message,
-                });
-            await protocolRecorder.RecordReviewStrategyEventAsync(
-                protocolId.Value,
-                LocalWorkspaceFailedEventName,
-                failureDetails,
-                failureDetails,
-                null,
-                ct);
-            await protocolRecorder.RecordReviewStrategyEventAsync(
-                protocolId.Value,
-                LocalWorkspaceFallbackAppliedEventName,
-                failureDetails,
-                failureDetails,
-                null,
-                ct);
         }
     }
 

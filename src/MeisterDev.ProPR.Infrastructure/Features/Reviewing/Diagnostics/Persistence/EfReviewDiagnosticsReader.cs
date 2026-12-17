@@ -34,16 +34,14 @@ public sealed class EfReviewDiagnosticsReader(
     private const int MaxEventBodyChars = 4000;
 
     /// <summary>
-    ///     The events whose bodies the overview parses for the workspace, follow-up, repeated-judgment, ProRV and
-    ///     agent-session details of a pass. The overview load reads the bodies of these events only, because the
+    ///     The events whose bodies the overview parses for the follow-up, repeated-judgment, ProRV and agent-session
+    ///     details of a pass. The overview load reads the bodies of these events only, because the
     ///     overview sends a placeholder for every other body. A large review records about a gigabyte of prompts and
     ///     outputs, and reading all of it made the overview take about 20 seconds. A resolver that starts to parse
     ///     the body of another event needs that event's name in this list.
     /// </summary>
     internal static readonly string[] OverviewParsedEventNames =
     [
-        "local_workspace_prepared",
-        "local_workspace_failed",
         ReviewProtocolEventNames.AgenticFilePlanCreated,
         ReviewProtocolEventNames.AgenticFileInvestigationResult,
         ReviewProtocolEventNames.AgenticFileFollowUpDependencyRecorded,
@@ -542,7 +540,6 @@ public sealed class EfReviewDiagnosticsReader(
             RepeatedJudgment = ResolveRepeatedJudgment(protocol),
             ProRvPrefilter = ResolveProRvPrefilter(protocol),
             AgentSession = ResolveAgentSession(protocol),
-            Workspace = ResolveWorkspace(protocol),
             TotalCachedInputTokens = inheritedGroup ? null : protocol.TotalCachedInputTokens,
             TotalCacheWriteTokens = inheritedGroup ? null : protocol.TotalCacheWriteTokens,
             TotalReasoningTokens = inheritedGroup ? null : protocol.TotalReasoningTokens,
@@ -565,51 +562,6 @@ public sealed class EfReviewDiagnosticsReader(
             InheritedReviewProtocol.CreateMetadata(source, result),
             filesByPath,
             sourceFileIds);
-
-    private static ProtocolWorkspaceDto? ResolveWorkspace(ReviewJobProtocol protocol)
-    {
-        var prepared = protocol.Events.FirstOrDefault(evt => string.Equals(evt.Name, "local_workspace_prepared", StringComparison.Ordinal));
-        var failed = protocol.Events.FirstOrDefault(evt => string.Equals(evt.Name, "local_workspace_failed", StringComparison.Ordinal));
-        var fallback = protocol.Events.FirstOrDefault(evt => string.Equals(evt.Name, "local_workspace_fallback_applied", StringComparison.Ordinal));
-        if (prepared is null && failed is null && fallback is null)
-        {
-            return null;
-        }
-
-        return new ProtocolWorkspaceDto(
-            true,
-            prepared is not null,
-            fallback is not null,
-            TryGetWorkspaceString(prepared?.OutputSummary, "workspaceKey"),
-            TryGetWorkspaceString(failed?.OutputSummary, "stage"),
-            TryGetWorkspaceString(failed?.OutputSummary, "code"),
-            TryGetWorkspaceString(failed?.OutputSummary, "message"));
-    }
-
-    private static string? TryGetWorkspaceString(string? json, string propertyName)
-    {
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            return null;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind == JsonValueKind.Object &&
-                document.RootElement.TryGetProperty(propertyName, out var property) &&
-                property.ValueKind == JsonValueKind.String)
-            {
-                return property.GetString();
-            }
-        }
-        catch (JsonException)
-        {
-            // Malformed JSON: fall through and report the property as absent.
-        }
-
-        return null;
-    }
 
     private static IReadOnlyList<ProtocolEventDto> CreateEventDtos(
         ReviewJobProtocol protocol,

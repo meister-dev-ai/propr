@@ -167,7 +167,6 @@ public sealed class ReviewOrchestrationServiceBuilder
                 new ForwardingLogger<ReviewPullRequestSource>(logger)),
             new ReviewerAssignment(clientRegistry, providerRegistry),
             new ReviewContextBuilder(
-                jobs,
                 reuse,
                 providerRegistry,
                 scmConnectionRepository,

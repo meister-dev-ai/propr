@@ -1291,7 +1291,7 @@ public sealed class EfReviewDiagnosticsReaderTests
     }
 
     [Fact]
-    public async Task GetJobProtocolAsync_WhenWorkspaceEntityJsonExceedsCap_ResolverStillReadsFullEntity()
+    public async Task GetJobProtocolAsync_WhenParsedEventJsonExceedsCap_ResolverStillReadsFullEntity()
     {
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 72, 1);
         var protocol = new ReviewJobProtocol
@@ -1307,16 +1307,17 @@ public sealed class EfReviewDiagnosticsReaderTests
 
         // Valid JSON whose length exceeds the truncation cap; the resolver must read the
         // full entity body, not the truncated DTO.
-        var workspaceJson = "{\"workspaceKey\":\"ws-123\",\"filler\":\"" + new string('a', 6_000) + "\"}";
+        var decisionJson = "{\"filler\":\"" + new string('a', 6_000) + "\",\"agreementState\":\"Agreed\",\"recommendedDisposition\":\"Publish\"}";
         protocol.Events.Add(
             new ProtocolEvent
             {
                 Id = Guid.NewGuid(),
                 ProtocolId = protocol.Id,
                 Kind = ProtocolEventKind.Operational,
-                Name = "local_workspace_prepared",
+                Name = ReviewProtocolEventNames.RepeatedJudgmentDecision,
                 OccurredAt = DateTimeOffset.UtcNow.AddSeconds(-1),
-                OutputSummary = workspaceJson,
+                InputTextSample = "{\"findingId\":\"candidate-001\"}",
+                OutputSummary = decisionJson,
             });
 
         job.Protocols.Add(protocol);
@@ -1332,12 +1333,12 @@ public sealed class EfReviewDiagnosticsReaderTests
         var returnedProtocol = Assert.Single(result!.Protocols);
 
         // The resolver reads the full entity JSON; the structured body is JSON, so the DTO
-        // copy is left whole (never truncated) and the workspace panel keeps working.
-        Assert.NotNull(returnedProtocol.Workspace);
-        Assert.Equal("ws-123", returnedProtocol.Workspace!.WorkspaceKey);
+        // copy is left whole (never truncated).
+        Assert.NotNull(returnedProtocol.RepeatedJudgment);
+        Assert.Equal("Agreed", returnedProtocol.RepeatedJudgment!.AgreementState);
 
         var returnedEvent = Assert.Single(returnedProtocol.Events);
-        Assert.Equal(workspaceJson, returnedEvent.OutputSummary);
+        Assert.Equal(decisionJson, returnedEvent.OutputSummary);
         Assert.DoesNotContain("truncated", returnedEvent.OutputSummary ?? string.Empty);
     }
 
@@ -1373,11 +1374,11 @@ public sealed class EfReviewDiagnosticsReaderTests
     ///     <see cref="IJobRepository.GetByIdWithProtocolsForOverviewAsync" />, which projects every event column
     ///     except <c>phase_timings</c> while keeping the text columns. This drives that path through a real
     ///     <see cref="JobRepository" /> over an in-memory <see cref="MeisterProPRDbContext" /> and asserts the
-    ///     workspace pass badge still resolves (text loaded + <c>ResolveWorkspace</c> works) while every returned
-    ///     event's <see cref="ProtocolEvent.PhaseTimings" /> is null.
+    ///     repeated-judgment decision of the pass still resolves from the loaded text while every returned event's
+    ///     <see cref="ProtocolEvent.PhaseTimings" /> is null.
     /// </summary>
     [Fact]
-    public async Task GetJobProtocolAsync_OnOverview_KeepsWorkspaceBadgeButDropsPhaseTimings()
+    public async Task GetJobProtocolAsync_OnOverview_KeepsRepeatedJudgmentButDropsPhaseTimings()
     {
         var options = new DbContextOptionsBuilder<MeisterProPRDbContext>()
             .UseInMemoryDatabase($"EfReviewDiagnosticsReaderTests-{Guid.NewGuid():N}")
@@ -1404,17 +1405,18 @@ public sealed class EfReviewDiagnosticsReaderTests
                     Outcome = "Completed",
                 });
 
-            // A workspace-prepared event whose OutputSummary JSON carries the workspaceKey the overview's
-            // ResolveWorkspace badge parses — its presence in the result proves text columns still load.
+            // The overview parses the finding id from the input text and the agreement state from the output text
+            // of this event, so both in the result prove that the text columns are loaded.
             seedDb.ProtocolEvents.Add(
                 new ProtocolEvent
                 {
                     Id = Guid.NewGuid(),
                     ProtocolId = protocolId,
-                    Kind = ProtocolEventKind.ToolCall,
-                    Name = "local_workspace_prepared",
+                    Kind = ProtocolEventKind.Operational,
+                    Name = ReviewProtocolEventNames.RepeatedJudgmentDecision,
                     OccurredAt = DateTimeOffset.UtcNow.AddSeconds(-2),
-                    OutputSummary = "{\"workspaceKey\":\"ws-abc-123\"}",
+                    InputTextSample = "{\"findingId\":\"candidate-abc-123\"}",
+                    OutputSummary = "{\"agreementState\":\"Agreed\",\"recommendedDisposition\":\"Publish\"}",
                     PhaseTimings = new List<ProtocolEventPhaseTiming>
                     {
                         new("repository_search", "Repository search", 1, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 4, "captured", "succeeded"),
@@ -1449,9 +1451,10 @@ public sealed class EfReviewDiagnosticsReaderTests
         Assert.NotNull(overview);
         var pass = Assert.Single(overview!.Protocols);
 
-        // (a) The workspace badge resolved from the event text → text columns loaded and Resolve* ran.
-        Assert.NotNull(pass.Workspace);
-        Assert.Equal("ws-abc-123", pass.Workspace!.WorkspaceKey);
+        // (a) The decision resolved from the event text → text columns loaded and Resolve* ran.
+        Assert.NotNull(pass.RepeatedJudgment);
+        Assert.Equal("candidate-abc-123", pass.RepeatedJudgment!.FindingId);
+        Assert.Equal("Agreed", pass.RepeatedJudgment.AgreementState);
 
         // (b) Every returned event dropped phase_timings on the overview path.
         Assert.Equal(2, pass.Events.Count);
@@ -1477,8 +1480,10 @@ public sealed class EfReviewDiagnosticsReaderTests
             seedDb.ProtocolEvents.AddRange(
                 new ProtocolEvent
                 {
-                    Id = Guid.NewGuid(), ProtocolId = protocolId, Kind = ProtocolEventKind.Operational, Name = "local_workspace_prepared",
-                    OccurredAt = DateTimeOffset.UtcNow.AddSeconds(-3), OutputSummary = "{\"workspaceKey\":\"ws-1\"}",
+                    Id = Guid.NewGuid(), ProtocolId = protocolId, Kind = ProtocolEventKind.Operational,
+                    Name = ReviewProtocolEventNames.RepeatedJudgmentDecision, OccurredAt = DateTimeOffset.UtcNow.AddSeconds(-3),
+                    InputTextSample = "{\"findingId\":\"candidate-1\"}",
+                    OutputSummary = "{\"agreementState\":\"Agreed\",\"recommendedDisposition\":\"Publish\"}",
                 },
                 new ProtocolEvent
                 {
@@ -1501,7 +1506,10 @@ public sealed class EfReviewDiagnosticsReaderTests
         var job = await repository.GetByIdWithProtocolsForOverviewAsync(jobId, CancellationToken.None);
         var events = Assert.Single(job!.Protocols).Events.ToDictionary(evt => evt.Name);
 
-        Assert.Equal("{\"workspaceKey\":\"ws-1\"}", events["local_workspace_prepared"].OutputSummary);
+        Assert.Equal("{\"findingId\":\"candidate-1\"}", events[ReviewProtocolEventNames.RepeatedJudgmentDecision].InputTextSample);
+        Assert.Equal(
+            "{\"agreementState\":\"Agreed\",\"recommendedDisposition\":\"Publish\"}",
+            events[ReviewProtocolEventNames.RepeatedJudgmentDecision].OutputSummary);
         Assert.Null(events["ai_call_iter_1"].InputTextSample);
         Assert.Null(events["ai_call_iter_1"].SystemPrompt);
         Assert.Equal(string.Empty, events["ai_call_iter_1"].OutputSummary);
@@ -1510,7 +1518,7 @@ public sealed class EfReviewDiagnosticsReaderTests
         var overview = await new EfReviewDiagnosticsReader(repository, new TestDbContextFactory(options))
             .GetJobProtocolAsync(jobId, false, CancellationToken.None);
         var pass = Assert.Single(overview!.Protocols);
-        Assert.Equal("ws-1", pass.Workspace!.WorkspaceKey);
+        Assert.Equal("candidate-1", pass.RepeatedJudgment!.FindingId);
         var dtos = pass.Events.ToDictionary(evt => evt.Name);
         Assert.Contains("omitted from the overview", dtos["ai_call_iter_1"].OutputSummary, StringComparison.Ordinal);
         Assert.Equal("partial output", dtos["ai_call_iter_2"].OutputSummary);

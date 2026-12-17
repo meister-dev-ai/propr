@@ -512,7 +512,6 @@ public sealed class ReviewContextBuilderTests
     {
         var reuse = new ReviewJobReuse(this.jobs, Substitute.For<IReviewPrScanWatermarkStore>(), NullLogger.Instance, this.providers);
         return new ReviewContextBuilder(
-            this.jobs,
             reuse,
             this.providers,
             this.connections,
