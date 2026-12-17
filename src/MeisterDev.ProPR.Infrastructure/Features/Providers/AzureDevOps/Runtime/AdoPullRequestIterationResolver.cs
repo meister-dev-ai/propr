@@ -14,6 +14,7 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Runtime
 public sealed partial class AdoPullRequestIterationResolver(
     VssConnectionFactory connectionFactory,
     IClientScmConnectionRepository connectionRepository,
+    IScmProviderPolicies providerPolicies,
     ILogger<AdoPullRequestIterationResolver> logger) : IPullRequestIterationResolver
 {
     /// <inheritdoc />
@@ -35,6 +36,7 @@ public sealed partial class AdoPullRequestIterationResolver(
             organizationUrl,
             clientId,
             connectionRepository,
+            providerPolicies.ConnectionConfigurationPolicies,
             ct);
 
         if (provider != ScmProvider.AzureDevOps)

@@ -25,7 +25,7 @@ public sealed class ProviderCompatibilityResolutionTests
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ProviderResolutionUtilities.ResolveProviderAsync(
                 "https://scm.example/path", clientId, repository,
-                CancellationToken.None, ambiguityContext: context));
+                LocalScmPolicies.Policies.ConnectionConfigurationPolicies, CancellationToken.None, context));
 
         Assert.Equal(
             $"Multiple active SCM providers share host https://scm.example for client {clientId}. The {context} provider is ambiguous.", exception.Message);
@@ -41,7 +41,8 @@ public sealed class ProviderCompatibilityResolutionTests
 
         Assert.Equal(
             ScmProvider.GitLab,
-            await ProviderResolutionUtilities.ResolveProviderAsync("https://dev.azure.com/org", clientId, repository, CancellationToken.None));
+            await ProviderResolutionUtilities.ResolveProviderAsync(
+                "https://dev.azure.com/org", clientId, repository, LocalScmPolicies.Policies.ConnectionConfigurationPolicies, CancellationToken.None));
     }
 
     [Fact]
@@ -56,7 +57,7 @@ public sealed class ProviderCompatibilityResolutionTests
 
         Assert.Equal(
             ScmProvider.GitHub,
-            await ProviderResolutionUtilities.ResolveProviderAsync("https://scm.example/path", clientId, repository, CancellationToken.None, [policy]));
+            await ProviderResolutionUtilities.ResolveProviderAsync("https://scm.example/path", clientId, repository, [policy], CancellationToken.None));
         policy.Received(1).MatchesCompatibilityScope("https://scm.example/path");
     }
 
@@ -71,13 +72,13 @@ public sealed class ProviderCompatibilityResolutionTests
         Assert.Equal(
             ScmProvider.AzureDevOps,
             await ProviderResolutionUtilities.ResolveProviderAsync(
-                scope, clientId, repository, CancellationToken.None, LocalScmPolicies.ConfigurationPolicies));
+                scope, clientId, repository, LocalScmPolicies.Policies.ConnectionConfigurationPolicies, CancellationToken.None));
     }
 
     [Fact]
     public async Task ProviderlessCompatibilityDefaultDoesNotParseTheSource()
     {
-        Assert.Equal(ScmProvider.AzureDevOps, await ProviderResolutionUtilities.ResolveProviderAsync("invalid", null, null, CancellationToken.None));
+        Assert.Equal(ScmProvider.AzureDevOps, await ProviderResolutionUtilities.ResolveProviderAsync("invalid", null, null, [], CancellationToken.None));
     }
 
     private static ClientScmConnectionDto Connection(Guid clientId, ScmProvider provider) =>

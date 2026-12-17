@@ -8,9 +8,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using MeisterDev.ProPR.Infrastructure.Features.ProviderSupport;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using MeisterDev.ProPR.Application.Features.Clients.Models;
 
@@ -20,23 +18,10 @@ namespace MeisterDev.ProPR.Infrastructure.Repositories;
 public sealed class ClientScmConnectionRepository(
     MeisterProPRDbContext dbContext,
     ISecretProtectionCodec secretProtectionCodec,
+    IScmProviderPolicies providerPolicies,
     IProviderActivationService? providerActivationService = null,
-    IDbContextFactory<MeisterProPRDbContext>? contextFactory = null,
-    IEnumerable<IScmConnectionConfigurationPolicy>? connectionPolicies = null,
-    IEnumerable<IReviewSourcePolicy>? sourcePolicies = null) : IClientScmConnectionRepository
+    IDbContextFactory<MeisterProPRDbContext>? contextFactory = null) : IClientScmConnectionRepository
 {
-    private readonly IReadOnlyDictionary<ScmProvider, IScmConnectionConfigurationPolicy> _connectionPolicies =
-        (connectionPolicies ?? ScmLocalPolicyFactory.CreateConfigurationPolicies()).ToDictionary(policy => policy.Provider);
-
-    private readonly IReadOnlyDictionary<ScmProvider, IReviewSourcePolicy> _sourcePolicies =
-        (sourcePolicies ?? ScmLocalPolicyFactory.CreateSourcePolicies()).ToDictionary(policy => policy.Provider);
-
-    private IScmConnectionConfigurationPolicy ConnectionPolicy(ScmProvider provider) =>
-        this._connectionPolicies.TryGetValue(provider, out var policy) ? policy : new UnregisteredScmConnectionConfigurationPolicy(provider);
-
-    private IReviewSourcePolicy SourcePolicy(ScmProvider provider) =>
-        this._sourcePolicies.TryGetValue(provider, out var policy) ? policy : new UnregisteredReviewSourcePolicy(provider);
-
     private const string SecretPurpose = "ClientScmConnectionSecret";
 
     public async Task<IReadOnlyList<ClientScmConnectionDto>> GetOperationalSelectionCandidatesAsync(Guid clientId, CancellationToken ct = default)
@@ -124,7 +109,7 @@ public sealed class ClientScmConnectionRepository(
             return null;
         }
 
-        var selection = this.ConnectionPolicy(host.Provider).PrepareOperationalConnectionSelection(host.HostBaseUrl);
+        var selection = providerPolicies.GetConnectionConfigurationPolicy(host.Provider).PrepareOperationalConnectionSelection(host.HostBaseUrl);
         ClientScmConnectionRecord? record;
         if (selection.ExactHost is not null)
         {
@@ -375,7 +360,7 @@ public sealed class ClientScmConnectionRepository(
             record.EncryptedSecretMaterial = secretProtectionCodec.Protect(NormalizeRequired(secret), SecretPurpose);
         }
 
-        var scopeProjection = this.SourcePolicy(record.Provider).CreateScopeRepointing(previousHostBaseUrl, normalizedHostBaseUrl);
+        var scopeProjection = providerPolicies.GetSourceIdentityPolicy(record.Provider).CreateScopeRepointing(previousHostBaseUrl, normalizedHostBaseUrl);
         if (scopeProjection is not null)
         {
             this.RepointProviderScopes(clientId, connectionId, scopeProjection);
@@ -609,10 +594,10 @@ public sealed class ClientScmConnectionRepository(
     }
 
     private long? NormalizeGitHubAppIdentifier(ScmProvider providerFamily, ScmAuthenticationKind authenticationKind, long? value, string parameterName) =>
-        this.ConnectionPolicy(providerFamily).NormalizePersistedAppIdentifier(authenticationKind, value, parameterName);
+        providerPolicies.GetConnectionConfigurationPolicy(providerFamily).NormalizePersistedAppIdentifier(authenticationKind, value, parameterName);
 
     private string? NormalizeUserName(ScmProvider providerFamily, ScmAuthenticationKind authenticationKind, string? userName) =>
-        this.ConnectionPolicy(providerFamily).NormalizePersistedUserName(authenticationKind, userName);
+        providerPolicies.GetConnectionConfigurationPolicy(providerFamily).NormalizePersistedUserName(authenticationKind, userName);
 
     private async Task PurgeExpiredAuditEntriesAsync(CancellationToken ct)
     {
@@ -740,7 +725,7 @@ public sealed class ClientScmConnectionRepository(
     }
 
     private string NormalizeHostBaseUrl(ScmProvider providerFamily, string hostBaseUrl) =>
-        this.ConnectionPolicy(providerFamily).NormalizeConnectionHost(hostBaseUrl);
+        providerPolicies.GetConnectionConfigurationPolicy(providerFamily).NormalizeConnectionHost(hostBaseUrl);
 
     private static string NormalizeRequired(string value)
     {

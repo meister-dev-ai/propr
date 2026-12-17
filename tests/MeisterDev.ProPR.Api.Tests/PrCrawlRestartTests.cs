@@ -73,7 +73,8 @@ public sealed class PrCrawlRestartTests(PostgresContainerFixture fixture) : IAsy
         await using (var db = new MeisterProPRDbContext(dbOptions))
         {
             // Migrations already applied by PostgresContainerFixture.InitializeAsync().
-            var repo = new JobRepository(db, new TestDbContextFactory(dbOptions), NullLogger<JobRepository>.Instance);
+            var repo = new JobRepository(
+                db, new TestDbContextFactory(dbOptions), NullLogger<JobRepository>.Instance, MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies);
             var job = new ReviewJob(
                 Guid.NewGuid(),
                 clientId,

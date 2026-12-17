@@ -503,7 +503,7 @@ public sealed class ModelEvidenceReviewRegressionTests
             codec.Unprotect(Arg.Any<string>(), Arg.Any<string>()).Returns(call => call.ArgAt<string>(0));
             var gate = Substitute.For<ICodeInsightsCollectionGate>();
             gate.IsCollectionEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
-            this.Observer = new(this.Db, truth, this.Matcher, codec, gate, NullLogger<CodeInsightModelConcernObserver>.Instance, evidenceReader: reader);
+            this.Observer = new(this.Db, truth, this.Matcher, codec, gate, NullLogger<CodeInsightModelConcernObserver>.Instance, reader);
         }
 
         internal ThreadUpdatedEvent Observation(string thread, string text) => new(

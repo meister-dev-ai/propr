@@ -9,6 +9,7 @@ using System.Text;
 using MeisterDev.Ai.Providers.Egress;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -210,6 +211,7 @@ public sealed class ScmProviderEgressCompositionTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddInfrastructureSupport(configuration, environment: null, includeProviderOperationalServices: false);
+        services.AddProvidersModule(configuration);
         services.AddCrawlingModule(configuration);
 
         return services.BuildServiceProvider();

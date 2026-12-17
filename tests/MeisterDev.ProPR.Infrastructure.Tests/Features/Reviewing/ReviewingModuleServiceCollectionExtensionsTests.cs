@@ -5,6 +5,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Infrastructure.AI;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
@@ -23,6 +24,7 @@ public sealed class ReviewingModuleServiceCollectionExtensionsTests
         var configuration = CreateConfiguration();
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         using var provider = services.BuildServiceProvider();
@@ -39,6 +41,7 @@ public sealed class ReviewingModuleServiceCollectionExtensionsTests
         var configuration = CreateConfiguration();
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         using var provider = services.BuildServiceProvider();

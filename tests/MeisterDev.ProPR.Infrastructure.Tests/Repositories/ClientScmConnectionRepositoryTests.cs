@@ -19,6 +19,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Repositories;
 
@@ -37,7 +38,7 @@ public sealed class ClientScmConnectionRepositoryTests : IDisposable
         var activation = NSubstitute.Substitute.For<IProviderActivationService>();
         activation.GetEnabledProvidersAsync(NSubstitute.Arg.Any<CancellationToken>()).Returns(new HashSet<ScmProvider> { ScmProvider.GitHub });
         var codec = NSubstitute.Substitute.For<ISecretProtectionCodec>();
-        var repository = new ClientScmConnectionRepository(this._dbContext, codec, activation);
+        var repository = new ClientScmConnectionRepository(this._dbContext, codec, LocalScmPolicies.Policies, activation);
 
         Assert.Single(await repository.GetByClientIdAsync(client.Id));
         var candidates = await ((IClientScmConnectionRepository)repository).GetOperationalSelectionCandidatesAsync(client.Id);
@@ -57,7 +58,7 @@ public sealed class ClientScmConnectionRepositoryTests : IDisposable
             .UseInMemoryDatabase($"ClientScmConnectionRepositoryTests-{Guid.NewGuid():N}")
             .Options;
         this._dbContext = new MeisterProPRDbContext(options);
-        this._repository = new ClientScmConnectionRepository(this._dbContext, CreateCodec());
+        this._repository = new ClientScmConnectionRepository(this._dbContext, CreateCodec(), LocalScmPolicies.Policies);
     }
 
     public void Dispose()
@@ -372,7 +373,7 @@ public sealed class ClientScmConnectionRepositoryTests : IDisposable
         await using var db = new MeisterProPRDbContext(options);
         var factory = new PooledDbContextFactory<MeisterProPRDbContext>(options);
         var providerActivationService = CreateProviderActivationService(options);
-        var repository = new ClientScmConnectionRepository(db, CreateCodec(), providerActivationService, factory);
+        var repository = new ClientScmConnectionRepository(db, CreateCodec(), LocalScmPolicies.Policies, providerActivationService, factory);
 
         var client = await SeedClientAsync(db);
         db.ProviderActivations.Add(
@@ -672,7 +673,7 @@ public sealed class ClientScmConnectionRepositoryTests : IDisposable
             new MeisterProPRDbContext(options),
             provider.GetRequiredService<IDbContextFactory<MeisterProPRDbContext>>(),
             provider,
-            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.ConfigurationPolicies));
+            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
     }
 
     private static ISecretProtectionCodec CreateCodec()
@@ -683,6 +684,7 @@ public sealed class ClientScmConnectionRepositoryTests : IDisposable
     private sealed class TestScmProviderRegistry : IScmProviderRegistry
     {
         public IScmProviderCompatibilityCodec CompatibilityCodec => throw new NotSupportedException();
+        public IReadOnlyCollection<IScmConnectionConfigurationPolicy> ConnectionConfigurationPolicies => throw new NotSupportedException();
         public IScmIdentityPolicy GetIdentityPolicy(ScmProvider provider) => throw new NotSupportedException();
         public IWebhookIngressPolicy GetWebhookIngressPolicy(ScmProvider provider) => throw new NotSupportedException();
         public ICodeReviewPreparationPolicy GetCodeReviewPreparationPolicy(ScmProvider provider) => throw new NotSupportedException();

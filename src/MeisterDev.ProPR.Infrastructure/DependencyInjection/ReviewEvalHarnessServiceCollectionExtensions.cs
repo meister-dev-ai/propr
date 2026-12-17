@@ -5,15 +5,16 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Application.Services;
-using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.ProCursor.Remote;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
-namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing;
+namespace MeisterDev.ProPR.Infrastructure.DependencyInjection;
 
 /// <summary>
 ///     Composition root helpers for the dedicated review-evaluation harness.
@@ -33,6 +34,9 @@ public static class ReviewEvalHarnessServiceCollectionExtensions
         services.AddSingleton<IClientScmConnectionRepository, NoOpClientScmConnectionRepository>();
         services.AddSingleton<IClientScmScopeRepository, NoOpClientScmScopeRepository>();
         services.AddSingleton<IScmProviderRegistry, NoOpScmProviderRegistry>();
+
+        // Without a database the harness has no stored connection that an adapter could use.
+        services.AddProvidersModule(configuration, includeAdapters: configuration.HasDatabaseConnectionString());
         services.AddReviewingModule(configuration);
 
         services.RemoveAll<ReviewOrchestrationService>();

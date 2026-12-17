@@ -94,7 +94,7 @@ public sealed class ChatConversationStorePostgresTests(PostgresContainerFixture 
         var removed = await this.PreparedCommentAsync(conversation.Id);
         var discarded = await this.PreparedCommentAsync(conversation.Id);
         var open = await this.PreparedCommentAsync(conversation.Id);
-        var drafts = new PullRequestReviewDraftStore(new Contexts(this._dbOptions), this._codec, TimeProvider.System);
+        var drafts = this.DraftStore();
         var review = new PullRequestReviewKey(this._userId, this._clientId, new PullRequestIdentity(ScmProvider.Forgejo, Host, "17", 1));
         var comment = new PullRequestReviewDraftContent(PullRequestCommentAction.Post, "Changed by the user.");
 
@@ -146,7 +146,7 @@ public sealed class ChatConversationStorePostgresTests(PostgresContainerFixture 
     public async Task ACommentIsEitherDiscardedOrInTheReview()
     {
         var conversation = await this.Store().CreateAsync(this.General());
-        var drafts = new PullRequestReviewDraftStore(new Contexts(this._dbOptions), this._codec, TimeProvider.System);
+        var drafts = this.DraftStore();
         var review = new PullRequestReviewKey(this._userId, this._clientId, new PullRequestIdentity(ScmProvider.Forgejo, Host, "17", 1));
         for (var round = 0; round < 20; round++)
         {
@@ -169,7 +169,7 @@ public sealed class ChatConversationStorePostgresTests(PostgresContainerFixture 
         var anchor = new PullRequestLineCommentRequest("r1", "src/cart.ts", PullRequestDiffSide.New, 12);
         var onLine = new PullRequestReviewDraftContent(PullRequestCommentAction.PostLine, "Text", Anchor: anchor);
         var message = await this.PreparedCommentAsync(conversation.Id, onLine);
-        var drafts = new PullRequestReviewDraftStore(new Contexts(this._dbOptions), this._codec, TimeProvider.System);
+        var drafts = this.DraftStore();
         var review = new PullRequestReviewKey(this._userId, this._clientId, new PullRequestIdentity(ScmProvider.Forgejo, Host, "17", 1));
         var general = new PullRequestReviewDraftContent(PullRequestCommentAction.Post, "Changed by the user.");
 
@@ -189,7 +189,7 @@ public sealed class ChatConversationStorePostgresTests(PostgresContainerFixture 
     {
         var conversation = await this.Store().CreateAsync(this.General());
         var message = await this.PreparedCommentAsync(conversation.Id, number: 99);
-        var drafts = new PullRequestReviewDraftStore(new Contexts(this._dbOptions), this._codec, TimeProvider.System);
+        var drafts = this.DraftStore();
         var review = new PullRequestReviewKey(this._userId, this._clientId, new PullRequestIdentity(ScmProvider.Forgejo, Host, "17", 99));
         Assert.NotNull(await drafts.AddFromChatAsync(review, message, new PullRequestReviewDraftContent(PullRequestCommentAction.Post, "Text"), default));
 
@@ -598,6 +598,9 @@ public sealed class ChatConversationStorePostgresTests(PostgresContainerFixture 
             new ChatMessageAppend(turnId, role, ChatMessageStatus.Completed, new ChatMessageContent(text)));
 
     private ChatConversationStore Store() => new(new MeisterProPRDbContext(this._dbOptions), this._codec);
+
+    private PullRequestReviewDraftStore DraftStore() =>
+        new(new Contexts(this._dbOptions), this._codec, new ReviewDraftChatComments(this._codec), TimeProvider.System);
 
     private async Task<Guid> PreparedCommentAsync(Guid conversationId, PullRequestReviewDraftContent? content = null, int number = 1)
     {

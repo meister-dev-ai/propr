@@ -118,7 +118,8 @@ public sealed class ClientReviewTargetsPostgresTests(PostgresContainerFixture fi
                     : review);
             await accepting.SaveChangesAsync();
             var revision = new ReviewRevision("new", "base", null, "new", "base...new");
-            var jobs = new JobRepository(accepting, Substitute.For<IDbContextFactory<MeisterProPRDbContext>>(), NullLogger<JobRepository>.Instance);
+            var jobs = new JobRepository(
+                accepting, Substitute.For<IDbContextFactory<MeisterProPRDbContext>>(), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
             var statuses = Substitute.For<IReviewerThreadStatusFetcher>();
             var memory = Substitute.For<IThreadMemoryService>();
             var scans = Substitute.For<IReviewPrScanRepository>();
@@ -852,7 +853,8 @@ public sealed class ClientReviewTargetsPostgresTests(PostgresContainerFixture fi
             var registry = MeisterDev.ProPR.TestSupport.LocalScmPolicies.CreateRuntimeSubstitute();
             registry.GetReviewSourcePolicy(Arg.Any<ScmProvider>()).Returns(call => ReviewSourcePolicies.Get(call.Arg<ScmProvider>()));
             registry.GetCodeReviewQueryService(ScmProvider.GitHub).Returns(query);
-            var jobs = new JobRepository(admissionContext, Substitute.For<IDbContextFactory<MeisterProPRDbContext>>(), NullLogger<JobRepository>.Instance);
+            var jobs = new JobRepository(
+                admissionContext, Substitute.For<IDbContextFactory<MeisterProPRDbContext>>(), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
             var synchronization = new PullRequestSynchronizationService(
                 MeisterDev.ProPR.TestSupport.LocalScmPolicies.Registry, jobs, NullLogger<PullRequestSynchronizationService>.Instance);
             var handler = new SubmitReviewByCoordinatesHandler(

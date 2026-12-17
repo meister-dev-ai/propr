@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Data;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
@@ -57,6 +58,7 @@ public sealed class ReviewingDiagnosticsServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         var configuration = CreateConfiguration(false);
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -79,6 +81,7 @@ public sealed class ReviewingDiagnosticsServiceCollectionExtensionsTests
         var configuration = CreateConfiguration(false);
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         using var provider = services.BuildServiceProvider();

@@ -1,6 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.TestSupport;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Ports;
 using MeisterDev.ProPR.CodeInsights.Contracts;
@@ -95,7 +96,8 @@ public sealed class ModelEvidenceMaintenanceBoundaryTests
                 .Returns(true);
             this.Maintenance = new(
                 this.Db, gate,
-                new CodeInsightReviewExposureCollector(this.Db, gate, NullLogger<CodeInsightReviewExposureCollector>.Instance), this.Observer, store);
+                new CodeInsightReviewExposureCollector(this.Db, gate, NullLogger<CodeInsightReviewExposureCollector>.Instance),
+                LocalScmPolicies.Policies, this.Observer, store);
         }
 
         internal (ReviewJob Job, CodeInsightPullRequest Aggregate, Guid Connection, CodeInsightHumanConcern[] Concerns) Seed(

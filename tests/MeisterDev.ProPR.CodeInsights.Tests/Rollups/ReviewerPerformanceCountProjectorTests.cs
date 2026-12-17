@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.CodeInsights.Tests.Rollups;
 
@@ -184,7 +185,7 @@ public sealed class ReviewerPerformanceCountProjectorTests
         Assert.Equal(2, rows.Select(row => row.CellKey).Distinct().Count());
         Assert.Equal(2, ReviewerPerformanceDimensions.Coalesce(rows).Count);
         Assert.Equal(6, pr.PerformanceProjectionVersion);
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             new()
             {
                 Grouping = "confidence", Views = [new() { From = DateOnly.FromDateTime(date.UtcDateTime), To = DateOnly.FromDateTime(date.UtcDateTime) }],

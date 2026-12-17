@@ -11,7 +11,6 @@ using MeisterDev.ProPR.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 
 namespace MeisterDev.ProPR.Infrastructure.Repositories;
 
@@ -25,15 +24,12 @@ public sealed class DbClientRegistry(
     MeisterProPRDbContext dbContext,
     IClientScmConnectionRepository connectionRepository,
     IClientReviewerIdentityRepository reviewerIdentityRepository,
+    IScmProviderPolicies providerPolicies,
     Func<ProviderHostRef, ClientScmConnectionCredentialDto, CancellationToken, Task<ReviewerIdentity?>>?
         deriveReviewerIdentityAsync = null,
     ILogger<DbClientRegistry>? logger = null,
-    IDbContextFactory<MeisterProPRDbContext>? contextFactory = null,
-    IEnumerable<IScmIdentityPolicy>? identityPolicies = null) : IClientRegistry
+    IDbContextFactory<MeisterProPRDbContext>? contextFactory = null) : IClientRegistry
 {
-    private readonly IReadOnlyDictionary<ScmProvider, IScmIdentityPolicy> _identityPolicies =
-        (identityPolicies ?? ScmLocalPolicyFactory.CreateIdentityPolicies()).ToDictionary(policy => policy.Provider);
-
     private readonly Func<ProviderHostRef, ClientScmConnectionCredentialDto, CancellationToken, Task<ReviewerIdentity?>>?
         _deriveReviewerIdentityAsync = deriveReviewerIdentityAsync;
 
@@ -79,9 +75,8 @@ public sealed class DbClientRegistry(
             return configuredIdentity;
         }
 
-        if (this._deriveReviewerIdentityAsync is null
-            || !this._identityPolicies.TryGetValue(host.Provider, out var policy)
-            || !policy.CanDeriveAutomaticReviewerIdentity)
+        var policy = providerPolicies.GetIdentityPolicy(host.Provider);
+        if (this._deriveReviewerIdentityAsync is null || !policy.CanDeriveAutomaticReviewerIdentity)
         {
             return null;
         }

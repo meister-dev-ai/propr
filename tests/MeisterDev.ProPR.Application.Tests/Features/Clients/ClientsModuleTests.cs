@@ -6,6 +6,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
 using MeisterDev.ProPR.Infrastructure.Features.Clients;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Repositories;
 using MeisterDev.ProPR.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -72,11 +73,16 @@ public sealed class ClientsModuleTests
             .Build();
 
         services.AddDataProtection();
+        services.AddProvidersModule(configuration);
         services.AddClientsModule(configuration);
 
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IProviderReadinessProfileCatalog));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IProviderReadinessEvaluator));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IProviderOperationalStatusService));
+
+        // The catalog requires the provider rules, which the providers module registers.
+        using var provider = services.BuildServiceProvider();
+        Assert.NotNull(provider.GetRequiredService<IProviderReadinessProfileCatalog>());
     }
 
     private static MeisterProPRDbContext CreateContext()

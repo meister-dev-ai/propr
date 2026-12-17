@@ -4,18 +4,22 @@
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Domain.Enums;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
+using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
+using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Clients;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.DependencyInjection;
 using MeisterDev.ProPR.ProCursor.Contracts.Sources;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Providers;
 
@@ -35,10 +39,15 @@ public sealed class ReviewSourcePolicyTests
     [InlineData("reviewing")]
     [InlineData("crawling")]
     [InlineData("offline")]
-    public void StandaloneModulesExposePurePoliciesWithoutDatabaseConfiguration(string module)
+    public void ModulesExposePurePoliciesWithoutDatabaseConfiguration(string module)
     {
         var services = new ServiceCollection();
         var configuration = new ConfigurationBuilder().Build();
+        if (module != "offline")
+        {
+            services.AddProvidersModule(configuration);
+        }
+
         switch (module)
         {
             case "clients":
@@ -99,7 +108,7 @@ public sealed class ReviewSourcePolicyTests
     [Fact]
     public void Registry_DeclaresLocalReviewPreparationFacet()
     {
-        var registry = MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection.ScmLocalPolicyFactory.CreateRegistry();
+        var registry = LocalScmPolicies.Registry;
         foreach (var provider in Enum.GetValues<ScmProvider>())
         {
             Assert.Equal(provider, registry.GetCodeReviewPreparationPolicy(provider).Provider);
@@ -108,18 +117,16 @@ public sealed class ReviewSourcePolicyTests
     }
 
     [Fact]
-    public void Registry_RejectsDuplicateNativePolicyRegistration()
+    public void Policies_RejectDuplicateNativePolicyRegistration()
     {
         var source = new MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Support.GitHubReviewSourcePolicy();
-        Assert.Throws<ArgumentException>(() => new ScmProviderRegistry(
-            [], [], [], [], [], [], [], [], [], [], [], [],
-            reviewSourcePolicies: [source, source]));
+        Assert.Throws<ArgumentException>(() => new ScmProviderPolicies([source, source], [], [], [], [], LocalScmPolicies.Policies.CompatibilityCodec));
     }
 
     [Fact]
     public void Registry_DeclaresCredentialFreeIdentityFacet()
     {
-        var registry = MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection.ScmLocalPolicyFactory.CreateRegistry();
+        var registry = LocalScmPolicies.Registry;
         foreach (var provider in Enum.GetValues<ScmProvider>())
         {
             Assert.Equal(provider, registry.GetIdentityPolicy(provider).Provider);
@@ -239,6 +246,7 @@ public sealed class ReviewSourcePolicyTests
     private static IReviewSourcePolicy Resolve(ScmProvider provider)
     {
         var services = new ServiceCollection();
+        services.AddScmProviderLocalDeclarations();
         services.AddAzureDevOpsProviderAdapters();
         services.AddGitHubProviderAdapters();
         services.AddGitLabProviderAdapters();

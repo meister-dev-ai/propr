@@ -9,6 +9,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Offline;
 
@@ -24,7 +25,7 @@ public sealed class InMemoryReviewJobLeaseStoreDurationCeilingTests
     [Fact]
     public async Task CompletionBetweenTheDurationCheckAndConditionalFailureEndsRenewalWithoutCancelingCompletion()
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var options = Substitute.For<IOptions<ReviewLeaseOptions>>();
         var store = new InMemoryReviewJobLeaseStore(jobs, options);
         var job = CreateJob();
@@ -92,7 +93,7 @@ public sealed class InMemoryReviewJobLeaseStoreDurationCeilingTests
     [Fact]
     public async Task TryFailWhileProcessing_ForAJobThatAlreadyCompleted_ChangesNothingAndSaysSo()
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var processing = CreateJob();
         var completed = CreateJob();
         await jobs.AddAsync(processing);
@@ -115,7 +116,7 @@ public sealed class InMemoryReviewJobLeaseStoreDurationCeilingTests
     private static async Task<(InMemoryReviewJobLeaseStore Store, InMemoryReviewJobRepository Jobs, ReviewJob Job)>
         CreateClaimedJobAsync(int maxReviewDurationMinutes)
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var store = new InMemoryReviewJobLeaseStore(
             jobs,
             Microsoft.Extensions.Options.Options.Create(new ReviewLeaseOptions { MaxReviewDurationMinutes = maxReviewDurationMinutes }));

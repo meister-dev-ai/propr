@@ -16,15 +16,15 @@ namespace MeisterDev.ProPR.CodeInsights.Persistence;
 /// <summary>Corrects missing historical namespaces from retained jobs without replacing source evidence.</summary>
 internal static class CodeInsightHistoricalSourceQualifier
 {
-    internal static string? CapturedScope(ReviewJob job, IScmProviderRegistry? registry)
+    internal static string? CapturedScope(ReviewJob job, IScmProviderPolicies providerPolicies)
     {
-        if (registry is null || !Enum.IsDefined(job.Provider) || string.IsNullOrWhiteSpace(job.ProjectId)
-            || !Uri.TryCreate(job.OrganizationUrl, UriKind.Absolute, out var source) || source.Scheme is not ("http" or "https"))
+        if (!Enum.IsDefined(job.Provider) || string.IsNullOrWhiteSpace(job.ProjectId)
+                                          || !Uri.TryCreate(job.OrganizationUrl, UriKind.Absolute, out var source) || source.Scheme is not ("http" or "https"))
         {
             return null;
         }
 
-        var policy = registry.GetSourceIdentityPolicy(job.Provider);
+        var policy = providerPolicies.GetSourceIdentityPolicy(job.Provider);
         var capturedPath = policy.SelectCapturedSource(job.OrganizationUrl, job.HostBaseUrl);
         if (!Uri.TryCreate(capturedPath, UriKind.Absolute, out var captured) || captured.Scheme is not ("http" or "https"))
         {
@@ -36,7 +36,7 @@ internal static class CodeInsightHistoricalSourceQualifier
     }
 
     internal static async Task<bool> QualifyAsync(
-        MeisterProPRDbContext db, CodeInsightPullRequest pr, IScmProviderRegistry? registry,
+        MeisterProPRDbContext db, CodeInsightPullRequest pr, IScmProviderPolicies providerPolicies,
         List<CodeInsightFinding> findings, List<CodeInsightMiss> misses, List<CodeInsightReviewExposure> exposures,
         List<CodeInsightHarvestCoverage> coverage, List<CodeInsightThreadEligibility> eligibility, List<ReviewJob> jobs, CancellationToken ct)
     {
@@ -69,7 +69,8 @@ internal static class CodeInsightHistoricalSourceQualifier
             await db.ReviewJobs.AsNoTracking().Where(j => j.ClientId == pr.ClientId && j.RepositoryId == pr.RepositoryId && j.PullRequestId == pr.PullRequestId)
                 .OrderByDescending(j => j.SubmittedAt).ThenBy(j => j.Id).ToListAsync(ct));
 
-        var captured = jobs.Select(j => (j.Id, Scope: CapturedScope(j, registry))).Where(j => j.Scope is not null).ToDictionary(j => j.Id, j => j.Scope!);
+        var captured = jobs.Select(j => (j.Id, Scope: CapturedScope(j, providerPolicies))).Where(j => j.Scope is not null)
+            .ToDictionary(j => j.Id, j => j.Scope!);
         var correctedScopes = await QualifyDirectEvidenceAsync(db, findings, exposures, captured, ct);
         var knownScopes = captured.Values.Concat(findings.Select(f => f.ProviderScope)).Concat(exposures.Select(e => e.ProviderScope))
             .Concat(misses.Select(m => m.ProviderScope)).Concat(coverage.Select(c => c.ProviderScope)).Concat(eligibility.Select(e => e.ProviderScope))

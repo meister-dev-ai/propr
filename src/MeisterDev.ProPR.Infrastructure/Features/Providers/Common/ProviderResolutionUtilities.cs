@@ -3,7 +3,6 @@
 
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 
@@ -13,8 +12,8 @@ internal static class ProviderResolutionUtilities
         string organizationUrl,
         Guid? clientId,
         IClientScmConnectionRepository? connectionRepository,
+        IReadOnlyCollection<IScmConnectionConfigurationPolicy> configurationPolicies,
         CancellationToken ct,
-        IEnumerable<IScmConnectionConfigurationPolicy>? configurationPolicies = null,
         string ambiguityContext = "repository configuration")
     {
         if (!clientId.HasValue || connectionRepository is null)
@@ -38,9 +37,8 @@ internal static class ProviderResolutionUtilities
             return matchingProviders[0];
         }
 
-        var compatibilityProviders = (configurationPolicies ?? ScmLocalPolicyFactory.CreateConfigurationPolicies())
-            .ToDictionary(policy => policy.Provider)
-            .Values.Where(policy => policy.MatchesCompatibilityScope(organizationUrl))
+        var compatibilityProviders = configurationPolicies
+            .Where(policy => policy.MatchesCompatibilityScope(organizationUrl))
             .Select(policy => policy.Provider).ToList();
         var compatibilityProvider = compatibilityProviders.Count == 1 ? compatibilityProviders[0] : (ScmProvider?)null;
 

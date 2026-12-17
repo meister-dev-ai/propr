@@ -24,6 +24,7 @@ using Microsoft.VisualStudio.Services.WebApi;
 using NSubstitute;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Security;
 using MeisterDev.ProPR.ProCursor.Contracts.Sources;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AzureDevOps;
 
@@ -334,7 +335,7 @@ public sealed class AdoDiscoveryServiceTests
         var connectionId = await SeedAzureConnectionAsync(db, clientId, codec, "contoso", "secret-abc");
         var scopeId = await SeedAzureOrganizationScopeAsync(db, clientId, connectionId, "https://dev.azure.com/org");
         var service = new TestableAdoDiscoveryService(
-            new ClientScmConnectionRepository(db, codec),
+            new ClientScmConnectionRepository(db, codec, LocalScmPolicies.Policies),
             new ClientScmScopeRepository(db));
 
         service.SetProjects(
@@ -393,7 +394,7 @@ public sealed class AdoDiscoveryServiceTests
     {
         await using var db = CreateContext();
         var clientId = await SeedClientAsync(db);
-        var repository = new ClientScmConnectionRepository(db, CreateCodec());
+        var repository = new ClientScmConnectionRepository(db, CreateCodec(), LocalScmPolicies.Policies);
         var connection = await repository.AddAsync(
             clientId, ScmProvider.AzureDevOps, "https://dev.azure.com", ScmAuthenticationKind.PersonalAccessToken,
             null, null, "Services PAT", "synthetic-pat", true);
@@ -420,7 +421,7 @@ public sealed class AdoDiscoveryServiceTests
     {
         await using var db = CreateContext();
         var clientId = await SeedClientAsync(db);
-        var repository = new ClientScmConnectionRepository(db, CreateCodec());
+        var repository = new ClientScmConnectionRepository(db, CreateCodec(), LocalScmPolicies.Policies);
         var connection = await repository.AddAsync(
             clientId, ScmProvider.AzureDevOps, "https://dev.azure.com", ScmAuthenticationKind.PersonalAccessToken,
             null, null, "Services PAT", "synthetic-pat", false);

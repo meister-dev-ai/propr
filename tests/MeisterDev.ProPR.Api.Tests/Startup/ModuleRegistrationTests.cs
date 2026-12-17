@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
 using System.Reflection;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Support;
 using Azure.Core;
 using MeisterDev.Ai.Providers.Declaration;
@@ -11,6 +12,7 @@ using MeisterDev.ProPR.Application.DTOs;
 using MeisterDev.ProPR.Application.Features.Budgeting;
 using MeisterDev.ProPR.Application.Features.Chat;
 using MeisterDev.ProPR.Application.Features.Chat.Definitions;
+using MeisterDev.ProPR.Application.Features.PullRequestView;
 using MeisterDev.ProPR.Application.Features.Crawling.Webhooks.Ports;
 using MeisterDev.ProPR.Application.Features.Licensing.Models;
 using MeisterDev.ProPR.Application.Features.Licensing.Ports;
@@ -68,6 +70,7 @@ public sealed class ModuleRegistrationTests
         registry.GetConnectionConfigurationPolicy(configuration.ProviderFamily).Returns(policy);
         services.AddSingleton(registry);
         services.AddSingleton(Substitute.For<IClientScmScopeRepository>());
+        services.AddProvidersModule(CreateConfiguration(false));
         services.AddClientsModule(CreateConfiguration(false));
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -114,6 +117,7 @@ public sealed class ModuleRegistrationTests
             });
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
         services.AddCrawlingModule(configuration);
         services.AddClientsModule(configuration);
@@ -155,6 +159,7 @@ public sealed class ModuleRegistrationTests
         var configuration = CreateConfiguration(false);
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         Assert.NotNull(FindService<IJobRepository>(services));
@@ -170,6 +175,7 @@ public sealed class ModuleRegistrationTests
         var configuration = CreateConfiguration(true);
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         Assert.NotNull(FindService<IFileByFileReviewOrchestrator>(services));
@@ -183,6 +189,7 @@ public sealed class ModuleRegistrationTests
         var configuration = CreateConfiguration(true);
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         Assert.Null(FindService<IReviewWorkflowRunner>(services));
@@ -197,6 +204,7 @@ public sealed class ModuleRegistrationTests
         services.AddDataProtection();
         services.AddSingleton(new VssConnectionFactory(Substitute.For<TokenCredential>()));
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
         services.AddCrawlingModule(configuration);
         services.AddClientsModule(configuration);
@@ -222,6 +230,7 @@ public sealed class ModuleRegistrationTests
         services.AddDataProtection();
         services.AddLogging();
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
         services.AddCrawlingModule(configuration);
         services.AddClientsModule(configuration);
@@ -253,6 +262,7 @@ public sealed class ModuleRegistrationTests
         var environment = new TestHostEnvironment("Testing");
 
         services.AddInfrastructureSupport(configuration, environment);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration, environment);
         services.AddCrawlingModule(configuration, environment);
         services.AddClientsModule(configuration, environment);
@@ -300,6 +310,7 @@ public sealed class ModuleRegistrationTests
         services.AddDataProtection();
         services.AddSingleton(new VssConnectionFactory(Substitute.For<TokenCredential>()));
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
         services.AddCrawlingModule(configuration);
         services.AddClientsModule(configuration);
@@ -325,6 +336,7 @@ public sealed class ModuleRegistrationTests
         var configuration = CreateConfiguration(true);
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         using var provider = services.BuildServiceProvider();
@@ -347,6 +359,7 @@ public sealed class ModuleRegistrationTests
         var configuration = CreateConfiguration(true);
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration, selectedCommentRelevanceFilterId: selectedFilterId);
 
         using var provider = services.BuildServiceProvider();
@@ -484,6 +497,7 @@ public sealed class ModuleRegistrationTests
         services.AddLogging();
         services.AddDataProtection();
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration, includeAdapters: false);
         services.AddProCursorRemoteMode(configuration);
         services.AddSingleton(Substitute.For<IAiConnectionRepository>());
         services.AddSingleton(Substitute.For<ITenantProviderPolicyProvider>());
@@ -556,6 +570,7 @@ public sealed class ModuleRegistrationTests
         services.AddHealthChecks();
         services.AddDataProtection();
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration, includeAdapters: false);
         services.AddProCursorRemoteMode(configuration);
         services.AddSingleton(Substitute.For<IAiConnectionRepository>());
         services.AddSingleton(Substitute.For<ITenantProviderPolicyProvider>());
@@ -591,6 +606,7 @@ public sealed class ModuleRegistrationTests
         services.AddLogging();
         services.AddDataProtection();
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration, includeAdapters: false);
         services.AddLicensingModule(configuration);
 
         // Shared support registers services whose own dependencies come from the modules this test leaves out,
@@ -649,6 +665,7 @@ public sealed class ModuleRegistrationTests
         services.AddLogging();
         services.AddDataProtection();
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration, includeAdapters: false);
         services.AddLicensingModule(configuration);
         services.AddUsageStatisticsModule(configuration);
 
@@ -740,6 +757,26 @@ public sealed class ModuleRegistrationTests
         var refusal = await Assert.ThrowsAsync<ChatUnlicensedException>(() =>
             resolver.ResolveChatRuntimeForUseAsync(Guid.NewGuid(), Guid.NewGuid(), ClientAiModelUse.Chat));
         Assert.Equal(ChatCodes.ChatUnlicensed, refusal.Code);
+    }
+
+    // The store of the review drafts changes the messages of prepared comments through the chat module.
+    [Fact]
+    public void PullRequestViewModule_ResolvesTheStoreOfTheReviewDraftsWithTheChatModuleOnly()
+    {
+        using var provider = ComposeChatModule().BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        Assert.IsType<PullRequestReviewDraftStore>(scope.ServiceProvider.GetRequiredService<IPullRequestReviewDraftStore>());
+
+        var configuration = CreateConfiguration(true);
+        var services = ComposeHostModules(configuration);
+        services.AddPullRequestViewModule(configuration);
+        using var withoutChat = services.BuildServiceProvider();
+        using var scopeWithoutChat = withoutChat.CreateScope();
+
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            scopeWithoutChat.ServiceProvider.GetRequiredService<IPullRequestReviewDraftStore>());
+        Assert.Contains(nameof(IReviewDraftChatComments), failure.Message, StringComparison.Ordinal);
     }
 
     // The worker of the chat turns is a singleton, so the lease store and the event writer open their own contexts, and the
@@ -937,6 +974,7 @@ public sealed class ModuleRegistrationTests
         services.AddDataProtection();
         services.AddSingleton(new VssConnectionFactory(Substitute.For<TokenCredential>()));
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
         services.AddCrawlingModule(configuration);
         services.AddClientsModule(configuration);
@@ -956,6 +994,7 @@ public sealed class ModuleRegistrationTests
         var configuration = CreateConfiguration(true);
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         using var provider = services.BuildServiceProvider();

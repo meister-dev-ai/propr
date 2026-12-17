@@ -3,6 +3,7 @@
 
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.Data;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.UsageReporting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -67,6 +68,7 @@ public sealed class CodeInsightsModuleRegistrationTests
     public void WithoutADatabaseConnectionOnlyTheSettingsAreRegistered()
     {
         var services = new ServiceCollection();
+        services.AddProvidersModule(new ConfigurationBuilder().Build());
         services.AddCodeInsightsModule(new ConfigurationBuilder().Build());
 
         using var provider = services.BuildServiceProvider();
@@ -124,6 +126,7 @@ public sealed class CodeInsightsModuleRegistrationTests
         services.AddDbContext<MeisterProPRDbContext>(options =>
             options.UseInMemoryDatabase("code-insights-module-registration"));
 
+        services.AddProvidersModule(DatabaseConfiguration());
         services.AddCodeInsightsModule(DatabaseConfiguration());
 
         return services.BuildServiceProvider();

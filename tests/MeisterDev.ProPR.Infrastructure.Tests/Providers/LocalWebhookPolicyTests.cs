@@ -36,8 +36,8 @@ public sealed class LocalWebhookPolicyTests
     public void ConflictingLocalIngressDeclarationsRemainRejected()
     {
         var policy = LocalScmPolicies.Registry.GetWebhookIngressPolicy(ScmProvider.GitHub);
-        Assert.Throws<ArgumentException>(() => new MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ScmProviderRegistry(
-            [], [], [], [], [], [], [], [], [], [], [], [], webhookIngressPolicies: [policy, policy]));
+        Assert.Throws<ArgumentException>(() => new MeisterDev.ProPR.Infrastructure.Features.Providers.Common.ScmProviderPolicies(
+            [], [], [], [], [policy, policy], LocalScmPolicies.Policies.CompatibilityCodec));
     }
 
     [Theory]

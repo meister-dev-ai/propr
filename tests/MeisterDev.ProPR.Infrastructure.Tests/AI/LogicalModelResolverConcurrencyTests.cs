@@ -153,6 +153,7 @@ public sealed class LogicalModelResolverConcurrencyTests(PostgresContainerFixtur
             this._scopedContext,
             Substitute.For<IClientScmConnectionRepository>(),
             Substitute.For<IClientReviewerIdentityRepository>(),
+            LocalScmPolicies.Policies,
             contextFactory: contextFactory);
 
         return new LogicalModelResolver(catalog, connections, runtimeFactory, clients, scopeGuard);

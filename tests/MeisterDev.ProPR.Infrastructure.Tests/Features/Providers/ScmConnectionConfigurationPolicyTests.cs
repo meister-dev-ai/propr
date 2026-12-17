@@ -4,6 +4,7 @@
 using MeisterDev.ProPR.Application.Features.Clients.Models;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
+using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Security;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Security;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Security;

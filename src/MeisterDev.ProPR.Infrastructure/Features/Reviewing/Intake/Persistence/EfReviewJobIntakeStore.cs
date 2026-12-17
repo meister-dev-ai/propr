@@ -6,8 +6,6 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Dtos;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Ports;
 using MeisterDev.ProPR.Domain.Entities;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -17,11 +15,8 @@ using Microsoft.EntityFrameworkCore;
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Intake.Persistence;
 
 /// <summary>EF Core implementation of the review-job intake store.</summary>
-public sealed class EfReviewJobIntakeStore(MeisterProPRDbContext dbContext, IEnumerable<IReviewSourcePolicy>? sourcePolicies = null) : IReviewJobIntakeStore
+public sealed class EfReviewJobIntakeStore(MeisterProPRDbContext dbContext, IScmProviderPolicies providerPolicies) : IReviewJobIntakeStore
 {
-    private readonly IReadOnlyDictionary<ScmProvider, IReviewSourcePolicy> _sourcePolicies =
-        (sourcePolicies ?? ScmLocalPolicyFactory.CreateSourcePolicies()).ToDictionary(policy => policy.Provider);
-
     /// <inheritdoc />
     public Task<ReviewJob?> FindActiveJobAsync(
         Guid clientId,
@@ -198,7 +193,7 @@ public sealed class EfReviewJobIntakeStore(MeisterProPRDbContext dbContext, IEnu
     }
 
     private string GetRepositoryIdentityKey(ReviewJob job, string repositoryId, string projectId) =>
-        (this._sourcePolicies.TryGetValue(job.Provider, out var policy) ? policy : new UnregisteredReviewSourcePolicy(job.Provider)).GetRepositoryIdentityKey(
+        providerPolicies.GetSourceIdentityPolicy(job.Provider).GetRepositoryIdentityKey(
             repositoryId, job.RepositoryId, projectId, job.RepositoryProjectPath, job.RepositoryOwnerOrNamespace);
 
     private static int ResolveCompatibilityPullRequestId(SubmitReviewJobRequestDto request)

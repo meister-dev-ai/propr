@@ -6,6 +6,7 @@ using MeisterDev.ProPR.Application.Features.PullRequestView;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
+using MeisterDev.ProPR.Infrastructure.Features.Chat;
 using MeisterDev.ProPR.Infrastructure.Features.PullRequestView;
 using MeisterDev.ProPR.Infrastructure.Services;
 using MeisterDev.ProPR.TestSupport;
@@ -241,7 +242,8 @@ public sealed class PullRequestReviewDraftStorePostgresTests(PostgresContainerFi
 
     private static PullRequestReviewDraftContent General(string text) => new(PullRequestCommentAction.Post, text);
 
-    private PullRequestReviewDraftStore Store() => new(new Contexts(this._dbOptions), this._codec, this._clock);
+    private PullRequestReviewDraftStore Store() =>
+        new(new Contexts(this._dbOptions), this._codec, new ReviewDraftChatComments(this._codec), this._clock);
 
     private async Task<(Guid ClientId, Guid ConnectionId)> ClientAsync()
     {

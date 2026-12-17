@@ -5,12 +5,10 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using MeisterDev.ProPR.Application.Features.Chat;
 using MeisterDev.ProPR.Application.Features.PullRequestView;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
-using MeisterDev.ProPR.Infrastructure.Features.Chat;
 using Microsoft.EntityFrameworkCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.PullRequestView;
@@ -25,6 +23,7 @@ namespace MeisterDev.ProPR.Infrastructure.Features.PullRequestView;
 public sealed class PullRequestReviewDraftStore(
     IDbContextFactory<MeisterProPRDbContext> contexts,
     ISecretProtectionCodec codec,
+    IReviewDraftChatComments chatComments,
     TimeProvider clock) : IPullRequestReviewDraftStore
 {
     private static readonly JsonSerializerOptions ContentJson = new(JsonSerializerDefaults.Web)
@@ -72,24 +71,17 @@ public sealed class PullRequestReviewDraftStore(
         await using var db = await contexts.CreateDbContextAsync(ct).ConfigureAwait(false);
         await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
-        // The update changes nothing and locks the message, so of two requests for the same comment the second one finds the
-        // draft or the decision of the first one.
-        var open = await db.ChatMessages
-            .Where(message => message.Id == chatMessageId &&
-                              message.Role == ChatMessageRole.Tool &&
-                              message.CommentState == null &&
-                              message.Conversation!.UserId == key.UserId &&
-                              message.Conversation.ClientId == key.ClientId)
-            .ExecuteUpdateAsync(set => set.SetProperty(message => message.CommentState, (ChatPreparedCommentState?)null), ct)
-            .ConfigureAwait(false);
-        if (open == 0 || await db.PullRequestReviewDrafts.AnyAsync(draft => draft.Id == chatMessageId, ct).ConfigureAwait(false))
+        // The store locks the message, so of two requests for the same comment the second one finds the draft or the decision
+        // of the first one.
+        if (!await chatComments.TryLockOpenAsync(db, chatMessageId, key.UserId, key.ClientId, ct).ConfigureAwait(false) ||
+            await db.PullRequestReviewDrafts.AnyAsync(draft => draft.Id == chatMessageId, ct).ConfigureAwait(false))
         {
             return null;
         }
 
         // The draft posts to the pull request of the request, so the comment has to belong to the same one.
-        if (await this.PreparedAsync(db, key.UserId, chatMessageId, ct).ConfigureAwait(false) is not { ToolResult.Comment.PullRequest: { } target } ||
-            new PullRequestIdentity(target.Provider, target.HostBaseUrl, target.RepositoryId, target.Number).Key != key.Identity.Key)
+        if (await chatComments.PullRequestOfAsync(db, chatMessageId, key.UserId, ct).ConfigureAwait(false) is not { } target ||
+            target.Key != key.Identity.Key)
         {
             return null;
         }
@@ -193,10 +185,7 @@ public sealed class PullRequestReviewDraftStore(
             .Where(draft => draft.Id == claim.DraftId && draft.ClaimId == claim.ClaimId)
             .ExecuteDeleteAsync(ct)
             .ConfigureAwait(false);
-        await db.ChatMessages
-            .Where(message => message.Id == claim.DraftId)
-            .ExecuteUpdateAsync(set => set.SetProperty(message => message.CommentState, ChatPreparedCommentState.Posted), ct)
-            .ConfigureAwait(false);
+        await chatComments.MarkPostedAsync(db, claim.DraftId, ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
     }
 
@@ -243,42 +232,14 @@ public sealed class PullRequestReviewDraftStore(
 
         // A request can have reserved or posted one of the drafts between the two statements. The message of a reserved draft
         // gets the decision of that request, and the message of a posted one has it already.
-        await db.ChatMessages
-            .Where(message => ids.Contains(message.Id) &&
-                              message.CommentState == null &&
-                              !db.PullRequestReviewDrafts.Any(draft => draft.Id == message.Id))
-            .ExecuteUpdateAsync(set => set.SetProperty(message => message.CommentState, ChatPreparedCommentState.Discarded), ct)
-            .ConfigureAwait(false);
+        await chatComments.MarkDiscardedAsync(db, ids, ct).ConfigureAwait(false);
         return count;
     }
 
-    private async Task<ChatMessageContent?> PreparedAsync(MeisterProPRDbContext db, Guid userId, Guid messageId, CancellationToken ct) =>
-        await db.ChatMessages.Where(message => message.Id == messageId && message.Role == ChatMessageRole.Tool)
-            .Select(message => message.ContentProtected)
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false) is { } text
-            ? ChatMessageContents.Read(codec, text, userId)
-            : null;
-
     // The user can make a comment on lines a general comment. The message then holds no lines any more, so the conversation
     // shows the place of the comment that the user posts. The text stays the one that the model wrote.
-    private async Task KeepPlaceAsync(MeisterProPRDbContext db, Guid userId, Guid messageId, PullRequestReviewDraftContent content, CancellationToken ct)
-    {
-        if (content.Action != PullRequestCommentAction.Post ||
-            await this.PreparedAsync(db, userId, messageId, ct).ConfigureAwait(false) is not
-            {
-                ToolResult: { Comment: { Content.Action: PullRequestCommentAction.PostLine } comment } result
-            } message)
-        {
-            return;
-        }
-
-        var general = comment with { Content = comment.Content with { Action = PullRequestCommentAction.Post, Anchor = null } };
-        var text = ChatMessageContents.Protect(codec, message with { ToolResult = result with { Comment = general } }, userId);
-        await db.ChatMessages.Where(row => row.Id == messageId)
-            .ExecuteUpdateAsync(set => set.SetProperty(row => row.ContentProtected, text), ct)
-            .ConfigureAwait(false);
-    }
+    private Task KeepPlaceAsync(MeisterProPRDbContext db, Guid userId, Guid messageId, PullRequestReviewDraftContent content, CancellationToken ct) =>
+        content.Action == PullRequestCommentAction.Post ? chatComments.MakeGeneralAsync(db, messageId, userId, ct) : Task.CompletedTask;
 
     private static string Purpose(Guid userId) => $"PullRequestReviewDraft:{userId:D}";
 

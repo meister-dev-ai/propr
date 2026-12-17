@@ -55,7 +55,7 @@ public sealed class RunnerFleetMonitorTests(PostgresContainerFixture fixture) : 
         // and passes in isolation.
         await this._dbContext.Clients.Where(c => c.TenantId == TenantId || c.TenantId == OtherTenantId).ExecuteDeleteAsync();
         await this._dbContext.Tenants.Where(t => t.Id == TenantId || t.Id == OtherTenantId).ExecuteDeleteAsync();
-        this._repo = new JobRepository(this._dbContext, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance);
+        this._repo = new JobRepository(this._dbContext, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
         this._offers = new RunnerLeaseOfferStore(this._dbContext);
         RunnerFleetMonitor.ResetHysteresis();
     }

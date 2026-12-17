@@ -1,6 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.TestSupport;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -774,14 +775,14 @@ public sealed class ReviewOverviewProviderTests
                 adapter.Provider.Returns(provider);
                 return adapter;
             }).ToList();
-        var registry = new ScmProviderRegistry([], [], [], [], [], [], [], [], [], [], [], [], adapters);
+        var registry = new ScmProviderRegistry(LocalScmPolicies.Policies, [], [], [], [], [], [], [], [], [], [], [], [], adapters);
         foreach (var adapter in adapters)
         {
             Assert.Same(adapter, registry.GetReviewOverviewProvider(adapter.Provider));
             Assert.Contains("reviewOverview", registry.GetRegisteredCapabilities(adapter.Provider));
         }
 
-        var absent = new ScmProviderRegistry([], [], [], [], [], [], [], [], [], [], [], []);
+        var absent = new ScmProviderRegistry(LocalScmPolicies.Policies, [], [], [], [], [], [], [], [], [], [], [], []);
         Assert.Throws<InvalidOperationException>(() => absent.GetReviewOverviewProvider(ScmProvider.GitHub));
     }
 

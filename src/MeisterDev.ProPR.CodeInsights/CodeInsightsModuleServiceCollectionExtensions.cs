@@ -15,7 +15,6 @@ using MeisterDev.ProPR.CodeInsights.Rollups;
 using MeisterDev.ProPR.CodeInsights.Survival;
 using MeisterDev.ProPR.CodeInsights.Taxonomy;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -41,6 +40,15 @@ public static class CodeInsightsModuleServiceCollectionExtensions
     ///         sweep's handler swallows it, so classification silently never happens.
     ///     </para>
     ///     <para>
+    ///         The observer of human concerns requires <c>IModelReviewEvidenceReader</c>, which the Reviewing module
+    ///         registers. Without that module, the container reports the missing service when it resolves the observer.
+    ///     </para>
+    ///     <para>
+    ///         The readers of the reviewer performance and the historical refresh require the provider rules, and the back-fill
+    ///         of the provider evidence requires the provider registry. The host calls <c>AddProvidersModule</c> to register
+    ///         them.
+    ///     </para>
+    ///     <para>
     ///         Call this after the AI and usage-reporting modules, as <c>Program.cs</c> does. Two tests pin the
     ///         seam: one resolves every classifier from this module, and one asserts that the usage-reporting
     ///         module is where the recorder comes from.
@@ -54,7 +62,6 @@ public static class CodeInsightsModuleServiceCollectionExtensions
         // Bound before the database gate, so the workers resolve their settings even on a host where the rest
         // of the module stays inert. Read from the same flat environment keys the host already documents, so
         // nothing deployed has to change: the options type is how the code reads them, not a new contract.
-        services.AddScmProviderLocalDeclarations();
         services.AddOptions<CodeInsightsOptions>().Configure(options => BindOptions(options, configuration));
 
         if (!configuration.HasDatabaseConnectionString())

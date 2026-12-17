@@ -60,7 +60,7 @@ public sealed class WebhookConfigurationRepositoryTests(PostgresContainerFixture
 
         await this._dbContext.SaveChangesAsync();
 
-        this._configRepo = new EfWebhookConfigurationRepository(this._dbContext);
+        this._configRepo = new EfWebhookConfigurationRepository(this._dbContext, LocalScmPolicies.Policies.CompatibilityCodec);
         this._logRepo = new EfWebhookDeliveryLogRepository(this._dbContext);
     }
 
@@ -108,7 +108,7 @@ public sealed class WebhookConfigurationRepositoryTests(PostgresContainerFixture
             Guid.NewGuid().ToString("N"), "https://host.example", "project", "synthetic-ciphertext", []);
         var activation = Substitute.For<IProviderActivationService>();
         activation.IsEnabledAsync(expected, Arg.Any<CancellationToken>()).Returns(true);
-        var repository = new EfWebhookConfigurationRepository(this._dbContext, activation);
+        var repository = new EfWebhookConfigurationRepository(this._dbContext, LocalScmPolicies.Policies.CompatibilityCodec, activation);
 
         Assert.NotNull(await repository.GetByIdAsync(configuration.Id));
         await activation.Received(1).IsEnabledAsync(expected, Arg.Any<CancellationToken>());
@@ -122,7 +122,7 @@ public sealed class WebhookConfigurationRepositoryTests(PostgresContainerFixture
             this._clientId, providerType,
             Guid.NewGuid().ToString("N"), "https://host.example", "project", "synthetic-ciphertext", []);
         var activation = Substitute.For<IProviderActivationService>();
-        var repository = new EfWebhookConfigurationRepository(this._dbContext, activation);
+        var repository = new EfWebhookConfigurationRepository(this._dbContext, LocalScmPolicies.Policies.CompatibilityCodec, activation);
 
         var error = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => repository.GetByIdAsync(configuration.Id));
         Assert.Equal("providerType", error.ParamName);

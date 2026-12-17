@@ -162,7 +162,7 @@ public sealed class GitHubFailedFileReviewPublicationTests
             }.Build();
         }
 
-        public InMemoryReviewJobRepository Jobs { get; } = new();
+        public InMemoryReviewJobRepository Jobs { get; } = new(LocalScmPolicies.Policies);
 
         public ReviewOrchestrationService Service { get; }
 

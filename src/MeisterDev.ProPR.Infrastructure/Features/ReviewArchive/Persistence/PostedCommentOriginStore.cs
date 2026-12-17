@@ -26,8 +26,8 @@ namespace MeisterDev.ProPR.Infrastructure.Features.ReviewArchive.Persistence;
 /// </remarks>
 public sealed class PostedCommentOriginStore(
     MeisterProPRDbContext dbContext,
-    IDbContextFactory<MeisterProPRDbContext>? contextFactory = null,
-    IScmProviderRegistry? providerRegistry = null) : IPostedCommentOriginStore
+    IScmProviderPolicies providerPolicies,
+    IDbContextFactory<MeisterProPRDbContext>? contextFactory = null) : IPostedCommentOriginStore
 {
     public Task RecordAsync(IReadOnlyList<PostedCommentOriginEntry> entries, CancellationToken ct = default)
     {
@@ -194,14 +194,14 @@ public sealed class PostedCommentOriginStore(
                 {
                     var review = reviewJobs.SingleOrDefault(j => j.Id == origin.JobId);
                     var mention = mentionJobs.SingleOrDefault(j => j.Id == origin.JobId);
-                    if (providerRegistry is null || (review is null) == (mention is null))
+                    if ((review is null) == (mention is null))
                     {
                         unverifiable.Add(origin);
                         continue;
                     }
 
                     var originProvider = review?.Provider ?? mention!.Provider;
-                    var policy = providerRegistry.GetSourceIdentityPolicy(originProvider);
+                    var policy = providerPolicies.GetSourceIdentityPolicy(originProvider);
                     var source = review is not null
                         ? ProviderSourceIdentity.FromReviewJob(review, policy).Value
                         : ProviderSourceIdentity.FromReviewSource(

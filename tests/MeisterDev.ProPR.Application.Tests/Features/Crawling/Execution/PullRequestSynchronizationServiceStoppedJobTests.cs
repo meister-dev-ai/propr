@@ -32,7 +32,7 @@ public sealed class PullRequestSynchronizationServiceStoppedJobTests
     [Fact]
     public async Task SynchronizeAsync_FirstIncrementClientWithAStoppedJobAtAnEarlierHead_QueuesTheNewHead()
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var stopped = await AddJobAsync(jobs, "head-a");
         await jobs.SetStoppedAsync(stopped.Id);
         var sut = CreateService(jobs, new InMemoryPullRequestReviewSuppressionStore(), reviewEveryIncrement: false);
@@ -46,7 +46,7 @@ public sealed class PullRequestSynchronizationServiceStoppedJobTests
     [Fact]
     public async Task SynchronizeAsync_FirstIncrementClientWithACompletedJobAtAnEarlierHead_SkipsTheNewHead()
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var completed = await AddJobAsync(jobs, "head-a");
         await jobs.SetResultAsync(completed.Id, new ReviewResult("summary", []));
         var sut = CreateService(jobs, new InMemoryPullRequestReviewSuppressionStore(), reviewEveryIncrement: false);
@@ -64,7 +64,7 @@ public sealed class PullRequestSynchronizationServiceStoppedJobTests
     [InlineData(false)]
     public async Task SynchronizeAsync_StoppedJobAtThisHeadWhileThePauseHolds_QueuesNothing(bool reviewEveryIncrement)
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var stopped = await AddJobAsync(jobs, "head-a");
         await jobs.SetStoppedAsync(stopped.Id);
         var suppressions = new InMemoryPullRequestReviewSuppressionStore();
@@ -82,7 +82,7 @@ public sealed class PullRequestSynchronizationServiceStoppedJobTests
     [Fact]
     public async Task SynchronizeAsync_StoppedJobAtThisHeadWithoutAPause_QueuesANewJob()
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var stopped = await AddJobAsync(jobs, "head-a");
         await jobs.SetStoppedAsync(stopped.Id);
         var sut = CreateService(jobs, new InMemoryPullRequestReviewSuppressionStore(), reviewEveryIncrement: true);

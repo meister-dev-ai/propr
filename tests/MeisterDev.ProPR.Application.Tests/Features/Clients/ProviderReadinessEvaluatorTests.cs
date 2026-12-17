@@ -55,7 +55,7 @@ public sealed class ProviderReadinessEvaluatorTests
             this._scopeRepository,
             this._reviewerIdentityRepository,
             this._providerRegistry,
-            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.ConfigurationPolicies));
+            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
 
         var result = await sut.EvaluateAsync(this._clientId, connection, CancellationToken.None);
 
@@ -110,7 +110,7 @@ public sealed class ProviderReadinessEvaluatorTests
             this._scopeRepository,
             this._reviewerIdentityRepository,
             this._providerRegistry,
-            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.ConfigurationPolicies));
+            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
 
         var result = await sut.EvaluateAsync(this._clientId, connection, CancellationToken.None);
 
@@ -135,7 +135,7 @@ public sealed class ProviderReadinessEvaluatorTests
             this._scopeRepository,
             this._reviewerIdentityRepository,
             this._providerRegistry,
-            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.ConfigurationPolicies));
+            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
 
         var result = await sut.EvaluateAsync(this._clientId, connection, CancellationToken.None);
 
@@ -193,7 +193,7 @@ public sealed class ProviderReadinessEvaluatorTests
             this._scopeRepository,
             this._reviewerIdentityRepository,
             this._providerRegistry,
-            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.ConfigurationPolicies));
+            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
 
         var result = await sut.EvaluateAsync(this._clientId, connection, CancellationToken.None);
 
@@ -235,7 +235,7 @@ public sealed class ProviderReadinessEvaluatorTests
             this._scopeRepository,
             this._reviewerIdentityRepository,
             this._providerRegistry,
-            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.ConfigurationPolicies));
+            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
 
         var result = await sut.EvaluateAsync(this._clientId, connection, CancellationToken.None);
 

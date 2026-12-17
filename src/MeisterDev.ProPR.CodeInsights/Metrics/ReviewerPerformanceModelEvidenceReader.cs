@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
+using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
@@ -17,13 +18,13 @@ internal static class ReviewerPerformanceModelEvidenceReader
     private const int MaximumMetadataBytes = 32 * 1024 * 1024;
 
     internal static async Task<ReviewerPerformanceModelEvidence> LoadAsync(
-        MeisterProPRDbContext db,
+        MeisterProPRDbContext db, IScmProviderPolicies providerPolicies,
         IReadOnlyDictionary<Guid, CodeInsightPullRequest> aggregates, IReadOnlyList<ReviewerPerformanceDailyCount> cells,
         DateTimeOffset capturedAt, CancellationToken ct)
     {
         var ids = aggregates.Keys.ToArray();
         var sources = cells.Select(row => new ModelReviewSource(row.ClientId, row.RepositoryId, row.PullRequestId, row.ProviderScope)).Distinct().ToArray();
-        var proof = await new ModelReviewEvidenceReader(db).ReadAsync(sources, capturedAt, ct);
+        var proof = await new ModelReviewEvidenceReader(db, providerPolicies).ReadAsync(sources, capturedAt, ct);
         var bytes = 0L;
         if (db.Database.IsNpgsql() && ids.Length > 0)
         {

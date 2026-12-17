@@ -53,7 +53,7 @@ public sealed class ProviderActivationServiceTests
             db,
             factory,
             serviceProvider,
-            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.ConfigurationPolicies));
+            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
 
         var tasks = Enumerable.Range(0, 6)
             .Select(_ => sut.IsEnabledAsync(ScmProvider.GitHub, CancellationToken.None));
@@ -81,7 +81,7 @@ public sealed class ProviderActivationServiceTests
             db,
             new PooledDbContextFactory<MeisterProPRDbContext>(options),
             serviceProvider,
-            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.ConfigurationPolicies),
+            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies),
             Microsoft.Extensions.Options.Options.Create(
                 new ProviderActivationOptions { DefaultEnabled = new HashSet<ScmProvider> { ScmProvider.AzureDevOps, ScmProvider.GitHub } }));
 
@@ -129,6 +129,7 @@ public sealed class ProviderActivationServiceTests
     private sealed class TestScmProviderRegistry : IScmProviderRegistry
     {
         public IScmProviderCompatibilityCodec CompatibilityCodec => throw new NotSupportedException();
+        public IReadOnlyCollection<IScmConnectionConfigurationPolicy> ConnectionConfigurationPolicies => throw new NotSupportedException();
         public IScmIdentityPolicy GetIdentityPolicy(ScmProvider provider) => throw new NotSupportedException();
         public IWebhookIngressPolicy GetWebhookIngressPolicy(ScmProvider provider) => throw new NotSupportedException();
         public ICodeReviewPreparationPolicy GetCodeReviewPreparationPolicy(ScmProvider provider) => throw new NotSupportedException();

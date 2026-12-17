@@ -7,6 +7,7 @@ using MeisterDev.ProPR.Application.Features.Chat.Definitions;
 using MeisterDev.ProPR.Application.Features.Chat.Tools;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Chat.Persistence;
+using MeisterDev.ProPR.Infrastructure.Features.PullRequestView;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -59,6 +60,7 @@ public static class ChatModuleServiceCollectionExtensions
     public static IServiceCollection AddChatConversationServices(this IServiceCollection services)
     {
         services.AddScoped<IChatConversationStore, ChatConversationStore>();
+        services.AddScoped<IReviewDraftChatComments, ReviewDraftChatComments>();
         services.AddScoped<ChatConversationService>();
         return services;
     }

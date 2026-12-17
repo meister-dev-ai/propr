@@ -81,7 +81,7 @@ public sealed class HistoricalExplicitRequeueTests(PostgresContainerFixture fixt
         await db.SaveChangesAsync();
         var gate = Substitute.For<ICodeInsightsCollectionGate>();
         gate.IsCollectionEnabledAsync(client, Arg.Any<CancellationToken>()).Returns(true);
-        var store = new CodeInsightHistoricalRefreshStore(db, gate, providerRegistry: LocalScmPolicies.Registry);
+        var store = new CodeInsightHistoricalRefreshStore(db, gate, LocalScmPolicies.Policies);
         try
         {
             Assert.Equal(CodeInsightHistoricalRequeueResult.Queued, await store.RequeueAsync(pr.Id, [client], now));

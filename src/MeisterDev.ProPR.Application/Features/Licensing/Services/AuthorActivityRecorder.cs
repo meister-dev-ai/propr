@@ -21,11 +21,8 @@ namespace MeisterDev.ProPR.Application.Features.Licensing.Services;
 public sealed class AuthorActivityRecorder(
     IAuthorActivityRollupStore rollupStore,
     IConfiguredReviewerIdentitySource configuredReviewerIdentities,
-    IEnumerable<IScmIdentityPolicy> identityPolicies) : IAuthorActivityRecorder
+    IScmProviderPolicies providerPolicies) : IAuthorActivityRecorder
 {
-    private readonly IReadOnlyDictionary<ScmProvider, IScmIdentityPolicy> _identityPolicies =
-        identityPolicies.ToDictionary(policy => policy.Provider);
-
     /// <inheritdoc />
     public async Task RecordAsync(
         AuthorActivityObservation observation,
@@ -33,9 +30,8 @@ public sealed class AuthorActivityRecorder(
     {
         ArgumentNullException.ThrowIfNull(observation);
 
-        var nativeFacts = this._identityPolicies.TryGetValue(observation.Host.Provider, out var policy)
-            ? policy.GetAccountFacts(observation.ExternalUserId, observation.Login, observation.DisplayName)
-            : new ScmNativeAccountFacts();
+        var nativeFacts = providerPolicies.GetIdentityPolicy(observation.Host.Provider)
+            .GetAccountFacts(observation.ExternalUserId, observation.Login, observation.DisplayName);
         var excluded = AutomationAuthorPolicy.IsAutomation(observation, nativeFacts)
                        || await this.IsOwnIdentityAsync(observation, cancellationToken).ConfigureAwait(false);
 

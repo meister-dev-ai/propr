@@ -114,9 +114,19 @@ purpose. Native capabilities supply hierarchy descriptors and persistent selecti
 Native calls use credentials for the selected connection. Identity lookup preserves configured scope
 selection and credential ownership.
 
-Native modules register credential-free source, configuration, identity, review-preparation and
-webhook-ingress declarations independently of database and live-adapter registration. Local policy
-availability does not establish runtime capability or provider activation. Persistence and author
+`AddProvidersModule` registers the declarations and the adapters of the four providers, the provider
+registry and the services that select an adapter by provider. The declarations cover source,
+configuration, identity, review preparation and webhook ingress. They use no credentials, and
+`AddProvidersModule` registers them without a database connection as well. A host that composes the
+Clients, Crawling, Reviewing, Licensing or CodeInsights module, or the remote ProCursor mode, calls
+`AddProvidersModule` too. If a host omits the call, the dependency injection container reports a missing
+service when it resolves a class that requires one of these services. `AddProvidersModule` registers the
+provider registry only if a database connection is configured, because the adapters read their connections
+from the database. With `includeAdapters: false` it registers neither the adapters nor the registry. A host
+that needs `IScmProviderRegistry` in one of these cases registers its own implementation, as the review
+evaluation harness does.
+
+Local policy availability does not establish runtime capability or provider activation. Persistence and author
 counting consume only the required pure declarations, without constructing live SCM services.
 Native account facts are inputs to the fixed licensing classifier; they do not configure exclusions
 or change author-count enforcement.

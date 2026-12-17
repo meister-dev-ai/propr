@@ -346,7 +346,8 @@ public sealed class PullRequestViewReviewReaderPostgresTests(PostgresContainerFi
         Assert.Equal(cases.Expected, jobs.ToDictionary(job => job.Summary.JobId, job => job.HasProtocol));
         await using var read = new MeisterProPRDbContext(this._dbOptions);
         var factory = new TestDbContextFactory(this._dbOptions);
-        var diagnostics = new EfReviewDiagnosticsReader(new JobRepository(read, factory, NullLogger<JobRepository>.Instance), factory);
+        var diagnostics = new EfReviewDiagnosticsReader(
+            new JobRepository(read, factory, NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies), factory);
         foreach (var (job, showsProtocol) in cases.Jobs)
         {
             Assert.Equal(showsProtocol, (await diagnostics.GetJobProtocolAsync(job.Id, includeEvents: false))!.Protocols.Count > 0);
@@ -610,7 +611,7 @@ public sealed class PullRequestViewReviewReaderPostgresTests(PostgresContainerFi
                     .Options));
 
     private JobRepository Jobs(MeisterProPRDbContext db) =>
-        new(db, new TestDbContextFactory(this._dbOptions), NullLogger<JobRepository>.Instance);
+        new(db, new TestDbContextFactory(this._dbOptions), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
 
     private async Task<Guid> AddJobAsync(
         Guid clientId,

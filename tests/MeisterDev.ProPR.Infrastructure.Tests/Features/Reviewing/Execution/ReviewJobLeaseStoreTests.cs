@@ -131,7 +131,8 @@ public sealed class ReviewJobLeaseStoreTests(PostgresContainerFixture fixture) :
             await release.Task.WaitAsync(c.ArgAt<CancellationToken>(1));
         });
         var repository = new JobRepository(
-            this._dbContext, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance, authorActivityRecorder: recorder);
+            this._dbContext, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies,
+            authorActivityRecorder: recorder);
         await using var renewalContext = new MeisterProPRDbContext(this._options);
         var store = new ReviewJobLeaseStore(renewalContext, this.CreateRepository(renewalContext), LeaseOptions, NullLogger<ReviewJobLeaseStore>.Instance);
         var time = new FakeTimeProvider();
@@ -1398,7 +1399,8 @@ public sealed class ReviewJobLeaseStoreTests(PostgresContainerFixture fixture) :
         return new JobRepository(
             context,
             new TestDbContextFactory(this._options),
-            NullLogger<JobRepository>.Instance);
+            NullLogger<JobRepository>.Instance,
+            LocalScmPolicies.Policies);
     }
 
     private async Task<ReviewJob> AddPendingJobAsync(int prId = 1, Guid? clientId = null)

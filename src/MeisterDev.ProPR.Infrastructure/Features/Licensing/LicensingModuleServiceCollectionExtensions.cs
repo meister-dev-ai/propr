@@ -17,7 +17,6 @@ using MeisterDev.ProPR.Infrastructure.Features.Licensing.Support;
 using MeisterDev.ProPR.Licensing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
@@ -27,12 +26,14 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Licensing;
 public static class LicensingModuleServiceCollectionExtensions
 {
     /// <summary>Registers the licensing module when database-backed runtime services are available.</summary>
+    /// <remarks>
+    ///     The recorder of the author activity requires the provider rules. The host calls <c>AddProvidersModule</c> to register them.
+    /// </remarks>
     public static IServiceCollection AddLicensingModule(
         this IServiceCollection services,
         IConfiguration configuration,
         IHostEnvironment? environment = null)
     {
-        services.AddScmProviderLocalDeclarations();
         if (!configuration.HasDatabaseConnectionString())
         {
             return services;

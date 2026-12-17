@@ -24,38 +24,9 @@ public sealed partial class FeatureDependencyTests
         "MeisterDev.ProPR.Reviewing",
     ];
 
-    // The references between features that lie in a cycle today. A change may remove an entry, and the test then asks
-    // to remove it from the list. A reference that lies in a cycle and is missing here fails the test.
-    private static readonly HashSet<string> KnownCycleReferences = new(StringComparer.Ordinal)
-    {
-        "Chat -> Licensing",
-        "Chat -> PullRequestView",
-        "Chat -> Reviewing",
-        "Chat -> UsageReporting",
-        "Clients -> Crawling",
-        "Clients -> Licensing",
-        "Clients -> Providers",
-        "Crawling -> Licensing",
-        "Crawling -> Providers",
-        "Licensing -> Providers",
-        "ProCursor -> Crawling",
-        "ProCursor -> Providers",
-        "Providers -> Clients",
-        "Providers -> Crawling",
-        "Providers -> Licensing",
-        "Providers -> ProCursor",
-        "Providers -> PullRequestView",
-        "Providers -> Reviewing",
-        "PullRequestView -> Chat",
-        "PullRequestView -> Licensing",
-        "PullRequestView -> Reviewing",
-        "Reviewing -> Clients",
-        "Reviewing -> Crawling",
-        "Reviewing -> Licensing",
-        "Reviewing -> ProCursor",
-        "Reviewing -> Providers",
-        "UsageReporting -> ProCursor",
-    };
+    // The references between features that lie in a cycle today, in the form "Chat -> PullRequestView". There are none. A
+    // reference that lies in a cycle and is missing here fails the test.
+    private static readonly HashSet<string> KnownCycleReferences = new(StringComparer.Ordinal);
 
     private static readonly Lazy<IReadOnlyList<FeatureReference>> References = new(ReadReferences);
 
@@ -76,10 +47,10 @@ public sealed partial class FeatureDependencyTests
     // any layer. A change may lower a value, and the test then asks to lower the entry. A layer above its entry fails.
     private static readonly Dictionary<string, LayerBaseline> KnownLayerCycles = new(StringComparer.Ordinal)
     {
-        { "All", new LayerBaseline(FeaturesInLargestCycle: 9, MutualPairs: 6) },
+        { "All", new LayerBaseline(FeaturesInLargestCycle: 0, MutualPairs: 0) },
         { "Api", new LayerBaseline(FeaturesInLargestCycle: 0, MutualPairs: 0) },
         { "Application", new LayerBaseline(FeaturesInLargestCycle: 0, MutualPairs: 0) },
-        { "Infrastructure", new LayerBaseline(FeaturesInLargestCycle: 9, MutualPairs: 6) },
+        { "Infrastructure", new LayerBaseline(FeaturesInLargestCycle: 0, MutualPairs: 0) },
         { "Reviewing", new LayerBaseline(FeaturesInLargestCycle: 0, MutualPairs: 0) },
     };
 

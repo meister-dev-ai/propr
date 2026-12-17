@@ -37,12 +37,12 @@ public sealed partial class RunnerJobManifestResolver(
     IRepositoryInstructionFetcher instructionFetcher,
     IRepositoryInstructionEvaluator instructionEvaluator,
     ILogger<RunnerJobManifestResolver> logger,
+    IScmProviderRegistry providerRegistry,
     IAiRuntimeResolver? aiRuntimeResolver = null,
     ILogicalModelResolver? logicalModelResolver = null,
     IPromptOverrideService? promptOverrideService = null,
     IBudgetCapsProvider? budgetCapsProvider = null,
     IReviewSpendAccumulator? spendAccumulator = null,
-    IScmProviderRegistry? providerRegistry = null,
     AiReviewOptions? reviewOptions = null,
     ILicensingCapabilityService? licensing = null,
     IReviewJobExecutionStore? executionStore = null,
@@ -153,9 +153,7 @@ public sealed partial class RunnerJobManifestResolver(
             var linkedItems = includeLinkedItems
                 ? await this.DiscoverLinkedItemsAsync(job, request.Conversation, ct)
                 : null;
-            var providerScope = providerRegistry is null
-                ? string.Empty
-                : ProviderSourceIdentity.FromReviewJob(job, providerRegistry.GetSourceIdentityPolicy(job.Provider)).Value;
+            var providerScope = ProviderSourceIdentity.FromReviewJob(job, providerRegistry.GetSourceIdentityPolicy(job.Provider)).Value;
             var sourceConnection = await this.ResolveSourceConnectionAsync(job, ct);
 
             var manifest = new RunnerJobManifest(
@@ -419,7 +417,7 @@ public sealed partial class RunnerJobManifestResolver(
         PullRequest? conversation,
         CancellationToken ct)
     {
-        if (providerRegistry is null || reviewOptions is null || conversation is null)
+        if (reviewOptions is null || conversation is null)
         {
             return null;
         }

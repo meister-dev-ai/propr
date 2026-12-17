@@ -152,7 +152,8 @@ public sealed class EfReviewPrScanRepositoryTests(PostgresContainerFixture fixtu
         {
             Assert.False(await this._dbContext.ReviewPrScans.AnyAsync(scan => scan.ClientId == client));
             var blocks = new BlockedPullRequestStore(this._dbContext, NullLogger<BlockedPullRequestStore>.Instance);
-            var jobs = new JobRepository(this._dbContext, Substitute.For<IDbContextFactory<MeisterProPRDbContext>>(), NullLogger<JobRepository>.Instance);
+            var jobs = new JobRepository(
+                this._dbContext, Substitute.For<IDbContextFactory<MeisterProPRDbContext>>(), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
             Assert.True(
                 await blocks.IsBlockedByProviderCoordinatesAsync(client, ScmProvider.AzureDevOps, "https://dev.azure.com/org", "mixedproject", "repo", 42));
             Assert.Equal(

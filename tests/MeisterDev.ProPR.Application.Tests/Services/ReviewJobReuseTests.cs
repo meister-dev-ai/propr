@@ -11,6 +11,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -74,7 +75,7 @@ public sealed class ReviewJobReuseTests
     [Fact]
     public async Task OverlappingClients_CanQueueTheSameRevisionIndependently()
     {
-        var store = new InMemoryReviewJobRepository();
+        var store = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var first = MakeJob();
         var second = MakeJob(Guid.NewGuid(), Guid.NewGuid());
         await store.AddAsync(first);

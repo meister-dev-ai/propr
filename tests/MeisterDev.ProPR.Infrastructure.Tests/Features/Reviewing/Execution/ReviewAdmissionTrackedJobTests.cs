@@ -40,7 +40,7 @@ public sealed class ReviewAdmissionTrackedJobTests(PostgresContainerFixture fixt
         await this._dbContext.ReviewJobs
             .Where(j => j.OrganizationUrl == FixtureOrganizationUrl)
             .ExecuteDeleteAsync();
-        this._repo = new JobRepository(this._dbContext, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance);
+        this._repo = new JobRepository(this._dbContext, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
     }
 
     public async Task DisposeAsync()

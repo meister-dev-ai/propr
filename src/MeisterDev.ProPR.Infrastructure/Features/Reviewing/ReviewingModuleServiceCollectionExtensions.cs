@@ -22,11 +22,6 @@ using MeisterDev.ProPR.CodeInsights.Contracts;
 using MeisterDev.ProPR.Infrastructure.AI;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Budgeting;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.CommentRelevance;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.DependencyInjection;
@@ -47,7 +42,6 @@ using MeisterDev.ProPR.Infrastructure.Repositories;
 using MeisterDev.ProPR.ProRV.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MeisterDev.ProPR.Infrastructure.Features.ExecutionAuthority;
 using Microsoft.Extensions.Hosting;
@@ -65,13 +59,16 @@ public static class ReviewingModuleServiceCollectionExtensions
     /// <summary>
     ///     Registers Reviewing persistence, orchestration, and diagnostics services.
     /// </summary>
+    /// <remarks>
+    ///     With a database connection, the services of this module require the provider rules and the provider registry. The host
+    ///     calls <c>AddProvidersModule</c> to register them.
+    /// </remarks>
     public static IServiceCollection AddReviewingModule(
         this IServiceCollection services,
         IConfiguration configuration,
         IHostEnvironment? environment = null,
         string? selectedCommentRelevanceFilterId = null)
     {
-        services.AddScmProviderLocalDeclarations();
         var hasDatabase = configuration.HasDatabaseConnectionString();
 
         // Bound before the database gate so the back-fill worker resolves its budget even on a host where the
@@ -91,15 +88,6 @@ public static class ReviewingModuleServiceCollectionExtensions
                 "AI_MEMORY_KEYWORD_SWEEP_INTERVAL_SECONDS",
                 memoryOptions.SweepIntervalSeconds);
         });
-
-        if (hasDatabase)
-        {
-            services.TryAddScoped<IScmProviderRegistry, ScmProviderRegistry>();
-            services.AddAzureDevOpsProviderAdapters();
-            services.AddGitHubProviderAdapters();
-            services.AddGitLabProviderAdapters();
-            services.AddForgejoProviderAdapters();
-        }
 
         services.AddReviewingIntake();
 
@@ -174,8 +162,6 @@ public static class ReviewingModuleServiceCollectionExtensions
             }));
         services.AddReviewingDiagnostics();
         services.AddReviewingThreadMemory();
-        services.TryAddScoped<IRepositoryInstructionFetcher, ProviderRepositoryInstructionFetcher>();
-        services.TryAddScoped<IRepositoryExclusionFetcher, ProviderRepositoryExclusionFetcher>();
         services.TryAddSingleton(sp =>
         {
             var contentRootPath = environment?.ContentRootPath ?? AppContext.BaseDirectory;
@@ -196,7 +182,7 @@ public static class ReviewingModuleServiceCollectionExtensions
         // The provider registry, the logical-model resolver and the exposure collector read the database, so a host
         // without one runs the review without them. Every other collaborator is registered in both cases.
         services.AddScoped<FileReviewer>(sp => new FileReviewer(
-            sp.GetService<IScmProviderRegistry>(),
+            hasDatabase ? sp.GetRequiredService<IScmProviderRegistry>() : sp.GetService<IScmProviderRegistry>(),
             sp.GetRequiredService<ApplicationIAiReviewCore>(),
             sp.GetRequiredService<IProtocolRecorder>(),
             sp.GetRequiredService<IJobRepository>(),
@@ -249,8 +235,6 @@ public static class ReviewingModuleServiceCollectionExtensions
             services.AddScoped<IPostedFindingIndex, PostedFindingIndex>();
         }
 
-        services.TryAddScoped<IReviewerThreadStatusFetcher, ProviderReviewerThreadStatusFetcher>();
-
         // Scoped, so the two execution paths share one notice within a scope and each gets its own across
         // scopes. Nothing is carried between calls, so that is all the notice needs.
         services.AddScoped<IReviewAdmissionNotice, ReviewAdmissionNotice>();
@@ -266,8 +250,6 @@ public static class ReviewingModuleServiceCollectionExtensions
         services.AddTransient<ReviewFileDispatch>();
         services.AddTransient<ReviewedRevisionRecorder>();
         services.AddTransient<ReviewOrchestrationService>();
-
-        services.AddAzureDevOpsReviewingServices(configuration);
 
         if (!string.IsNullOrWhiteSpace(configuration["AI_EVALUATOR_ENDPOINT"]) &&
             !string.IsNullOrWhiteSpace(configuration["AI_EVALUATOR_DEPLOYMENT"]))

@@ -7,6 +7,7 @@ using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.CodeInsights.Tests.Metrics;
 
@@ -64,7 +65,7 @@ public sealed class ReviewerPerformanceScopedPopulationTests
         db.Add(Cell(pr, outcome, providerScope));
         await db.SaveChangesAsync();
 
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(mode, pr), [pr.ClientId]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(mode, pr), [pr.ClientId]);
         var point = Point(result, mode, pr);
 
         Assert.Equal(1, point.Coverage!.CandidatePullRequests);
@@ -87,7 +88,7 @@ public sealed class ReviewerPerformanceScopedPopulationTests
         db.Add(Cell(pr, outcome, providerScope));
         await db.SaveChangesAsync();
 
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(mode, pr), [pr.ClientId]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(mode, pr), [pr.ClientId]);
         var point = Point(result, mode, pr);
         var provisional = outcome == "missProvisional";
 
@@ -129,7 +130,7 @@ public sealed class ReviewerPerformanceScopedPopulationTests
             query = query with { Breakdown = new("repository", "client", Date) };
         }
 
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(query, [pr.ClientId]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(query, [pr.ClientId]);
         var point = Point(result, mode, pr);
 
         Assert.Equal(1, point.Coverage!.CandidatePullRequests);
@@ -150,7 +151,7 @@ public sealed class ReviewerPerformanceScopedPopulationTests
         db.AddRange(Cell(pr, "missProvisional", "\u00A0\u2003"), Cell(pr, "collectionUnknown", "\u00A0\u2003"));
         await db.SaveChangesAsync();
 
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(mode, pr), [pr.ClientId]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(mode, pr), [pr.ClientId]);
         var point = Point(result, mode, pr);
 
         Assert.Equal(1, point.Coverage!.CandidatePullRequests);
@@ -181,7 +182,7 @@ public sealed class ReviewerPerformanceScopedPopulationTests
             query = query with { Views = [query.Views[0] with { ClientIds = [pr.ClientId] }] };
         }
 
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(query, [pr.ClientId, other.ClientId]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(query, [pr.ClientId, other.ClientId]);
         var point = Point(result, mode, pr);
 
         Assert.Equal(1, point.Coverage!.CandidatePullRequests);
@@ -199,7 +200,7 @@ public sealed class ReviewerPerformanceScopedPopulationTests
         db.AddRange(Cell(pr, "collectionComplete", KnownScope + " "), Cell(pr, "positive", KnownScope + " "));
         await db.SaveChangesAsync();
 
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var combined = await reader.QueryAsync(Query("combined", pr), [pr.ClientId]);
         var filtered = await reader.QueryAsync(Query("filter", pr), [pr.ClientId]);
 

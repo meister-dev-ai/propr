@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using System.Text;
 using System.Text.Json;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.CodeInsights.Tests.Metrics;
 
@@ -41,7 +42,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
             });
         await db.SaveChangesAsync();
 
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(), [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(), [Client]);
 
         Assert.Equal(expectedPending, result.Views[0].Evidence.PendingSourceAggregates);
     }
@@ -52,7 +53,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         await using var db = Db();
         db.ReviewerPerformanceDailyCounts.AddRange(Cell(1, 3), Cell(2, 7));
         await db.SaveChangesAsync();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var query = Query() with { Views = [new() { From = new(2026, 9, 1), To = new(2026, 9, 2), Types = ["logic-error", "concurrency"] }] };
         var cumulative = await reader.QueryAsync(query, [Client]);
         var period = await reader.QueryAsync(query with { Aggregation = "period" }, [Client]);
@@ -74,7 +75,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         db.ReviewerPerformanceDailyCounts.Add(miss);
         await db.SaveChangesAsync();
         var query = Query() with { Views = [new() { From = new(2026, 9, 1), To = new(2026, 9, 2), Types = ["concurrency"] }] };
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(query, [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(query, [Client]);
         var point = result.Views[0].Series[0].Points[0];
         Assert.NotNull(point.OverallPrecision!.Summary);
         Assert.Null(point.Score.Summary.F1);
@@ -87,7 +88,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         await using var db = Db();
         db.ReviewerPerformanceDailyCounts.Add(Cell(1, 3));
         await db.SaveChangesAsync();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var empty = Query() with { Views = [new() { From = new(2026, 9, 1), To = new(2026, 9, 2), ClientIds = [] }] };
         Assert.All((await reader.QueryAsync(empty, [Client])).Views[0].Series[0].Points, point => Assert.Null(point.OverallPrecision!.Summary));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => reader.QueryAsync(
@@ -102,7 +103,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         await db.SaveChangesAsync();
         var query = Query();
         query = query with { Views = [query.Views[0], query.Views[0]] };
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(query, [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(query, [Client]);
         Assert.Equal(result.Views[0].Series[0].Points[0].Score.Scenarios, result.Views[1].Series[0].Points[0].Score.Scenarios);
         Assert.Equal(162, result.PremiseIds.Count);
     }
@@ -111,7 +112,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
     public async Task OversizedWindowsAndUnsupportedDimensionsAreRefused()
     {
         await using var db = Db();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         await Assert.ThrowsAsync<ArgumentException>(() => reader.QueryAsync(
             Query() with { Views = [new() { From = new(2020, 1, 1), To = new(2026, 1, 1) }] }, [Client]));
         await Assert.ThrowsAsync<ArgumentException>(() => reader.QueryAsync(Query() with { Grouping = "invented" }, [Client]));
@@ -130,7 +131,8 @@ public sealed class ReviewerPerformanceRangeReaderTests
         later.ModelId = "later";
         db.AddRange(early, later);
         await db.SaveChangesAsync();
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query() with { Grouping = "model", Aggregation = "period" }, [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
+            Query() with { Grouping = "model", Aggregation = "period" }, [Client]);
         var series = result.Views[0].Series.Single(row => row.Label == "early");
         Assert.NotNull(series.Points[0].OverallPrecision!.Summary);
         Assert.Null(series.Points[1].OverallPrecision!.Summary);
@@ -144,7 +146,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         db.AddRange(Cell(1, 3), Cell(2, 7));
         await db.SaveChangesAsync();
         var query = Query() with { Aggregation = "period", Breakdown = new("type", "qualifier", new(2026, 9, 1)) };
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(query, [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(query, [Client]);
         Assert.All(result.Views[0].Breakdown, cell => Assert.Equal(3, cell.Measurement.OverallPrecision!.Counts.Outcomes.Positive));
         Assert.All(result.Views[0].Breakdown, cell => Assert.Equal(result.Views[0].Series[0].Points[0].WindowTo, cell.Measurement.WindowTo));
         var unclassified = Cell(1, 2);
@@ -154,7 +156,8 @@ public sealed class ReviewerPerformanceRangeReaderTests
         var filtered = Query() with { Views = [new() { From = new(2026, 9, 1), To = new(2026, 9, 2), Types = ["unclassified"] }] };
         Assert.Equal(
             2,
-            (await new ReviewerPerformanceRangeReader(db).QueryAsync(filtered, [Client])).Views[0].Series[0].Points[0].OverallPrecision!.Counts.Outcomes
+            (await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(filtered, [Client])).Views[0].Series[0].Points[0]
+            .OverallPrecision!.Counts.Outcomes
             .Positive);
     }
 
@@ -172,7 +175,8 @@ public sealed class ReviewerPerformanceRangeReaderTests
         miss.Outcome = "missActed";
         db.AddRange(finding, coverage, miss);
         await db.SaveChangesAsync();
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query() with { Breakdown = new("repository", "type", new(2026, 9, 1)) }, [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
+            Query() with { Breakdown = new("repository", "type", new(2026, 9, 1)) }, [Client]);
         Assert.All(result.Views[0].Breakdown, cell => Assert.Contains("miss-provider-scope-unavailable", cell.Measurement.UnavailableReasons));
         Assert.All(result.Views[0].Breakdown, cell => Assert.Null(cell.Measurement.Score.Summary.F1));
     }
@@ -228,7 +232,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         };
         var query = Query() with { Views = [Query().Views[0] with { Repositories = selectors }] };
 
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(query, [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(query, [Client]);
 
         var point = Assert.Single(result.Views[0].Series).Points[0];
         Assert.Equal(expectedPositive, point.OverallPrecision!.Counts.Outcomes.Positive);
@@ -242,7 +246,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         await using var db = Db();
         db.Add(Cell(1, 8));
         await db.SaveChangesAsync();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var query = Query() with { Breakdown = new("type", "qualifier", new(2026, 9, 2)) };
         var result = await reader.QueryAsync(query, [Client]);
         Assert.NotEmpty(result.Views[0].Breakdown);
@@ -264,7 +268,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         third.ModelId = "review";
         db.AddRange(first, third);
         await db.SaveChangesAsync();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var query = Query() with { Grouping = "model", Views = [new() { From = new(2026, 9, 1), To = new(2026, 9, 4) }] };
         var result = await reader.QueryAsync(query, [Client]);
         var points = Assert.Single(result.Views[0].Series).Points;
@@ -295,7 +299,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         scopedMiss.ProviderScope = finding.ProviderScope;
         db.AddRange(finding, coverage, legacyMiss, scopedMiss);
         await db.SaveChangesAsync();
-        var point = (await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(), [Client])).Views[0].Series[0].Points[0];
+        var point = (await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(), [Client])).Views[0].Series[0].Points[0];
         Assert.NotNull(point.OverallPrecision!.Summary);
         Assert.Null(point.Score.Summary.Recall);
         Assert.Null(point.Score.Summary.F1);
@@ -311,7 +315,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         await using var db = Db();
         db.Add(Cell(9, 8));
         await db.SaveChangesAsync();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var query = Query() with { Bucket = bucket, Aggregation = "period", Views = [new() { From = new(2026, 9, 9), To = new(2026, 9, 11) }] };
         var point = (await reader.QueryAsync(query, [Client])).Views[0].Series[0].Points[0];
         var explored = await reader.QueryAsync(query with { Breakdown = new("type", "qualifier", point.Date) }, [Client]);
@@ -330,7 +334,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         await using var db = Db();
         db.Add(Cell(1, 8));
         await db.SaveChangesAsync();
-        var point = (await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(), [Client])).Views[0].Series[0].Points[0];
+        var point = (await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(), [Client])).Views[0].Series[0].Points[0];
         Assert.Equal(0, point.OverallPrecision!.Counts.ActedMisses);
         Assert.All(point.OverallPrecision.Scenarios, scenario => Assert.NotNull(scenario.Precision));
         Assert.All(point.Score.Scenarios, scenario => { Assert.Null(scenario.FalseNegatives); });
@@ -357,7 +361,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         db.AddRange(miss, coverage);
         await db.SaveChangesAsync();
         var other = dimension == "qualifier" ? "type" : "qualifier";
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             Query() with { Grouping = dimension, Breakdown = new(dimension, other, new(2026, 9, 1)) }, [Client]);
         var point = Assert.Single(result.Views[0].Series).Points[0];
         Assert.Equal(2, point.OverallPrecision!.Counts.ActedMisses);
@@ -378,7 +382,7 @@ public sealed class ReviewerPerformanceRangeReaderTests
         finding.LogicalModelName = new string('界', 128);
         db.Add(finding);
         await db.SaveChangesAsync();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var facets = (await reader.QueryAsync(Query(), [Client])).Views[0].Facets;
         var scope = Query().Views[0] with { Repositories = [facets.Repositories[0].Id], Models = [facets.Models[0].Id] };
         var result = await reader.QueryAsync(Query() with { Views = [scope], Breakdown = new("repository", "model", new(2026, 9, 1)) }, [Client]);

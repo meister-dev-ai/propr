@@ -493,7 +493,7 @@ public sealed class TenantReviewLimitsPersistenceTests(PostgresContainerFixture 
 
     private JobRepository CreateRepository(MeisterProPRDbContext context)
     {
-        return new JobRepository(context, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance);
+        return new JobRepository(context, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
     }
 
     private ReviewJobLeaseStore CreateStore(MeisterProPRDbContext context)

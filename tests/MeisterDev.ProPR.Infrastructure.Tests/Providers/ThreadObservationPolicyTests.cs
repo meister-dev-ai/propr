@@ -8,7 +8,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using System.Security.Cryptography;
 using System.Text;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
+using MeisterDev.ProPR.TestSupport;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Support;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.Compatibility;
 
@@ -23,7 +23,7 @@ public sealed class ThreadObservationPolicyTests
     [InlineData(ScmProvider.Forgejo)]
     public void LocalPreparationOwnsCurrentThreadResolution(ScmProvider provider)
     {
-        var registry = ScmLocalPolicyFactory.CreateRegistry();
+        var registry = LocalScmPolicies.Registry;
         var policy = registry.GetCodeReviewPreparationPolicy(provider);
         Assert.Equal(ThreadResolutionIntent.ClaimsFix, policy.InterpretThreadResolution("Fixed"));
         Assert.Equal(ThreadResolutionIntent.Active, policy.InterpretThreadResolution(" Fixed "));
@@ -63,7 +63,7 @@ public sealed class ThreadObservationPolicyTests
     [InlineData(null, ThreadResolutionIntent.Active)]
     public void SavedReadGrammarDoesNotTrimOrAcceptNumericTokens(string? status, ThreadResolutionIntent expected)
     {
-        Assert.Equal(expected, ScmLocalPolicyFactory.CreateRegistry().CompatibilityCodec.DecodeStoredThreadResolution(status));
+        Assert.Equal(expected, LocalScmPolicies.Registry.CompatibilityCodec.DecodeStoredThreadResolution(status));
     }
 
     private static int Hash(string key)

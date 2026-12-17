@@ -5,7 +5,8 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.ProCursor.Remote;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
+using MeisterDev.ProPR.TestSupport;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,6 +19,7 @@ public sealed class ScmCompatibilityCompositionTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddProvidersModule(new ConfigurationBuilder().Build());
         services.AddProCursorRemoteMode(new ConfigurationBuilder().Build());
         var registryResolutions = 0;
         services.AddScoped<IScmProviderRegistry>(_ =>
@@ -38,7 +40,7 @@ public sealed class ScmCompatibilityCompositionTests
     [Fact]
     public void CapturedSyntheticContextIsIndependentFromLiveCapabilityRegistration()
     {
-        var registry = ScmLocalPolicyFactory.CreateRegistry();
+        var registry = LocalScmPolicies.Registry;
         var review = new CodeReviewRef(
             new RepositoryRef(
                 new ProviderHostRef(

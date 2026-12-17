@@ -29,9 +29,7 @@ public sealed class ScmProviderCompatibilityCodec : IScmProviderCompatibilityCod
         string? provider, string? value, string repositoryId) =>
         MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Support.CanonicalSourceProjection.Resolve(provider, value, repositoryId);
 
-    public bool TryFromWebhook(WebhookProviderType provider, out ScmProvider mapped) => TryMapWebhook(provider, out mapped);
-
-    public static bool TryMapWebhook(WebhookProviderType provider, out ScmProvider mapped)
+    public bool TryFromWebhook(WebhookProviderType provider, out ScmProvider mapped)
     {
         ScmProvider? candidate = provider switch
         {

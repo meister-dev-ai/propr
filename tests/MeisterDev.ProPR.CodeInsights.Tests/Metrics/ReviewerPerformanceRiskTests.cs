@@ -8,6 +8,7 @@ using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.CodeInsights.Tests.Metrics;
 
@@ -33,7 +34,7 @@ public sealed class ReviewerPerformanceRiskTests
         var scope = JsonSerializer.Deserialize<ReviewerPerformanceViewQuery>(
             """{"from":"2026-10-01","to":"2026-10-01","confidences":[]}""",
             new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             new()
             {
                 Views = [mode == "group" ? new() { From = date, To = date } : scope],
@@ -71,7 +72,7 @@ public sealed class ReviewerPerformanceRiskTests
 
         await db.SaveChangesAsync();
 
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             new()
             {
                 Views = [new() { From = new DateOnly(2026, 10, 1), To = new DateOnly(2026, 10, 1) }],
@@ -129,7 +130,7 @@ public sealed class ReviewerPerformanceRiskTests
             scope = scope with { Confidences = ["Certain"] };
         }
 
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             new()
             {
                 Views = [scope],

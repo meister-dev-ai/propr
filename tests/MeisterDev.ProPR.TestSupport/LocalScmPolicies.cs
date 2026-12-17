@@ -4,6 +4,7 @@
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using MeisterDev.ProPR.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace MeisterDev.ProPR.TestSupport;
@@ -11,18 +12,19 @@ namespace MeisterDev.ProPR.TestSupport;
 /// <summary>Resolves production native policies without any credential or live adapter registration.</summary>
 public static class LocalScmPolicies
 {
-    public static IScmProviderRegistry Registry { get; } = ScmLocalPolicyFactory.CreateRegistry();
+    private static readonly IServiceProvider Services = new ServiceCollection().AddScmProviderLocalPolicies().BuildServiceProvider();
 
-    public static IEnumerable<IScmConnectionConfigurationPolicy> ConfigurationPolicies =>
-        Enum.GetValues<ScmProvider>().Select(Registry.GetConnectionConfigurationPolicy);
+    /// <summary>The rules of the four providers, as a host registers them.</summary>
+    public static IScmProviderPolicies Policies { get; } = Services.GetRequiredService<IScmProviderPolicies>();
 
-    public static IEnumerable<IScmIdentityPolicy> IdentityPolicies =>
-        Enum.GetValues<ScmProvider>().Select(Registry.GetIdentityPolicy);
+    /// <summary>The registry of a host that registers the rules of the four providers and no adapter.</summary>
+    public static IScmProviderRegistry Registry { get; } = Services.GetRequiredService<IScmProviderRegistry>();
 
     public static IScmProviderRegistry CreateRuntimeSubstitute()
     {
         var registry = Substitute.For<IScmProviderRegistry>();
         registry.CompatibilityCodec.Returns(Registry.CompatibilityCodec);
+        registry.ConnectionConfigurationPolicies.Returns(Registry.ConnectionConfigurationPolicies);
         registry.GetWebhookIngressPolicy(Arg.Any<ScmProvider>()).Returns(call => Registry.GetWebhookIngressPolicy(call.Arg<ScmProvider>()));
         registry.GetConnectionConfigurationPolicy(Arg.Any<ScmProvider>()).Returns(call => Registry.GetConnectionConfigurationPolicy(call.Arg<ScmProvider>()));
         registry.GetIdentityPolicy(Arg.Any<ScmProvider>()).Returns(call => Registry.GetIdentityPolicy(call.Arg<ScmProvider>()));

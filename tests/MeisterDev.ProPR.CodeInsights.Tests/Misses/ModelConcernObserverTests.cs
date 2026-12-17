@@ -10,6 +10,8 @@ using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Events;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Data;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
+using MeisterDev.ProPR.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -42,8 +44,7 @@ public sealed class ModelConcernObserverTests
         var codec = Substitute.For<ISecretProtectionCodec>();
         codec.Protect(Arg.Any<string>(), Arg.Any<string>()).Returns(call => call.ArgAt<string>(0));
         codec.Unprotect(Arg.Any<string>(), Arg.Any<string>()).Returns(call => call.ArgAt<string>(0));
-        var observer = new CodeInsightModelConcernObserver(
-            db, truth, matcher, codec, gate, NullLogger<CodeInsightModelConcernObserver>.Instance, evidenceReader: reader);
+        var observer = new CodeInsightModelConcernObserver(db, truth, matcher, codec, gate, NullLogger<CodeInsightModelConcernObserver>.Instance, reader);
         var first = Observation(false, true) with
         {
             ClientId = ModelOpportunityEvaluatorTests.Source.ClientId,
@@ -99,7 +100,7 @@ public sealed class ModelConcernObserverTests
         secrets.Unprotect(Arg.Any<string>(), Arg.Any<string>()).Returns(call => call.ArgAt<string>(0));
         var observer = new CodeInsightModelConcernObserver(
             db, truth, matcher, secrets, gate, NullLogger<CodeInsightModelConcernObserver>.Instance,
-            evidenceReader: reader);
+            reader);
         var evt = Observation(true, true) with
         {
             ClientId = ModelOpportunityEvaluatorTests.Source.ClientId,
@@ -135,7 +136,7 @@ public sealed class ModelConcernObserverTests
         secrets.Protect(Arg.Any<string>(), Arg.Any<string>()).Returns("protected-discussion");
         var observer = new CodeInsightModelConcernObserver(
             db, truth, Substitute.For<IHumanConcernModelMatcher>(), secrets, gate,
-            NullLogger<CodeInsightModelConcernObserver>.Instance);
+            NullLogger<CodeInsightModelConcernObserver>.Instance, new ModelReviewEvidenceReader(db, LocalScmPolicies.Policies));
         var evt = Observation(reviewerRoot: true, humanReply: true);
         var ack = await observer.ObserveAsync(evt);
         Assert.True(ack.ConcernRetained);
@@ -158,7 +159,7 @@ public sealed class ModelConcernObserverTests
         gate.IsCollectionEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
         var observer = new CodeInsightModelConcernObserver(
             db, truth, Substitute.For<IHumanConcernModelMatcher>(), Substitute.For<ISecretProtectionCodec>(), gate,
-            NullLogger<CodeInsightModelConcernObserver>.Instance);
+            NullLogger<CodeInsightModelConcernObserver>.Instance, new ModelReviewEvidenceReader(db, LocalScmPolicies.Policies));
         var ack = await observer.ObserveAsync(Observation(reviewerRoot: true, humanReply: false));
         Assert.True(ack.ConcernRetained);
         Assert.Empty(db.CodeInsightHumanConcerns);

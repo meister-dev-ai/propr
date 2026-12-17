@@ -1,6 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.TestSupport;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Security.Cryptography;
@@ -37,7 +38,7 @@ public sealed class ReviewerPerformanceReportStoreTests
                 Views = [request.Query.Views[0] with { Impacts = ["High"], Likelihoods = ["Likely"], RiskSeverities = ["High"], Confidences = ["Certain"] }]
             }
         };
-        var store = new ReviewerPerformanceReportStore(db, new(db));
+        var store = new ReviewerPerformanceReportStore(db, new(db, LocalScmPolicies.Policies));
         await store.SaveAsync(request, [client]);
         cell.Impact = FindingImpact.Low;
         cell.Confidence = FindingConfidence.Low;
@@ -58,7 +59,7 @@ public sealed class ReviewerPerformanceReportStoreTests
         db.Add(Cell(client));
         await db.SaveChangesAsync();
         var request = Request([client]);
-        var store = new ReviewerPerformanceReportStore(db, new(db));
+        var store = new ReviewerPerformanceReportStore(db, new(db, LocalScmPolicies.Policies));
         var saved = await store.SaveAsync(request, [client]);
         var row = await db.ReviewerPerformanceReports.SingleAsync();
         var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -101,7 +102,7 @@ public sealed class ReviewerPerformanceReportStoreTests
         var cell = Cell(a);
         db.ReviewerPerformanceDailyCounts.Add(cell);
         await db.SaveChangesAsync();
-        var store = new ReviewerPerformanceReportStore(db, new(db));
+        var store = new ReviewerPerformanceReportStore(db, new(db, LocalScmPolicies.Policies));
         var request = Request([a]);
         var saved = await store.SaveAsync(request, [a]);
         cell.Count = 400;
@@ -121,7 +122,7 @@ public sealed class ReviewerPerformanceReportStoreTests
         var b = Guid.NewGuid();
         db.ReviewerPerformanceDailyCounts.AddRange(Cell(a), Cell(b));
         await db.SaveChangesAsync();
-        var store = new ReviewerPerformanceReportStore(db, new(db));
+        var store = new ReviewerPerformanceReportStore(db, new(db, LocalScmPolicies.Policies));
         var request = Request([a, b]);
         await store.SaveAsync(request, [a, b]);
         Assert.Empty(await store.ListAsync([a]));
@@ -139,7 +140,7 @@ public sealed class ReviewerPerformanceReportStoreTests
         var b = Guid.NewGuid();
         db.ReviewerPerformanceDailyCounts.AddRange(Cell(a), Cell(b));
         await db.SaveChangesAsync();
-        var store = new ReviewerPerformanceReportStore(db, new(db));
+        var store = new ReviewerPerformanceReportStore(db, new(db, LocalScmPolicies.Policies));
         var request = Request([a]);
         await store.SaveAsync(request, [a, b]);
         var opened = await store.GetAsync(request.Id, [a]);
@@ -154,7 +155,7 @@ public sealed class ReviewerPerformanceReportStoreTests
         await using var db = Db();
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
-        var store = new ReviewerPerformanceReportStore(db, new(db));
+        var store = new ReviewerPerformanceReportStore(db, new(db, LocalScmPolicies.Policies));
         var mixed = Request([a, b]);
         var onlyB = Request([b]);
         await store.SaveAsync(mixed, [a, b]);
@@ -170,7 +171,7 @@ public sealed class ReviewerPerformanceReportStoreTests
     {
         await using var db = Db();
         var client = Guid.NewGuid();
-        var store = new ReviewerPerformanceReportStore(db, new(db));
+        var store = new ReviewerPerformanceReportStore(db, new(db, LocalScmPolicies.Policies));
         await Assert.ThrowsAsync<ArgumentException>(() => store.SaveAsync(Request([]), [client]));
         var legacy = new ReviewerPerformanceReport { Id = Guid.NewGuid(), Name = "Private name", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) };
         db.Add(legacy);
@@ -184,7 +185,7 @@ public sealed class ReviewerPerformanceReportStoreTests
     {
         await using var db = Db();
         var client = Guid.NewGuid();
-        var store = new ReviewerPerformanceReportStore(db, new(db));
+        var store = new ReviewerPerformanceReportStore(db, new(db, LocalScmPolicies.Policies));
         var request = Request([client]);
         await store.SaveAsync(request, [client]);
         db.ReviewerPerformanceReportClients.RemoveRange(await db.ReviewerPerformanceReportClients.ToListAsync());

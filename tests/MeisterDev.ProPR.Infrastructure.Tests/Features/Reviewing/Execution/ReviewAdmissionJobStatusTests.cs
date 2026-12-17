@@ -33,7 +33,7 @@ public sealed class ReviewAdmissionJobStatusTests(PostgresContainerFixture fixtu
             .Options;
         this._dbContext = new MeisterProPRDbContext(options);
         await this._dbContext.ReviewJobs.ExecuteDeleteAsync();
-        this._repo = new JobRepository(this._dbContext, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance);
+        this._repo = new JobRepository(this._dbContext, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
     }
 
     public async Task DisposeAsync()
@@ -289,7 +289,7 @@ public sealed class ReviewAdmissionJobStatusTests(PostgresContainerFixture fixtu
             .UseNpgsql(fixture.ConnectionString, o => o.UseVector())
             .Options;
         await using var secondContext = new MeisterProPRDbContext(options);
-        var secondRepo = new JobRepository(secondContext, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance);
+        var secondRepo = new JobRepository(secondContext, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
 
         Assert.False(await secondRepo.SetAdmissionRefusedAsync(job.Id, "too large", policyFingerprint: null));
     }

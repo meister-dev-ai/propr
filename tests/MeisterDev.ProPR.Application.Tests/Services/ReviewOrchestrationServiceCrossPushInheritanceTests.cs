@@ -14,6 +14,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
 using Microsoft.Extensions.AI;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Application.Tests.Services;
 
@@ -37,7 +38,7 @@ public partial class ReviewOrchestrationServiceTests
     {
         var (_, _, _, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) = CreateDeps();
         var clientId = Guid.NewGuid();
-        var repo = new InMemoryReviewJobRepository();
+        var repo = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var store = new ReviewJobExecutionStoreAdapter(repo);
         var reviewExecutor = new RecordingReviewOrchestrator(repo);
 
@@ -91,7 +92,7 @@ public partial class ReviewOrchestrationServiceTests
     {
         var (_, _, _, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) = CreateDeps();
         var clientId = Guid.NewGuid();
-        var repo = new InMemoryReviewJobRepository();
+        var repo = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var store = new ReviewJobExecutionStoreAdapter(repo);
         var reviewExecutor = new RecordingReviewOrchestrator(repo);
 
@@ -151,7 +152,7 @@ public partial class ReviewOrchestrationServiceTests
     {
         var (_, _, _, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) = CreateDeps();
         var clientId = Guid.NewGuid();
-        var repo = new InMemoryReviewJobRepository();
+        var repo = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var store = new ReviewJobExecutionStoreAdapter(repo);
         var reviewExecutor = new RecordingReviewOrchestrator(repo);
 
@@ -200,7 +201,7 @@ public partial class ReviewOrchestrationServiceTests
     {
         var (_, _, _, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) = CreateDeps();
         var clientId = Guid.NewGuid();
-        var repo = new InMemoryReviewJobRepository();
+        var repo = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var store = new ReviewJobExecutionStoreAdapter(repo);
         var reviewExecutor = new RecordingReviewOrchestrator(repo);
         reviewExecutor.FailingPaths.Add("src/C.cs");
@@ -234,7 +235,7 @@ public partial class ReviewOrchestrationServiceTests
     {
         var (_, _, _, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) = CreateDeps();
         var clientId = Guid.NewGuid();
-        var repo = new InMemoryReviewJobRepository();
+        var repo = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var store = new ReviewJobExecutionStoreAdapter(repo);
         var reviewExecutor = new RecordingReviewOrchestrator(repo);
         var fetcher = new ScriptedPullRequestFetcher(
@@ -267,7 +268,7 @@ public partial class ReviewOrchestrationServiceTests
     {
         var (_, _, _, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) = CreateDeps();
         var clientId = Guid.NewGuid();
-        var repo = new InMemoryReviewJobRepository();
+        var repo = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var store = new ReviewJobExecutionStoreAdapter(repo);
         var reviewExecutor = new RecordingReviewOrchestrator(repo);
         var fetcher = new ScriptedPullRequestFetcher(
@@ -319,7 +320,7 @@ public partial class ReviewOrchestrationServiceTests
     {
         var (_, _, _, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) = CreateDeps();
         var clientId = Guid.NewGuid();
-        var repo = new InMemoryReviewJobRepository();
+        var repo = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var store = new ReviewJobExecutionStoreAdapter(repo);
         var reviewExecutor = new RecordingReviewOrchestrator(repo);
         var fetcher = new ScriptedPullRequestFetcher(
@@ -352,7 +353,7 @@ public partial class ReviewOrchestrationServiceTests
     {
         var (_, _, _, commentPoster, reviewerManager, clientRegistry, prScanRepository, _, _, logger) = CreateDeps();
         var clientId = Guid.NewGuid();
-        var repo = new InMemoryReviewJobRepository();
+        var repo = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var store = new ReviewJobExecutionStoreAdapter(repo);
         var reviewExecutor = new RecordingReviewOrchestrator(repo);
         var fetcher = new ScriptedPullRequestFetcher(

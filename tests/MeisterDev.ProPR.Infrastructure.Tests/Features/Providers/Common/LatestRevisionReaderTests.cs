@@ -1,6 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.TestSupport;
 using MeisterDev.ProPR.Application.Features.Crawling.Webhooks.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
@@ -186,6 +187,7 @@ public sealed class LatestRevisionReaderTests
         IEnumerable<ICodeReviewQueryService> queryServices)
     {
         return new ScmProviderRegistry(
+            LocalScmPolicies.Policies,
             [],
             [],
             queryServices,

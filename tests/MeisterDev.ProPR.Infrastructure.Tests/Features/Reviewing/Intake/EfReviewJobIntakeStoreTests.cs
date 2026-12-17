@@ -30,7 +30,7 @@ public sealed class EfReviewJobIntakeStoreTests(PostgresContainerFixture fixture
 
         this._dbContext = new MeisterProPRDbContext(options);
         await this._dbContext.ReviewJobs.ExecuteDeleteAsync();
-        this._store = new EfReviewJobIntakeStore(this._dbContext);
+        this._store = new EfReviewJobIntakeStore(this._dbContext, LocalScmPolicies.Policies);
     }
 
     public async Task DisposeAsync()

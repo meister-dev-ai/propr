@@ -4,6 +4,7 @@
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
 using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Diagnostics;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Offline;
 
@@ -19,7 +20,7 @@ public sealed class InMemoryReviewJobRepositoryProtocolTests
     [Fact]
     public async Task ListAndHistory_ReportWhetherTheJobPageHasAProtocolOfAJob()
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var clientId = Guid.NewGuid();
         var cases = InheritedProtocolCases.Create(at => new ReviewJob(Guid.NewGuid(), clientId, "https://dev.azure.com/org", "proj", "repo", 9235, 1)
             { SubmittedAt = at });

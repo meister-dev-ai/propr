@@ -14,7 +14,7 @@ namespace MeisterDev.ProPR.CodeInsights.Metrics;
 internal static class ReviewerPerformanceSourceUrls
 {
     internal static async Task<IReadOnlyDictionary<ReviewerPerformanceSourceKey, string?>> LoadAsync(
-        MeisterProPRDbContext db, List<ReviewerPerformanceDailyCount> cells, IScmProviderRegistry registry, CancellationToken ct)
+        MeisterProPRDbContext db, List<ReviewerPerformanceDailyCount> cells, IScmProviderPolicies providerPolicies, CancellationToken ct)
     {
         var aggregateIds = cells.Select(cell => cell.CodeInsightPullRequestId).Distinct().ToArray();
         var clients = cells.Select(cell => cell.ClientId).Distinct().ToArray();
@@ -59,7 +59,7 @@ internal static class ReviewerPerformanceSourceUrls
             string? link;
             try
             {
-                var policy = registry.GetSourceIdentityPolicy(job.Provider);
+                var policy = providerPolicies.GetSourceIdentityPolicy(job.Provider);
                 var selected = policy.SelectCapturedSource(job.OrganizationUrl, job.HostBaseUrl);
                 if (!SafeUrl(selected, out var captured) || !SafeCoordinates(coordinates, captured))
                 {

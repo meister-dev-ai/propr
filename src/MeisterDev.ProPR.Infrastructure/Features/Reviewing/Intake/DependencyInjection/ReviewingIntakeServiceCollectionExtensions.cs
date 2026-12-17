@@ -32,7 +32,7 @@ public static class ReviewingIntakeServiceCollectionExtensions
             var jobRepository = sp.GetRequiredService<IJobRepository>();
             return jobRepository is InMemoryReviewJobRepository inMemoryRepository
                 ? new OfflineReviewJobIntakeStore(inMemoryRepository)
-                : new EfReviewJobIntakeStore(sp.GetRequiredService<MeisterProPRDbContext>());
+                : new EfReviewJobIntakeStore(sp.GetRequiredService<MeisterProPRDbContext>(), sp.GetRequiredService<IScmProviderPolicies>());
         });
 
         services.AddSingleton<InMemoryBlockedPullRequestStore>();

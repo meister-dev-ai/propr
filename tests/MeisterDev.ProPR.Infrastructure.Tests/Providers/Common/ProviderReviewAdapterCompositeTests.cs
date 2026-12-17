@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Providers.Common;
 
@@ -69,7 +70,7 @@ public sealed class ProviderPullRequestFetcherTests
                     DateTimeOffset.UtcNow),
             ]);
 
-        var sut = new ProviderPullRequestFetcher([azureFetcher, gitLabFetcher], connectionRepository);
+        var sut = new ProviderPullRequestFetcher([azureFetcher, gitLabFetcher], LocalScmPolicies.Policies, connectionRepository);
 
         var result = await sut.FetchAsync(
             "https://gitlab.example.com/acme/platform",
@@ -214,7 +215,7 @@ public sealed class ProviderReviewerThreadStatusFetcherTests
                     DateTimeOffset.UtcNow),
             ]);
 
-        var sut = new ProviderReviewerThreadStatusFetcher([azureFetcher, gitHubFetcher], connectionRepository);
+        var sut = new ProviderReviewerThreadStatusFetcher([azureFetcher, gitHubFetcher], LocalScmPolicies.Policies, connectionRepository);
 
         var result = await sut.GetReviewerThreadStatusesAsync(
             "https://github.example.com/acme/propr",

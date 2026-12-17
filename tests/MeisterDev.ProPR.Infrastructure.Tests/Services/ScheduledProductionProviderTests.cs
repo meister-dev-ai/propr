@@ -16,6 +16,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Clients;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Reviewing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -191,6 +192,7 @@ public sealed class ScheduledProductionProviderTests
         services.AddLogging();
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddCrawlingModule(configuration);
         services.AddClientsModule(configuration);
         services.AddSingleton(connections);

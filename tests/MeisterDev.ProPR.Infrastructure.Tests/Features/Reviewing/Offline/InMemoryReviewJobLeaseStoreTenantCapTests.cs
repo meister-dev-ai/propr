@@ -1,6 +1,7 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
+using MeisterDev.ProPR.TestSupport;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
@@ -23,7 +24,7 @@ public sealed class InMemoryReviewJobLeaseStoreTenantCapTests
     private readonly Guid _cappedTenant = Guid.NewGuid();
     private readonly Guid _cappedClient = Guid.NewGuid();
     private readonly Guid _otherClient = Guid.NewGuid();
-    private readonly InMemoryReviewJobRepository _jobs = new();
+    private readonly InMemoryReviewJobRepository _jobs = new(LocalScmPolicies.Policies);
     private readonly InMemoryReviewJobLeaseStore _store;
 
     public InMemoryReviewJobLeaseStoreTenantCapTests()

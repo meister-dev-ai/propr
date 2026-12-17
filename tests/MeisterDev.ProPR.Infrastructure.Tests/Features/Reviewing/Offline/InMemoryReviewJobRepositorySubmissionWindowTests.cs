@@ -6,6 +6,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
 using MeisterDev.ProPR.Application.Interfaces;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Offline;
 
@@ -22,7 +23,9 @@ public sealed class InMemoryReviewJobRepositorySubmissionWindowTests
         var policy = Substitute.For<IReviewSourcePolicy>();
         policy.GetRepositoryIdentityKey(default!, default!, default!, default, default).ReturnsForAnyArgs("same-repository");
         policy.Provider.Returns(ScmProvider.AzureDevOps);
-        var repository = new InMemoryReviewJobRepository([policy]);
+        var policies = Substitute.For<IScmProviderPolicies>();
+        policies.GetSourceIdentityPolicy(ScmProvider.AzureDevOps).Returns(policy);
+        var repository = new InMemoryReviewJobRepository(policies);
         var clientId = Guid.NewGuid();
         var first = new ReviewJob(Guid.NewGuid(), clientId, OrganizationUrl, "project", "native", 42, 1);
         var alias = new ReviewJob(Guid.NewGuid(), clientId, OrganizationUrl, "project", "alias", 42, 1);
@@ -34,7 +37,7 @@ public sealed class InMemoryReviewJobRepositorySubmissionWindowTests
 
     private const string OrganizationUrl = "https://dev.azure.com/org";
 
-    private readonly InMemoryReviewJobRepository _jobs = new();
+    private readonly InMemoryReviewJobRepository _jobs = new(LocalScmPolicies.Policies);
 
     [Fact]
     public async Task GetSubmissionWindowAsync_LeavesOutJobsThatMadeNoModelCall()

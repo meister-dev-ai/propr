@@ -125,7 +125,7 @@ public sealed class EfSkippedReviewJobStoreTests(PostgresContainerFixture fixtur
     }
 
     private JobRepository Jobs(MeisterProPRDbContext db) =>
-        new(db, new TestDbContextFactory(this._dbOptions), NullLogger<JobRepository>.Instance);
+        new(db, new TestDbContextFactory(this._dbOptions), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
 
     private async Task<ReviewJob> AddExecutingJobAsync(JobRepository jobs, int pullRequestId)
     {

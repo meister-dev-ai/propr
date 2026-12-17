@@ -11,7 +11,6 @@ using MeisterDev.ProPR.Application.Features.Crawling.Execution.Models;
 using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
 using MeisterDev.ProPR.CodeInsights.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +24,7 @@ public sealed class ModelEvidenceMaintenance(
     MeisterProPRDbContext db,
     ICodeInsightsCollectionGate gate,
     ICodeInsightReviewExposureCollector exposures,
+    IScmProviderPolicies providerPolicies,
     ICodeInsightModelConcernObserver? concerns = null,
     IDiscussionSynchronizationStore? discussionStore = null,
     ICodeInsightDiscussionBatchFactory? batches = null,
@@ -33,9 +33,6 @@ public sealed class ModelEvidenceMaintenance(
 {
     internal const string ExposureSource = "model-opportunity-v1";
     private TimeSpan RetryCooldown => (options?.CurrentValue ?? new CodeInsightsOptions()).ModelEvidenceRetryCooldown;
-
-    private readonly IReadOnlyDictionary<MeisterDev.ProPR.Domain.Enums.ScmProvider, IReviewSourcePolicy> _policies =
-        ScmLocalPolicyFactory.CreateSourcePolicies().ToDictionary(policy => policy.Provider);
 
     public async Task<int> SweepAsync(int maximumJobs, CancellationToken ct = default)
     {
@@ -51,9 +48,9 @@ public sealed class ModelEvidenceMaintenance(
                 continue;
             }
 
-            var policy = this._policies[job.Provider];
+            var policy = providerPolicies.GetReviewSourcePolicy(job.Provider);
             var scope = ProviderSourceIdentity.FromReviewSource(job.Provider, policy.SelectCapturedSource(job.OrganizationUrl, job.HostBaseUrl), policy).Value;
-            var snapshot = await new ModelReviewEvidenceReader(db).ReadAsync(
+            var snapshot = await new ModelReviewEvidenceReader(db, providerPolicies).ReadAsync(
                 [new(job.ClientId, job.RepositoryId, job.PullRequestId, scope)],
                 (timeProvider ?? TimeProvider.System).GetUtcNow(), ct);
             if (!snapshot.Complete)
@@ -249,7 +246,7 @@ public sealed class ModelEvidenceMaintenance(
         var attempted = false;
         foreach (var source in retained.GroupBy(row => (row.ProviderScope, row.ConnectionId)))
         {
-            var snapshot = await new ModelReviewEvidenceReader(db).ReadAsync(
+            var snapshot = await new ModelReviewEvidenceReader(db, providerPolicies).ReadAsync(
                 [new(key.ClientId, key.RepositoryId, key.PullRequestId, source.Key.ProviderScope, source.Key.ConnectionId)], now, deadline.Token);
             var jobIds = snapshot.Executions.Select(execution => execution.JobId).ToArray();
             var job = await db.ReviewJobs.AsNoTracking().Where(row => jobIds.Contains(row.Id)).OrderBy(row => row.Id)
@@ -259,7 +256,7 @@ public sealed class ModelEvidenceMaintenance(
                 return ModelEvidenceRetryResult.Unreconstructable;
             }
 
-            var policy = this._policies[job.Provider];
+            var policy = providerPolicies.GetReviewSourcePolicy(job.Provider);
             var coordinates = policy.GetCacheCoordinates(job.OrganizationUrl, job.ProjectId);
             var repository = policy.GetCacheCoordinates(job.OrganizationUrl, job.RepositoryId).ProjectKey;
             var target = new PullRequestThreadSnapshotTarget(

@@ -10,7 +10,6 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Runtime;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -224,6 +223,7 @@ public sealed class ThreadPassLatestRevisionTests
             var resolver = new AdoPullRequestIterationResolver(
                 null!,
                 connections,
+                LocalScmPolicies.Policies,
                 NullLogger<AdoPullRequestIterationResolver>.Instance);
             return new Harness(job, resolver, connections);
         }
@@ -275,6 +275,7 @@ public sealed class ThreadPassLatestRevisionTests
         private ThreadPassService CreateService()
         {
             var registry = new ScmProviderRegistry(
+                LocalScmPolicies.Policies,
                 [],
                 [],
                 this._queryServices.Values,
@@ -287,7 +288,6 @@ public sealed class ThreadPassLatestRevisionTests
                 [],
                 [],
                 [],
-                identityPolicies: ScmLocalPolicyFactory.CreateIdentityPolicies(),
                 latestRevisionReaders: [new AdoLatestRevisionReader(this.IterationResolver)]);
 
             return new ThreadPassService(

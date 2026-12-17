@@ -8,8 +8,6 @@ using MeisterDev.ProPR.Application.Features.Admission.Models;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Support;
 using MeisterDev.ProPR.Domain.Entities;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
@@ -19,11 +17,8 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
 /// <summary>
 ///     In-memory <see cref="IJobRepository" /> used by offline review execution.
 /// </summary>
-public sealed class InMemoryReviewJobRepository(IEnumerable<IReviewSourcePolicy>? sourcePolicies = null) : IJobRepository
+public sealed class InMemoryReviewJobRepository(IScmProviderPolicies providerPolicies) : IJobRepository
 {
-    private readonly IReadOnlyDictionary<ScmProvider, IReviewSourcePolicy> _sourcePolicies =
-        (sourcePolicies ?? ScmLocalPolicyFactory.CreateSourcePolicies()).ToDictionary(policy => policy.Provider);
-
     private readonly ConcurrentDictionary<Guid, ReviewJob> _jobs = new();
 
     /// <summary>
@@ -1154,6 +1149,6 @@ public sealed class InMemoryReviewJobRepository(IEnumerable<IReviewSourcePolicy>
     }
 
     private string GetRepositoryIdentityKey(ReviewJob job, string repositoryId, string projectId) =>
-        (this._sourcePolicies.TryGetValue(job.Provider, out var policy) ? policy : new UnregisteredReviewSourcePolicy(job.Provider)).GetRepositoryIdentityKey(
+        providerPolicies.GetSourceIdentityPolicy(job.Provider).GetRepositoryIdentityKey(
             repositoryId, job.RepositoryId, projectId, job.RepositoryProjectPath, job.RepositoryOwnerOrNamespace);
 }

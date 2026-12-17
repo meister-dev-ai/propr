@@ -10,6 +10,7 @@ using MeisterDev.ProPR.CodeInsights.Contracts;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
@@ -98,6 +99,7 @@ public sealed class ReviewingExposureCompositionTests
     private static IServiceCollection CreateIsolatedServices(IAiReviewCore core, IJobRepository repository)
     {
         var moduleServices = new ServiceCollection();
+        moduleServices.AddProvidersModule(new ConfigurationBuilder().Build());
         moduleServices.AddReviewingModule(new ConfigurationBuilder().Build());
         var registration = Assert.Single(moduleServices, descriptor => descriptor.ServiceType == typeof(FileReviewer));
         IServiceCollection services = new ServiceCollection();

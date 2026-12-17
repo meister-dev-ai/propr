@@ -4,6 +4,7 @@
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
@@ -70,6 +71,7 @@ public sealed class ReviewingExecutionServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         using var provider = services.BuildServiceProvider();

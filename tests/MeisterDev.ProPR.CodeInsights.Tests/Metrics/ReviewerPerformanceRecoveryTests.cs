@@ -47,7 +47,7 @@ public sealed class ReviewerPerformanceRecoveryTests
             });
         await db.SaveChangesAsync();
 
-        var response = await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var response = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             new ReviewerPerformanceQuery { Views = [new() { From = new(2026, 10, 1), To = new(2026, 10, 1) }] }, [client]);
 
         Assert.Equal(expected, Assert.Single(response.Views[0].ExclusionCatalog!).RecoveryDisposition);
@@ -111,7 +111,7 @@ public sealed class ReviewerPerformanceRecoveryTests
             });
         await db.SaveChangesAsync();
 
-        var response = await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var response = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             new ReviewerPerformanceQuery { Views = [new() { From = new(2026, 10, 1), To = new(2026, 10, 1) }] }, [client]);
 
         var excluded = Assert.Single(response.Views[0].ExclusionCatalog!);
@@ -151,7 +151,7 @@ public sealed class ReviewerPerformanceRecoveryTests
         await db.SaveChangesAsync();
         var gate = Substitute.For<ICodeInsightsCollectionGate>();
         gate.IsCollectionEnabledAsync(client, Arg.Any<CancellationToken>()).Returns(true);
-        var store = new CodeInsightHistoricalRefreshStore(db, gate, providerRegistry: LocalScmPolicies.Registry);
+        var store = new CodeInsightHistoricalRefreshStore(db, gate, LocalScmPolicies.Policies);
         Assert.Equal(ready.Id, Assert.Single(await store.ClaimAsync(1, now, TimeSpan.FromMinutes(15))).AggregateId);
     }
 
@@ -182,7 +182,7 @@ public sealed class ReviewerPerformanceRecoveryTests
                 ProviderScope = "AzureDevOps:https://ado.example.test/org", BucketDate = new(2026, 10, 1), Outcome = "collectionUnknown", Count = 1,
             });
         await db.SaveChangesAsync();
-        var response = await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var response = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             new ReviewerPerformanceQuery { Views = [new() { From = new(2026, 10, 1), To = new(2026, 10, 1) }] }, [client]);
         Assert.Equal(expected, Assert.Single(response.Views[0].ExclusionCatalog!).RecoveryDisposition);
     }

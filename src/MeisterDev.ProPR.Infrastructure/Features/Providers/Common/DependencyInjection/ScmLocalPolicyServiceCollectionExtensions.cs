@@ -27,6 +27,7 @@ public static class ScmLocalPolicyServiceCollectionExtensions
         services
             .TryAddSingleton<IScmProviderCompatibilityCodec,
                 MeisterDev.ProPR.Infrastructure.Features.Providers.Common.Compatibility.ScmProviderCompatibilityCodec>();
+        services.TryAddSingleton<IScmProviderPolicies, ScmProviderPolicies>();
         services.AddAzureDevOpsLocalPolicies();
         services.AddGitHubLocalPolicies();
         services.AddGitLabLocalPolicies();

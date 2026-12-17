@@ -15,9 +15,9 @@ namespace MeisterDev.ProPR.CodeInsights.Metrics;
 /// <summary>Reads retained joint cells under one consistent database snapshot, without source analysis.</summary>
 public sealed class ReviewerPerformanceRangeReader(
     MeisterProPRDbContext dbContext,
+    IScmProviderPolicies providerPolicies,
     IDbContextFactory<MeisterProPRDbContext>? contextFactory = null,
-    IOptionsMonitor<CodeInsightsOptions>? options = null,
-    IScmProviderRegistry? providerRegistry = null)
+    IOptionsMonitor<CodeInsightsOptions>? options = null)
 {
     public const int MaximumDays = 366;
     public const int MaximumCells = 100_000;
@@ -60,12 +60,8 @@ public sealed class ReviewerPerformanceRangeReader(
             var clients = (scope.ClientIds ?? authorizedClients.ToArray()).ToArray();
             var modelEvidence = scope.Models is not null || query.Grouping == "model" || query.Breakdown is { } breakdown
                 && breakdown.ViewIndex == viewIndex && (breakdown.Rows == "model" || breakdown.Columns == "model");
-            var snapshot = await ReviewerPerformanceCellReader.LoadAsync(db, scope, clients, ct, modelEvidence, captured, modelRetryCooldown);
-            if (providerRegistry is not null)
-            {
-                snapshot = snapshot with { SourceUrls = await ReviewerPerformanceSourceUrls.LoadAsync(db, snapshot.Cells, providerRegistry, ct) };
-            }
-
+            var snapshot = await ReviewerPerformanceCellReader.LoadAsync(db, providerPolicies, scope, clients, ct, modelEvidence, captured, modelRetryCooldown);
+            snapshot = snapshot with { SourceUrls = await ReviewerPerformanceSourceUrls.LoadAsync(db, snapshot.Cells, providerPolicies, ct) };
             views.Add(ReviewerPerformanceViewBuilder.Build(query, scope, viewIndex, clients, snapshot, policy, captured));
         }
 

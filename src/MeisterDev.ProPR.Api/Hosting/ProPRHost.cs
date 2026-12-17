@@ -54,6 +54,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Mentions;
 using MeisterDev.ProPR.Infrastructure.Features.ProCursor.Broker;
 using MeisterDev.ProPR.Infrastructure.Features.ProCursor.Remote;
 using MeisterDev.ProPR.Infrastructure.Features.PromptCustomization;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.ReviewArchive;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.DependencyInjection;
@@ -199,7 +200,7 @@ public static class ProPRHost
         }
     }
 
-    private static WebApplicationBuilder CreateBuilder(string[] args)
+    internal static WebApplicationBuilder CreateBuilder(string[] args)
     {
         // The application name stays the API assembly's whichever host is the entry point, so controller discovery,
         // user secrets and the data protection identity are the same for the public host and a private one.
@@ -222,7 +223,7 @@ public static class ProPRHost
         return builder;
     }
 
-    private static void AddProPRServices(WebApplicationBuilder builder, ProPRHostOptions options, HostComposition composition)
+    internal static void AddProPRServices(WebApplicationBuilder builder, ProPRHostOptions options, HostComposition composition)
     {
         var services = builder.Services;
         var configuration = builder.Configuration;
@@ -296,6 +297,7 @@ public static class ProPRHost
         var configuration = builder.Configuration;
         var environment = builder.Environment;
         services.AddInfrastructureSupport(configuration, environment);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(
             configuration,
             environment,
@@ -1032,7 +1034,7 @@ public static class ProPRHost
     }
 
     // The facts about the start that decide which services and workers the host composes.
-    private sealed record HostComposition(
+    internal sealed record HostComposition(
         bool HasDatabase,
         bool IsTesting,
         bool HostedServicesEnabled,

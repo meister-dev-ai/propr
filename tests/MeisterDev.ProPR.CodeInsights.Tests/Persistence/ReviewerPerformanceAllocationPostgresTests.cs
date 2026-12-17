@@ -66,7 +66,7 @@ public sealed class ReviewerPerformanceAllocationPostgresTests(PostgresContainer
             Bucket = "day", Aggregation = "cumulative", Grouping = "client",
             Views = [new() { From = from, To = from.AddDays(249), ClientIds = clients }]
         };
-        var reader = new ReviewerPerformanceRangeReader(db, providerRegistry: LocalScmPolicies.Registry);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var timer = Stopwatch.StartNew();
         var (result, allocated, runs) = await MeasureAllocationsAsync(() => reader.QueryAsync(query, clients), 1_000_000_000);
         timer.Stop();
@@ -133,7 +133,7 @@ public sealed class ReviewerPerformanceAllocationPostgresTests(PostgresContainer
             Bucket = "day", Aggregation = "cumulative", Grouping = "none",
             Views = [new() { From = from, To = from.AddDays(249), ClientIds = [client], Repositories = [.. malformedSelectors, .. malformedSelectors] }]
         };
-        var reader = new ReviewerPerformanceRangeReader(db, providerRegistry: LocalScmPolicies.Registry);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         // Warm the public query path without decoding malformed selectors before measuring process-wide allocations.
         await reader.QueryAsync(query with { Views = [query.Views[0] with { Repositories = [] }] }, [client]);
         var (result, allocated, runs) = await MeasureAllocationsAsync(() => reader.QueryAsync(query, [client]), allocationBudget);

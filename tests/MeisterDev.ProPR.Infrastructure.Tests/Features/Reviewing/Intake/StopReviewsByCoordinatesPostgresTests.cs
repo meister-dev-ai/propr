@@ -271,7 +271,7 @@ public sealed class StopReviewsByCoordinatesPostgresTests(PostgresContainerFixtu
     private StopReviewsByCoordinatesCommand Command() => new(this._clientId, Scope, Project, Repository, 42, null);
 
     private JobRepository Jobs(MeisterProPRDbContext db) =>
-        new(db, new TestDbContextFactory(this._dbOptions), NullLogger<JobRepository>.Instance);
+        new(db, new TestDbContextFactory(this._dbOptions), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
 
     private StopReviewsByCoordinatesHandler Handler(MeisterProPRDbContext db, JobRepository repository) =>
         new(

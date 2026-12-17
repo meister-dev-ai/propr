@@ -55,7 +55,7 @@ public sealed class ReviewArchiveRetentionPostgresIntegrationTests(PostgresConta
         this._codec = CreateCodec();
         this._store = new ReviewArchiveStore(this._dbContext, this._codec);
         this._ingestion = new ReviewArchiveIngestionService(this._store);
-        this._originStore = new PostedCommentOriginStore(this._dbContext);
+        this._originStore = new PostedCommentOriginStore(this._dbContext, LocalScmPolicies.Policies);
     }
 
     public async Task DisposeAsync()

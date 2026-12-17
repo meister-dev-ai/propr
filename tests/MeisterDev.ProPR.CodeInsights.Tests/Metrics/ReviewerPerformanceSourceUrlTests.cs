@@ -57,7 +57,7 @@ public sealed class ReviewerPerformanceSourceUrlTests
         }
 
         await db.SaveChangesAsync();
-        using var services = new ServiceCollection().AddSingleton(db).AddSingleton(LocalScmPolicies.Registry)
+        using var services = new ServiceCollection().AddSingleton(db).AddSingleton(LocalScmPolicies.Policies)
             .AddSingleton<IOptionsMonitor<CodeInsightsOptions>>(new StaticOptionsMonitor<CodeInsightsOptions>(new() { MinimumCoveragePercentage = 0 }))
             .BuildServiceProvider();
         var response = await ActivatorUtilities.CreateInstance<ReviewerPerformanceRangeReader>(services).QueryAsync(
@@ -213,7 +213,7 @@ public sealed class ReviewerPerformanceSourceUrlTests
 
     private static async Task<ReviewerPerformanceExclusion> Entry(MeisterProPRDbContext db, Guid client)
     {
-        using var services = new ServiceCollection().AddSingleton(db).AddSingleton(LocalScmPolicies.Registry).BuildServiceProvider();
+        using var services = new ServiceCollection().AddSingleton(db).AddSingleton(LocalScmPolicies.Policies).BuildServiceProvider();
         var reader = ActivatorUtilities.CreateInstance<ReviewerPerformanceRangeReader>(services);
         var response = await reader.QueryAsync(new() { Views = [new() { From = new(2026, 10, 1), To = new(2026, 10, 1) }] }, [client]);
         return Assert.Single(response.Views[0].ExclusionCatalog!);

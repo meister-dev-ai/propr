@@ -42,7 +42,7 @@ public sealed class ReviewFileResultRepositoryTests(PostgresContainerFixture fix
         this._dbContext = new MeisterProPRDbContext(options);
         await this._dbContext.ReviewJobs.ExecuteDeleteAsync();
         var contextFactory = new TestDbContextFactory(options);
-        this._repo = new JobRepository(this._dbContext, contextFactory, NullLogger<JobRepository>.Instance);
+        this._repo = new JobRepository(this._dbContext, contextFactory, NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
     }
 
     private static ReviewJob MakeJob()

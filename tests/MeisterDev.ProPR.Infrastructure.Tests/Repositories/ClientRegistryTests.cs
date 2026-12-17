@@ -14,6 +14,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Data.Models;
 using MeisterDev.ProPR.Infrastructure.Features.IdentityAndAccess;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Security;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies;
 using MeisterDev.ProPR.Infrastructure.Repositories;
@@ -65,6 +66,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructureSupport(configuration, includeProviderOperationalServices: false);
+        services.AddProvidersModule(configuration);
         services.AddClientsModule(configuration);
         services.AddSingleton(connections);
         services.AddSingleton(Substitute.For<IClientReviewerIdentityRepository>());
@@ -109,6 +111,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         var derived = false;
         var registry = new DbClientRegistry(
             this._dbContext, connections, identities,
+            LocalScmPolicies.Policies,
             (_, _, _) =>
             {
                 derived = true;
@@ -137,11 +140,13 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
         policy.Provider.Returns(host.Provider);
         policy.CanDeriveAutomaticReviewerIdentity.Returns(true);
         policy.IsAutomaticReviewerIdentityEligible(connection.AuthenticationKind).Returns(true);
+        var policies = Substitute.For<IScmProviderPolicies>();
+        policies.GetIdentityPolicy(host.Provider).Returns(policy);
         var expected = new ReviewerIdentity(host, "native", "native", "Native", true);
         var registry = new DbClientRegistry(
             this._dbContext, connections, identities,
-            (_, selected, _) => Task.FromResult<ReviewerIdentity?>(ReferenceEquals(selected, connection) ? expected : null),
-            identityPolicies: [policy]);
+            policies,
+            (_, selected, _) => Task.FromResult<ReviewerIdentity?>(ReferenceEquals(selected, connection) ? expected : null));
 
         Assert.Same(expected, await registry.GetEffectiveReviewerIdentityAsync(clientId, host));
         policy.Received(1).IsAutomaticReviewerIdentityEligible(connection.AuthenticationKind);
@@ -157,7 +162,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
             .Options;
         this._dbContext = new MeisterProPRDbContext(options);
         var codec = CreateCodec();
-        this._connectionRepository = new ClientScmConnectionRepository(this._dbContext, codec);
+        this._connectionRepository = new ClientScmConnectionRepository(this._dbContext, codec, LocalScmPolicies.Policies);
         this._reviewerIdentityRepository = new ClientReviewerIdentityRepository(this._dbContext);
         this._httpClientFactory = Substitute.For<IHttpClientFactory>();
         this._httpClientFactory.CreateClient("GitHubProvider")
@@ -175,6 +180,7 @@ public sealed class ClientRegistryTests(PostgresContainerFixture fixture) : IAsy
             this._dbContext,
             this._connectionRepository,
             this._reviewerIdentityRepository,
+            LocalScmPolicies.Policies,
             async (host, connection, ct) =>
             {
                 var service = new MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Identity.GitHubReviewerIdentityService(

@@ -32,7 +32,7 @@ public sealed class JobBudgetStatusTests(PostgresContainerFixture fixture) : IAs
             .Options;
         this._dbContext = new MeisterProPRDbContext(options);
         await this._dbContext.ReviewJobs.ExecuteDeleteAsync();
-        this._repo = new JobRepository(this._dbContext, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance);
+        this._repo = new JobRepository(this._dbContext, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
     }
 
     public async Task DisposeAsync()

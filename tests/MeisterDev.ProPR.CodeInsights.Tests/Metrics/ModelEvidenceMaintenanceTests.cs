@@ -14,6 +14,7 @@ using MeisterDev.ProPR.CodeInsights.Ports;
 using Microsoft.Extensions.Options;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.Crawling.Execution.Models;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.CodeInsights.Tests.Metrics;
 
@@ -56,7 +57,8 @@ public sealed class ModelEvidenceMaintenanceTests
         var lease = Substitute.For<IDiscussionSynchronizationLease>();
         lease.BeginWrites().Returns(Substitute.For<IDisposable>());
         store.TryAcquireRetainedReplayAsync(Arg.Any<PullRequestThreadSnapshotTarget>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(lease);
-        var maintenance = new ModelEvidenceMaintenance(db, gate, Substitute.For<ICodeInsightReviewExposureCollector>(), observer, store);
+        var maintenance = new ModelEvidenceMaintenance(
+            db, gate, Substitute.For<ICodeInsightReviewExposureCollector>(), LocalScmPolicies.Policies, observer, store);
         Assert.Equal(ModelEvidenceRetryResult.Retried, await maintenance.RetryAsync(new(aggregate.Id, scope, connection), [job.ClientId]));
         Assert.Equal(0, a.FailedAttempts);
         Assert.Equal(3, b.FailedAttempts);
@@ -100,7 +102,8 @@ public sealed class ModelEvidenceMaintenanceTests
         var gate = Substitute.For<ICodeInsightsCollectionGate>();
         var options = Substitute.For<IOptionsMonitor<CodeInsightsOptions>>();
         options.CurrentValue.Returns(new CodeInsightsOptions { ModelEvidenceRetryCooldownMinutes = 17 });
-        var maintenance = new ModelEvidenceMaintenance(db, gate, Substitute.For<ICodeInsightReviewExposureCollector>(), options: options);
+        var maintenance = new ModelEvidenceMaintenance(
+            db, gate, Substitute.For<ICodeInsightReviewExposureCollector>(), LocalScmPolicies.Policies, options: options);
         Assert.Equal(
             ModelEvidenceRetryResult.NotFound, await maintenance.RetryAsync(new(aggregate.Id, "GitHub:https://github.com", connection), [Guid.NewGuid()]));
         Assert.Equal(
@@ -140,7 +143,7 @@ public sealed class ModelEvidenceMaintenanceTests
         var gate = Substitute.For<ICodeInsightsCollectionGate>();
         gate.IsCollectionEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
         var collector = new CodeInsightReviewExposureCollector(db, gate, NullLogger<CodeInsightReviewExposureCollector>.Instance);
-        var maintenance = new ModelEvidenceMaintenance(db, gate, collector);
+        var maintenance = new ModelEvidenceMaintenance(db, gate, collector, LocalScmPolicies.Policies);
         Assert.Equal(1, await maintenance.SweepAsync(10));
         var aggregate = Assert.Single(db.CodeInsightPullRequests);
         Assert.Equal(job.ClientId, aggregate.ClientId);

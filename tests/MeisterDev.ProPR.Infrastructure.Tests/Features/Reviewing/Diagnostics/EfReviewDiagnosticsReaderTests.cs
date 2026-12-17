@@ -75,7 +75,7 @@ public sealed class EfReviewDiagnosticsReaderTests
 
         await using var read = new MeisterProPRDbContext(options);
         var factory = new TestDbContextFactory(options);
-        var reader = new EfReviewDiagnosticsReader(new JobRepository(read, factory, NullLogger<JobRepository>.Instance), factory);
+        var reader = new EfReviewDiagnosticsReader(new JobRepository(read, factory, NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies), factory);
 
         var overview = await reader.GetJobProtocolAsync(job.Id, includeEvents: false);
         Assert.NotNull(overview);
@@ -260,7 +260,7 @@ public sealed class EfReviewDiagnosticsReaderTests
         await using var read = new MeisterProPRDbContext(options);
         var factory = new TestDbContextFactory(options);
         var reader = new EfReviewDiagnosticsReader(
-            new JobRepository(read, factory, NullLogger<JobRepository>.Instance),
+            new JobRepository(read, factory, NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies),
             readFromStore ? factory : null);
 
         var overview = await reader.GetJobProtocolAsync(currentJob.Id, includeEvents: false);
@@ -1441,7 +1441,7 @@ public sealed class EfReviewDiagnosticsReaderTests
         }
 
         await using var readDb = new MeisterProPRDbContext(options);
-        var repository = new JobRepository(readDb, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance);
+        var repository = new JobRepository(readDb, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
         var sut = new EfReviewDiagnosticsReader(repository, new TestDbContextFactory(options));
 
         var overview = await sut.GetJobProtocolAsync(jobId, false, CancellationToken.None);
@@ -1496,7 +1496,7 @@ public sealed class EfReviewDiagnosticsReaderTests
         }
 
         await using var readDb = new MeisterProPRDbContext(options);
-        var repository = new JobRepository(readDb, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance);
+        var repository = new JobRepository(readDb, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
 
         var job = await repository.GetByIdWithProtocolsForOverviewAsync(jobId, CancellationToken.None);
         var events = Assert.Single(job!.Protocols).Events.ToDictionary(evt => evt.Name);

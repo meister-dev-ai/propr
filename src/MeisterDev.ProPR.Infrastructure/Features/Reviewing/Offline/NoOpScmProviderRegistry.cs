@@ -9,20 +9,18 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
 /// <summary>
 ///     Offline placeholder for registry consumers that should never execute in the evaluation harness.
 /// </summary>
-public sealed class NoOpScmProviderRegistry : IScmProviderRegistry
+public sealed class NoOpScmProviderRegistry(IScmProviderPolicies policies) : IScmProviderRegistry
 {
-    private readonly IScmProviderRegistry _localPolicies =
-        MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection.ScmLocalPolicyFactory.CreateRegistry();
+    public IScmProviderCompatibilityCodec CompatibilityCodec => policies.CompatibilityCodec;
+    public IReadOnlyCollection<IScmConnectionConfigurationPolicy> ConnectionConfigurationPolicies => policies.ConnectionConfigurationPolicies;
 
-    public IScmProviderCompatibilityCodec CompatibilityCodec => this._localPolicies.CompatibilityCodec;
-
-    public IScmIdentityPolicy GetIdentityPolicy(ScmProvider provider) => this._localPolicies.GetIdentityPolicy(provider);
-    public IWebhookIngressPolicy GetWebhookIngressPolicy(ScmProvider provider) => this._localPolicies.GetWebhookIngressPolicy(provider);
-    public ICodeReviewPreparationPolicy GetCodeReviewPreparationPolicy(ScmProvider provider) => this._localPolicies.GetCodeReviewPreparationPolicy(provider);
-    public IReviewSourcePolicy GetSourceIdentityPolicy(ScmProvider provider) => this._localPolicies.GetSourceIdentityPolicy(provider);
+    public IScmIdentityPolicy GetIdentityPolicy(ScmProvider provider) => policies.GetIdentityPolicy(provider);
+    public IWebhookIngressPolicy GetWebhookIngressPolicy(ScmProvider provider) => policies.GetWebhookIngressPolicy(provider);
+    public ICodeReviewPreparationPolicy GetCodeReviewPreparationPolicy(ScmProvider provider) => policies.GetCodeReviewPreparationPolicy(provider);
+    public IReviewSourcePolicy GetSourceIdentityPolicy(ScmProvider provider) => policies.GetSourceIdentityPolicy(provider);
 
     public IScmConnectionConfigurationPolicy GetConnectionConfigurationPolicy(ScmProvider provider) =>
-        this._localPolicies.GetConnectionConfigurationPolicy(provider);
+        policies.GetConnectionConfigurationPolicy(provider);
 
     public bool IsRegistered(ScmProvider provider)
     {
@@ -74,7 +72,7 @@ public sealed class NoOpScmProviderRegistry : IScmProviderRegistry
         throw CreateUnavailableException(provider);
     }
 
-    public IReviewSourcePolicy GetReviewSourcePolicy(ScmProvider provider) => this._localPolicies.GetReviewSourcePolicy(provider);
+    public IReviewSourcePolicy GetReviewSourcePolicy(ScmProvider provider) => policies.GetReviewSourcePolicy(provider);
 
 
     public IReviewOverviewProvider GetReviewOverviewProvider(ScmProvider provider)

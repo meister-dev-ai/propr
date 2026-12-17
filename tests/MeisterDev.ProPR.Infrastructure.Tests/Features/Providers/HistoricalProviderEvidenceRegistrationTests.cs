@@ -10,8 +10,11 @@ using MeisterDev.ProPR.CodeInsights.Ports;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using MeisterDev.ProPR.TestSupport;
+using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +53,10 @@ public sealed class HistoricalProviderEvidenceRegistrationTests
                 ["DB_CONNECTION_STRING"] = "Host=localhost;Database=unused;Username=unused",
                 ["CODE_INSIGHTS_PROVIDER_EVIDENCE_BACKFILL_MAX_PULL_REQUESTS"] = "9",
             }).Build();
+
+        // The Reviewing module registers the reader in a host.
+        services.AddScoped<IModelReviewEvidenceReader, ModelReviewEvidenceReader>();
+        services.AddProvidersModule(config);
         services.AddCrawlingModule(config);
         services.AddCodeInsightsModule(config);
         var gate = Substitute.For<ICodeInsightsCollectionGate>();

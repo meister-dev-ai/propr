@@ -35,7 +35,7 @@ public sealed class ReviewJobResultPersistenceTests(PostgresContainerFixture fix
             .UseNpgsql(fixture.ConnectionString, builder => builder.UseVector()).Options;
         this._db = new MeisterProPRDbContext(options);
         await this._db.ReviewJobs.ExecuteDeleteAsync();
-        this._repository = new JobRepository(this._db, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance);
+        this._repository = new JobRepository(this._db, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
     }
 
     public async Task DisposeAsync()
@@ -396,7 +396,7 @@ public sealed class ReviewJobResultPersistenceTests(PostgresContainerFixture fix
             });
         await this._repository.AddFileResultAsync(file);
         var source = new ModelReviewSource(job.ClientId, job.RepositoryId, 1, scope, sourceConnection);
-        var reader = new ModelReviewEvidenceReader(this._db);
+        var reader = new ModelReviewEvidenceReader(this._db, LocalScmPolicies.Policies);
         var snapshot = await reader.ReadAsync([source], DateTimeOffset.UtcNow);
         Assert.True(snapshot.Complete);
         var proof = Assert.Single(Assert.Single(snapshot.Executions).Files);

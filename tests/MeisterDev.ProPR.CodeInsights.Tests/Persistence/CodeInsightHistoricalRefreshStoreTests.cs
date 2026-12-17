@@ -584,7 +584,7 @@ public sealed class CodeInsightHistoricalRefreshStoreTests(PostgresContainerFixt
 
     private CodeInsightHistoricalRefreshStore Store(MeisterProPRDbContext db)
     {
-        return new CodeInsightHistoricalRefreshStore(db, this._gate, providerRegistry: LocalScmPolicies.Registry);
+        return new CodeInsightHistoricalRefreshStore(db, this._gate, LocalScmPolicies.Policies);
     }
 
     private CodeInsightPullRequest Seed(

@@ -10,8 +10,8 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 
 internal sealed class ProviderReviewerThreadStatusFetcher(
     IEnumerable<IProviderReviewerThreadStatusFetcher> providerFetchers,
-    IClientScmConnectionRepository? connectionRepository = null,
-    IEnumerable<IScmConnectionConfigurationPolicy>? configurationPolicies = null) : IReviewerThreadStatusFetcher
+    IScmProviderPolicies providerPolicies,
+    IClientScmConnectionRepository? connectionRepository = null) : IReviewerThreadStatusFetcher
 {
     private readonly IReadOnlyDictionary<ScmProvider, IProviderReviewerThreadStatusFetcher>
         _providerFetchersByProvider =
@@ -45,6 +45,6 @@ internal sealed class ProviderReviewerThreadStatusFetcher(
     private Task<ScmProvider> ResolveProviderAsync(string organizationUrl, Guid clientId, CancellationToken ct)
     {
         return ProviderResolutionUtilities.ResolveProviderAsync(
-            organizationUrl, clientId, connectionRepository, ct, configurationPolicies, "reviewer thread status");
+            organizationUrl, clientId, connectionRepository, providerPolicies.ConnectionConfigurationPolicies, ct, "reviewer thread status");
     }
 }

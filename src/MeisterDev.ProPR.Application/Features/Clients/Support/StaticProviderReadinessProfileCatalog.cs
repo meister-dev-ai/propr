@@ -8,16 +8,17 @@ using MeisterDev.ProPR.Domain.Enums;
 namespace MeisterDev.ProPR.Application.Features.Clients.Support;
 
 /// <summary>Static readiness evidence catalog used for provider support and host-variant classification.</summary>
-public sealed class StaticProviderReadinessProfileCatalog(IEnumerable<IScmConnectionConfigurationPolicy> localPolicies) : IProviderReadinessProfileCatalog
+public sealed class StaticProviderReadinessProfileCatalog(IScmProviderPolicies policies) : IProviderReadinessProfileCatalog
 {
     private readonly IReadOnlyDictionary<ScmProvider, IScmConnectionConfigurationPolicy> _localPolicies =
-        localPolicies.ToDictionary(policy => policy.Provider);
+        policies.ConnectionConfigurationPolicies.ToDictionary(policy => policy.Provider);
 
     internal const string Hosted = "hosted";
     internal const string SelfHosted = "selfHosted";
 
     private readonly IReadOnlyDictionary<(ScmProvider ProviderFamily, string HostVariant), ProviderReadinessProfile> _profiles =
-        localPolicies.SelectMany(policy => policy.ReadinessProfiles).ToDictionary(profile => (profile.ProviderFamily, profile.HostVariant));
+        policies.ConnectionConfigurationPolicies.SelectMany(policy => policy.ReadinessProfiles)
+            .ToDictionary(profile => (profile.ProviderFamily, profile.HostVariant));
 
     /// <summary>Gets the readiness profile for a specific provider family and host URL.</summary>
     /// <param name="providerFamily">The SCM provider family.</param>

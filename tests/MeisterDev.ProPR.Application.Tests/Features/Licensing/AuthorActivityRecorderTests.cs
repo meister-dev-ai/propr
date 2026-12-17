@@ -28,10 +28,12 @@ public sealed class AuthorActivityRecorderTests
         var policy = Substitute.For<IScmIdentityPolicy>();
         policy.Provider.Returns(ScmProvider.GitHub);
         policy.GetAccountFacts("4242", "octo.dev", "octo.dev").Returns(new ScmNativeAccountFacts(IsServiceAccount: true));
+        var policies = Substitute.For<IScmProviderPolicies>();
+        policies.GetIdentityPolicy(ScmProvider.GitHub).Returns(policy);
         var services = new ServiceCollection()
             .AddSingleton(store)
             .AddSingleton(identities)
-            .AddSingleton(policy)
+            .AddSingleton(policies)
             .AddScoped<IAuthorActivityRecorder, AuthorActivityRecorder>();
         using var host = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         using var scope = host.CreateScope();
@@ -46,7 +48,7 @@ public sealed class AuthorActivityRecorderTests
     public async Task APersonOnAHostWithNoConfiguredIdentity_IsRecordedCounted()
     {
         var store = Substitute.For<IAuthorActivityRollupStore>();
-        var recorder = new AuthorActivityRecorder(store, Identities(), MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies);
+        var recorder = new AuthorActivityRecorder(store, Identities(), MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies);
 
         await recorder.RecordAsync(Observation("octo.dev"));
 
@@ -62,7 +64,7 @@ public sealed class AuthorActivityRecorderTests
     public async Task AnAuthorTheNameRulesIdentify_IsRecordedExcluded()
     {
         var store = Substitute.For<IAuthorActivityRollupStore>();
-        var recorder = new AuthorActivityRecorder(store, Identities(), MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies);
+        var recorder = new AuthorActivityRecorder(store, Identities(), MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies);
 
         await recorder.RecordAsync(Observation("dependabot[bot]"));
 
@@ -81,7 +83,7 @@ public sealed class AuthorActivityRecorderTests
     {
         var identities = Identities();
         var recorder = new AuthorActivityRecorder(
-            Substitute.For<IAuthorActivityRollupStore>(), identities, MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies);
+            Substitute.For<IAuthorActivityRollupStore>(), identities, MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies);
 
         await recorder.RecordAsync(Observation("dependabot[bot]"));
 
@@ -93,7 +95,7 @@ public sealed class AuthorActivityRecorderTests
     public async Task AnAuthorThatIsAConfiguredIdentity_IsRecordedExcluded()
     {
         var store = Substitute.For<IAuthorActivityRollupStore>();
-        var recorder = new AuthorActivityRecorder(store, Identities("9911", "4242"), MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies);
+        var recorder = new AuthorActivityRecorder(store, Identities("9911", "4242"), MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies);
 
         await recorder.RecordAsync(Observation("octo.dev"));
 
@@ -113,7 +115,7 @@ public sealed class AuthorActivityRecorderTests
         var store = Substitute.For<IAuthorActivityRollupStore>();
         var host = new ProviderHostRef(ScmProvider.AzureDevOps, "https://dev.azure.com/acme");
         var recorder = new AuthorActivityRecorder(
-            store, Identities("0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"), MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies);
+            store, Identities("0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"), MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies);
 
         await recorder.RecordAsync(
             new AuthorActivityObservation(
@@ -138,7 +140,7 @@ public sealed class AuthorActivityRecorderTests
         identities.ListExternalUserIdsAsync(Arg.Any<ProviderHostRef>(), Arg.Any<CancellationToken>())
             .Returns<Task<IReadOnlyList<string>>>(_ => throw new InvalidOperationException("unreachable"));
         var recorder = new AuthorActivityRecorder(
-            Substitute.For<IAuthorActivityRollupStore>(), identities, MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies);
+            Substitute.For<IAuthorActivityRollupStore>(), identities, MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => recorder.RecordAsync(Observation("octo.dev")));
     }

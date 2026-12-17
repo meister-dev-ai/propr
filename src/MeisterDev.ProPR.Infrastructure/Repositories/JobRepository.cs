@@ -10,8 +10,6 @@ using MeisterDev.ProPR.Application.Features.Licensing.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Support;
 using MeisterDev.ProPR.Domain.Entities;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Data;
@@ -28,12 +26,9 @@ public sealed partial class JobRepository(
     MeisterProPRDbContext dbContext,
     IDbContextFactory<MeisterProPRDbContext> contextFactory,
     ILogger<JobRepository> logger,
-    IAuthorActivityRecorder? authorActivityRecorder = null,
-    IEnumerable<IReviewSourcePolicy>? sourcePolicies = null) : IJobRepository
+    IScmProviderPolicies providerPolicies,
+    IAuthorActivityRecorder? authorActivityRecorder = null) : IJobRepository
 {
-    private readonly IReadOnlyDictionary<ScmProvider, IReviewSourcePolicy> _sourcePolicies =
-        (sourcePolicies ?? ScmLocalPolicyFactory.CreateSourcePolicies()).ToDictionary(policy => policy.Provider);
-
     /// <summary>How much of a review summary the history list carries per row.</summary>
     private const int ResultSummaryExcerptLength = 200;
 
@@ -2420,7 +2415,7 @@ public sealed partial class JobRepository(
     }
 
     private string GetRepositoryIdentityKey(ReviewJob job, string repositoryId, string projectId) =>
-        (this._sourcePolicies.TryGetValue(job.Provider, out var policy) ? policy : new UnregisteredReviewSourcePolicy(job.Provider)).GetRepositoryIdentityKey(
+        providerPolicies.GetSourceIdentityPolicy(job.Provider).GetRepositoryIdentityKey(
             repositoryId, job.RepositoryId, projectId, job.RepositoryProjectPath, job.RepositoryOwnerOrNamespace);
 
     private async Task HydrateSourceScopeAsync(ReviewJob job, CancellationToken ct)

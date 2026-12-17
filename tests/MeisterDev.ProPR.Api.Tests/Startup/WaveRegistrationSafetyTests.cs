@@ -7,6 +7,7 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.ThreadMemory.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,7 @@ public sealed class WaveRegistrationSafetyTests
         var configuration = CreateConfiguration(false);
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         Assert.NotNull(FindService<IReviewJobExecutionStore>(services));
@@ -42,6 +44,7 @@ public sealed class WaveRegistrationSafetyTests
         var configuration = CreateConfiguration(true);
 
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddReviewingModule(configuration);
 
         Assert.NotNull(FindService<IJobRepository>(services));

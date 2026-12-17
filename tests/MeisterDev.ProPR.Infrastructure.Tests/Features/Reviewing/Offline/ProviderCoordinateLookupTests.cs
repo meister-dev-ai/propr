@@ -5,6 +5,7 @@ using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Offline;
 
@@ -25,7 +26,7 @@ public sealed class ProviderCoordinateLookupTests
     [Fact]
     public async Task EquivalentCoordinatesFindActiveJobsWithoutReturningCompletedJobs()
     {
-        IJobRepository store = new InMemoryReviewJobRepository();
+        IJobRepository store = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var client = Guid.NewGuid();
         var active = new ReviewJob(Guid.NewGuid(), client, "https://dev.azure.com/Org/", "Project", "Repo", 42, 1);
         var completed = new ReviewJob(Guid.NewGuid(), client, "https://dev.azure.com/Org/", "Project", "Repo", 42, 2) { Status = JobStatus.Completed };

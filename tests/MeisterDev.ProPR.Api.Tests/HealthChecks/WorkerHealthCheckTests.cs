@@ -70,7 +70,7 @@ public sealed class WorkerHealthCheckTests
         services.AddSingleton(registry);
         services.AddSingleton(providerActivationService);
         services.AddSingleton<IProviderReadinessProfileCatalog>(
-            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.ConfigurationPolicies));
+            new StaticProviderReadinessProfileCatalog(MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
 
         using var provider = services.BuildServiceProvider();
         var configuration = new ConfigurationBuilder()

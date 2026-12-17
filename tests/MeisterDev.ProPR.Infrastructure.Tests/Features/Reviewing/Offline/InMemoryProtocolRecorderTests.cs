@@ -6,6 +6,7 @@ using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Offline;
 
@@ -14,7 +15,7 @@ public sealed class InMemoryProtocolRecorderTests
     [Fact]
     public async Task RecordPromptStageEvidenceAsync_PromptStageEvidenceEvent_PreservesPromptStageMetadata()
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 42, 7);
         await jobs.AddAsync(job, CancellationToken.None);
 
@@ -43,7 +44,7 @@ public sealed class InMemoryProtocolRecorderTests
     [Fact]
     public async Task RecordReviewStrategyEventAsync_SessionEvents_PreserveSessionPayloadsInMemory()
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 42, 7);
         await jobs.AddAsync(job, CancellationToken.None);
 
@@ -94,7 +95,7 @@ public sealed class InMemoryProtocolRecorderTests
     [Fact]
     public async Task BeginAsync_WithPassKindAndReason_PersistsThemOnTheProtocol()
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 42, 7);
         await jobs.AddAsync(job, CancellationToken.None);
 
@@ -111,7 +112,7 @@ public sealed class InMemoryProtocolRecorderTests
     [Fact]
     public async Task BeginAsync_WithoutPassKind_LeavesPassIdentityNull()
     {
-        var jobs = new InMemoryReviewJobRepository();
+        var jobs = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 1, 1);
         await jobs.AddAsync(job, CancellationToken.None);
 

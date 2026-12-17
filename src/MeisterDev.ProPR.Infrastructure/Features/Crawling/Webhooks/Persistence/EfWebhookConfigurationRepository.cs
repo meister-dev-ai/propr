@@ -14,6 +14,7 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Crawling.Webhooks.Persistence
 /// <summary>Database-backed webhook configuration repository.</summary>
 public sealed class EfWebhookConfigurationRepository(
     MeisterProPRDbContext dbContext,
+    IScmProviderCompatibilityCodec compatibilityCodec,
     IProviderActivationService? providerActivationService = null) : IWebhookConfigurationRepository
 {
     /// <inheritdoc />
@@ -348,10 +349,9 @@ public sealed class EfWebhookConfigurationRepository(
         return true;
     }
 
-    private static ScmProvider MapProviderType(WebhookProviderType providerType)
+    private ScmProvider MapProviderType(WebhookProviderType providerType)
     {
-        return MeisterDev.ProPR.Infrastructure.Features.Providers.Common.Compatibility.ScmProviderCompatibilityCodec.TryMapWebhook(
-            providerType, out var provider)
+        return compatibilityCodec.TryFromWebhook(providerType, out var provider)
             ? provider
             : throw new ArgumentOutOfRangeException(nameof(providerType), providerType, null);
     }

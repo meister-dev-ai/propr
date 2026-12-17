@@ -8,6 +8,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Runtime;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Providers;
 
@@ -36,6 +37,7 @@ public sealed class AdoPullRequestIterationResolverTests
         var sut = new AdoPullRequestIterationResolver(
             null!,
             connections,
+            LocalScmPolicies.Policies,
             NullLogger<AdoPullRequestIterationResolver>.Instance);
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.GetLatestIterationIdAsync(ClientId, hostBaseUrl, "acme", "101", 42));

@@ -68,7 +68,8 @@ public sealed class StartupRecoveryTests(PostgresContainerFixture fixture) : IAs
         Guid stalJobId;
         await using (var db = new MeisterProPRDbContext(options))
         {
-            var repo = new JobRepository(db, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance);
+            var repo = new JobRepository(
+                db, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance, MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies);
             var job = new ReviewJob(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
@@ -134,7 +135,8 @@ public sealed class StartupRecoveryTests(PostgresContainerFixture fixture) : IAs
         Guid publishingJobId;
         await using (var db = new MeisterProPRDbContext(options))
         {
-            var repo = new JobRepository(db, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance);
+            var repo = new JobRepository(
+                db, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance, MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies);
             var leaseStore =
                 new Infrastructure.Features.Reviewing.Execution.Persistence.ReviewJobLeaseStore(
                     db, repo, Options.Create(new ReviewLeaseOptions()),

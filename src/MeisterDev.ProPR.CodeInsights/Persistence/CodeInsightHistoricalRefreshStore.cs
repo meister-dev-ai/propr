@@ -16,8 +16,8 @@ namespace MeisterDev.ProPR.CodeInsights.Persistence;
 public sealed class CodeInsightHistoricalRefreshStore(
     MeisterProPRDbContext dbContext,
     ICodeInsightsCollectionGate gate,
-    IDbContextFactory<MeisterProPRDbContext>? contextFactory = null,
-    IScmProviderRegistry? providerRegistry = null) : ICodeInsightHistoricalRefreshStore
+    IScmProviderPolicies providerPolicies,
+    IDbContextFactory<MeisterProPRDbContext>? contextFactory = null) : ICodeInsightHistoricalRefreshStore
 {
     public const int MaximumPullRequests = 250;
 
@@ -315,7 +315,7 @@ public sealed class CodeInsightHistoricalRefreshStore(
         var jobs = await db.ReviewJobs.AsNoTracking().Where(j => j.ClientId == pr.ClientId &&
                                                                  j.RepositoryId == pr.RepositoryId && j.PullRequestId == pr.PullRequestId)
             .OrderByDescending(j => j.SubmittedAt).ThenBy(j => j.Id).ToListAsync(ct);
-        if (!await CodeInsightHistoricalSourceQualifier.QualifyAsync(db, pr, providerRegistry, findings, misses, exposures, coverage, eligibility, jobs, ct))
+        if (!await CodeInsightHistoricalSourceQualifier.QualifyAsync(db, pr, providerPolicies, findings, misses, exposures, coverage, eligibility, jobs, ct))
         {
             return null;
         }
@@ -346,7 +346,7 @@ public sealed class CodeInsightHistoricalRefreshStore(
             var sourceJobs = scoped.Select(f => f.JobId).Concat(exposures.Where(e => e.ProviderScope == scope).Select(e => e.JobId)).ToHashSet();
             var matchingJobs = string.IsNullOrWhiteSpace(scope)
                 ? []
-                : jobs.Where(j => CodeInsightHistoricalSourceQualifier.CapturedScope(j, providerRegistry) == scope).ToList();
+                : jobs.Where(j => CodeInsightHistoricalSourceQualifier.CapturedScope(j, providerPolicies) == scope).ToList();
             var representative = matchingJobs.OrderByDescending(j => sourceJobs.Contains(j.Id)).Select(j => (Guid?)j.Id).FirstOrDefault();
             result.Add(new CodeInsightHistoricalRefreshSource(scope, representative, gaps));
         }

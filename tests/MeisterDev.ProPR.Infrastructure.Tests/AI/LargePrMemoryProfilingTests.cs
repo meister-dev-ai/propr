@@ -20,6 +20,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit.Abstractions;
 using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -144,7 +145,7 @@ public sealed class LargePrMemoryProfilingTests(ITestOutputHelper output)
         Line("=== (1) FileByFile orchestrator memory profile over a large synthetic PR ===");
         Line($"Synthetic profile: {DescribeProfile()}");
 
-        var jobRepository = new InMemoryReviewJobRepository();
+        var jobRepository = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var protocolRecorder = new InMemoryProtocolRecorder(jobRepository);
 
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 1, 1)

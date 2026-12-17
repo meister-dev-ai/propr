@@ -188,7 +188,7 @@ public sealed partial class JobRepository
         {
             JobId = job.Id, Attempt = job.RetryCount + 1, LeaseGeneration = job.LeaseGeneration, ClientId = job.ClientId,
             RepositoryId = job.RepositoryId, PullRequestId = job.PullRequestId, FilePath = row.FilePath,
-            ProviderScope = ProviderSourceIdentity.FromReviewJob(job, this._sourcePolicies[job.Provider]).Value,
+            ProviderScope = ProviderSourceIdentity.FromReviewJob(job, providerPolicies.GetReviewSourcePolicy(job.Provider)).Value,
             RevisionKey = ReviewRevisionKeys.GetStoredKey(job.ReviewRevisionReference, job.IterationId),
             HeadSha = job.RevisionHeadSha, BaseSha = job.RevisionBaseSha,
             SourceConnectionId = job.ModelEvidenceManifest?.SourceConnectionId, UnavailableReason = "model-proof-incomplete",
@@ -295,7 +295,7 @@ public sealed partial class JobRepository
         var previous = job.ModelEvidenceManifest;
         var sameDispatch = previous is not null && previous.Attempt == manifest.Attempt && previous.LeaseGeneration == manifest.LeaseGeneration;
         var source = sameDispatch ? previous!.SourceConnectionId : manifest.SourceConnectionId;
-        var scope = ProviderSourceIdentity.FromReviewJob(job, this._sourcePolicies[job.Provider]).Value;
+        var scope = ProviderSourceIdentity.FromReviewJob(job, providerPolicies.GetReviewSourcePolicy(job.Provider)).Value;
         // Historical certificates retain their own pass identity and receipt. They do not describe a new dispatch.
         var proofs = (previous?.PullRequestPasses ?? []).Where(proof => proof.IsBounded && proof.ClientId == job.ClientId
                                                                                         && proof.RepositoryId == job.RepositoryId &&
@@ -402,7 +402,9 @@ public sealed partial class JobRepository
                                                                                                    job.LeaseExpiresAt > DateTimeOffset.UtcNow)
                                                                                                && incoming.ProviderScope ==
                                                                                                ProviderSourceIdentity.FromReviewJob(
-                                                                                                   job, this._sourcePolicies[job.Provider]).Value
+                                                                                                       job,
+                                                                                                       providerPolicies.GetReviewSourcePolicy(job.Provider))
+                                                                                                   .Value
                                                                                                && incoming.RevisionKey == ReviewRevisionKeys.GetStoredKey(
                                                                                                    job.ReviewRevisionReference, job.IterationId)
                                                                                                && incoming.HeadSha == job.RevisionHeadSha &&
@@ -485,7 +487,7 @@ public sealed partial class JobRepository
         var origin = original?.ModelEvidence;
         if (origin is null || !origin.IsBounded || original!.FilePath != result.FilePath || incoming.InputFingerprint != origin.InputFingerprint
             || origin.ClientId != job.ClientId || origin.RepositoryId != job.RepositoryId || origin.PullRequestId != job.PullRequestId
-            || origin.ProviderScope != ProviderSourceIdentity.FromReviewJob(job, this._sourcePolicies[job.Provider]).Value
+            || origin.ProviderScope != ProviderSourceIdentity.FromReviewJob(job, providerPolicies.GetReviewSourcePolicy(job.Provider)).Value
             || incoming.Passes.Count != origin.Passes.Count
             || !incoming.Passes.Select(pass => pass.PassKey).ToHashSet(StringComparer.Ordinal).SetEquals(origin.Passes.Select(pass => pass.PassKey)))
         {

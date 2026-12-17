@@ -18,6 +18,10 @@ public static class PullRequestViewModuleServiceCollectionExtensions
     ///     Registers the services of the PR view, its stores of marks, drafts and temporary copies, and the actions on a pull
     ///     request.
     /// </summary>
+    /// <remarks>
+    ///     The store of the review drafts requires <see cref="IReviewDraftChatComments" />, which the chat module registers. The host
+    ///     calls <c>AddChatModule</c> or <c>AddChatConversationServices</c> as well.
+    /// </remarks>
     public static IServiceCollection AddPullRequestViewModule(this IServiceCollection services, IConfiguration configuration)
     {
         // A value that is no whole number counts as absent, so a typing error leaves the default in place and does not

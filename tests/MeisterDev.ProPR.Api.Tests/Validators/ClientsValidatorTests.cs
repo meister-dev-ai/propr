@@ -27,13 +27,13 @@ public sealed class ClientsValidatorTests
         new(PrivateEgressPermitted, NativePolicies());
 
     private static readonly PatchClientProviderConnectionRequestValidator PatchProviderConnectionValidator =
-        new(PrivateEgressPermitted, LocalScmPolicies.ConfigurationPolicies);
+        new(PrivateEgressPermitted, LocalScmPolicies.Policies.ConnectionConfigurationPolicies);
 
     private static readonly CreateClientProviderConnectionRequestValidator StrictCreateProviderConnectionValidator =
         new(EgressUrlPolicy.Locked, NativePolicies());
 
     private static readonly PatchClientProviderConnectionRequestValidator StrictPatchProviderConnectionValidator =
-        new(EgressUrlPolicy.Locked, LocalScmPolicies.ConfigurationPolicies);
+        new(EgressUrlPolicy.Locked, LocalScmPolicies.Policies.ConnectionConfigurationPolicies);
 
     private static IScmProviderRegistry NativePolicies()
     {

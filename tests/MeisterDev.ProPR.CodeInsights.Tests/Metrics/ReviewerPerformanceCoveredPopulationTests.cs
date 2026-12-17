@@ -33,7 +33,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         }
 
         await db.SaveChangesAsync();
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(), [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(), [Client]);
         var point = Assert.Single(Assert.Single(result.Views).Series).Points[0];
 
         Assert.NotNull(point.Score.Summary.F1);
@@ -67,7 +67,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
 
         AddPullRequest(db, 5, "collectionUnknown", positive: 0, wrong: 80);
         await db.SaveChangesAsync();
-        var point = (await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(), [Client])).Views[0].Series[0].Points[0];
+        var point = (await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(), [Client])).Views[0].Series[0].Points[0];
 
         Assert.All(
             point.Score.Scenarios, scenario =>
@@ -129,7 +129,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         db.AddRange(repeated, otherCoverage, otherFinding);
         await db.SaveChangesAsync();
 
-        var point = (await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var point = (await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             Query() with
             {
                 Views = [Query().Views[0] with { Types = ["concurrency", "logic-error"] }]
@@ -150,7 +150,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         unknown.ProviderScope = "";
         db.Add(unknown);
         await db.SaveChangesAsync();
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(), [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(), [Client]);
         var point = result.Views[0].Series[0].Points[0];
 
         Assert.Equal(1, point.Coverage!.CandidatePullRequests);
@@ -179,7 +179,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         await db.SaveChangesAsync();
         var scope = Query().Views[0];
         scope = dimension == "type" ? scope with { Types = ["concurrency"] } : scope with { Qualifiers = ["Missing"] };
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query() with { Views = [scope] }, [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query() with { Views = [scope] }, [Client]);
         var point = result.Views[0].Series[0].Points[0];
         Assert.Equal(1, point.Coverage!.ExcludedPullRequests);
         Assert.Null(point.Score.Summary.F1);
@@ -198,7 +198,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         miss.IsMiss = true;
         db.Add(miss);
         await db.SaveChangesAsync();
-        var point = (await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(), [Client])).Views[0].Series[0].Points[0];
+        var point = (await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(), [Client])).Views[0].Series[0].Points[0];
         Assert.Equal(available, point.Score.Summary.F1 is not null);
         Assert.Contains("miss-observation-provisional", point.UnavailableReasons);
         Assert.Equal(available ? 1 : 0, point.Coverage!.CoveredPullRequests);
@@ -244,7 +244,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         var monitor = Substitute.For<IOptionsMonitor<CodeInsightsOptions>>();
         monitor.CurrentValue.Returns(new CodeInsightsOptions());
         var scope = Query().Views[0];
-        var result = await new ReviewerPerformanceRangeReader(db, options: monitor).QueryAsync(
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies, options: monitor).QueryAsync(
             Query() with
             {
                 Views = [scope, scope], Breakdown = new("type", "qualifier", Date)
@@ -278,7 +278,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         }
 
         await db.SaveChangesAsync();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var query = Query() with
         {
             Bucket = bucket, Aggregation = aggregation, Views = [Query().Views[0] with { To = Date.AddDays(15) }]
@@ -316,7 +316,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         await using var db = Db();
         AddPullRequest(db, 1, "collectionComplete");
         await db.SaveChangesAsync();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var model = await reader.QueryAsync(Query() with { Grouping = "model" }, [Client]);
         var point = Assert.Single(model.Views[0].Series).Points[0];
         Assert.True(point.Coverage!.RecallSupported);
@@ -402,7 +402,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         other.IsMiss = true;
         db.AddRange(unknown, other);
         await db.SaveChangesAsync();
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(), [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(), [Client]);
         var point = result.Views[0].Series[0].Points[0];
         Assert.Equal(1, point.Coverage!.CandidatePullRequests);
         var exclusion = Assert.Single(result.Views[0].ExclusionCatalog!);
@@ -418,7 +418,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         AddPullRequest(db, 1, "collectionUnknown");
         AddPullRequest(db, 1, "collectionUnknown", clientId: other);
         await db.SaveChangesAsync();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var combined = await reader.QueryAsync(Query(), [Client, other]);
         Assert.Equal(2, combined.Views[0].Series[0].Points[0].Coverage!.CandidatePullRequests);
         var narrowed = await reader.QueryAsync(Query() with { Views = [Query().Views[0] with { ClientIds = [Client] }] }, [Client, other]);
@@ -433,7 +433,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         await using var db = Db();
         AddPullRequest(db, 1, "collectionComplete", positive: 0);
         await db.SaveChangesAsync();
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query(), [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Query(), [Client]);
         var point = result.Views[0].Series[0].Points[0];
         Assert.True(point.Coverage!.MeetsMinimum);
         Assert.Equal(1, point.Coverage.CoveredPullRequests);
@@ -453,7 +453,8 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         later.BucketDate = Date.AddDays(1);
         db.Add(later);
         await db.SaveChangesAsync();
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Query() with { Breakdown = new("type", "qualifier", Date) }, [Client]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
+            Query() with { Breakdown = new("type", "qualifier", Date) }, [Client]);
         var points = result.Views[0].Series[0].Points;
         Assert.NotNull(points[0].Score.Summary.F1);
         Assert.Equal(1, points[0].Coverage!.CoveredPullRequests);
@@ -476,7 +477,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         db.Add(later);
         await db.SaveChangesAsync();
         var scope = Query().Views[0];
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             Query() with
             {
                 Views = [scope with { Types = ["concurrency"] }, scope with { From = Date.AddDays(1), Types = ["concurrency"] }]
@@ -497,7 +498,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         await using var db = Db();
         AddPullRequest(db, 1, "collectionUnknown", positive: 0);
         await db.SaveChangesAsync();
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(
             Query() with
             {
                 Grouping = dimension, Breakdown = new("client", "repository", Date),
@@ -533,7 +534,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
         }
 
         await db.SaveChangesAsync();
-        var reader = new ReviewerPerformanceRangeReader(db);
+        var reader = new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies);
         var cumulative = (await reader.QueryAsync(Query(), [Client])).Views[0].Series[0].Points;
         Assert.All(cumulative, point => Assert.NotNull(point.Score.Summary.F1));
         Assert.Equal(13, cumulative[^1].Score.Counts.Outcomes.Positive);
@@ -572,7 +573,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
                 Clients = [new() { ReportId = id, ClientId = Client }],
             });
         await db.SaveChangesAsync();
-        var opened = (await new ReviewerPerformanceReportStore(db, new(db)).GetAsync(id, [Client]))!;
+        var opened = (await new ReviewerPerformanceReportStore(db, new(db, LocalScmPolicies.Policies)).GetAsync(id, [Client]))!;
         Assert.False(opened.CompatibleVersion);
         Assert.Null(opened.Response.CoveragePolicy);
         Assert.Null(opened.Response.Views[0].ExclusionCatalog);
@@ -651,7 +652,7 @@ public sealed class ReviewerPerformanceCoveredPopulationTests
     private static ReviewerPerformanceQuery Query() => new() { Views = [new() { From = Date, To = Date.AddDays(2) }] };
 
     private static ReviewerPerformanceRangeReader Reader(MeisterProPRDbContext db, CodeInsightsOptions options) =>
-        new(db, options: new StaticOptionsMonitor<CodeInsightsOptions>(options));
+        new(db, LocalScmPolicies.Policies, options: new StaticOptionsMonitor<CodeInsightsOptions>(options));
 
     private static ReviewerPerformanceDailyCount Cell(CodeInsightPullRequest pr, string outcome, long count = 1) => new()
     {

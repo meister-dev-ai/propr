@@ -64,11 +64,11 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
         await this._dbContext.ReviewJobs.ExecuteDeleteAsync();
         await this._dbContext.LicensingAuthorActivity.ExecuteDeleteAsync();
         var contextFactory = new TestDbContextFactory(options);
-        this._repo = new JobRepository(this._dbContext, contextFactory, NullLogger<JobRepository>.Instance);
+        this._repo = new JobRepository(this._dbContext, contextFactory, NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
     }
 
     private JobRepository Repository(MeisterProPRDbContext context) =>
-        new(context, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance);
+        new(context, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
 
     private static ReviewJob MakeJob(
         Guid? clientId = null,
@@ -196,8 +196,8 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
         await Task.WhenAll(
             firstContext.Database.OpenConnectionAsync(timeout.Token),
             secondContext.Database.OpenConnectionAsync(timeout.Token));
-        var firstRepository = new JobRepository(firstContext, contextFactory, NullLogger<JobRepository>.Instance);
-        var secondRepository = new JobRepository(secondContext, contextFactory, NullLogger<JobRepository>.Instance);
+        var firstRepository = new JobRepository(firstContext, contextFactory, NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
+        var secondRepository = new JobRepository(secondContext, contextFactory, NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         async Task<TryAddReviewJobResult> SubmitAsync(JobRepository repository, ReviewJob job)
@@ -366,7 +366,7 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
         await this._dbContext.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE review_jobs SET result_json = '{{\"Comments\":\"invalid\"}}'::jsonb WHERE id = {job.Id}");
         this._dbContext.ChangeTracker.Clear();
-        var store = new EfReviewJobIntakeStore(this._dbContext);
+        var store = new EfReviewJobIntakeStore(this._dbContext, LocalScmPolicies.Policies);
         Assert.Null(await store.GetForClientAsync(clientId, job.Id));
     }
 
@@ -663,10 +663,11 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
             this._dbContext,
             new TestDbContextFactory(this.ContextOptions()),
             NullLogger<JobRepository>.Instance,
+            LocalScmPolicies.Policies,
             new AuthorActivityRecorder(
                 new ThrowingAuthorActivityRollupStore(),
                 new ConfiguredReviewerIdentityRepository(this._dbContext),
-                MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies));
+                MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
         var job = MakeJob();
         await repo.AddAsync(job);
         await repo.UpdatePullRequestAuthorAsync(
@@ -704,8 +705,9 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
             this._dbContext,
             new TestDbContextFactory(this.ContextOptions()),
             NullLogger<JobRepository>.Instance,
+            LocalScmPolicies.Policies,
             new AuthorActivityRecorder(
-                rollup, new ConfiguredReviewerIdentityRepository(this._dbContext), MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies));
+                rollup, new ConfiguredReviewerIdentityRepository(this._dbContext), MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
         var job = MakeJob();
         job.ApplyLease("replica-a", 1, DateTimeOffset.UtcNow.AddMinutes(5), DateTimeOffset.UtcNow);
         await repo.AddAsync(job);
@@ -746,8 +748,9 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
             this._dbContext,
             new TestDbContextFactory(this.ContextOptions()),
             NullLogger<JobRepository>.Instance,
+            LocalScmPolicies.Policies,
             new AuthorActivityRecorder(
-                new AuthorActivityRollupRepository(this._dbContext), identities, MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies));
+                new AuthorActivityRollupRepository(this._dbContext), identities, MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
         var job = MakeJob();
         await repo.AddAsync(job);
         await repo.UpdatePullRequestAuthorAsync(
@@ -803,10 +806,11 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
             intercepted,
             new TestDbContextFactory(interceptedOptions),
             NullLogger<JobRepository>.Instance,
+            LocalScmPolicies.Policies,
             new AuthorActivityRecorder(
                 new AuthorActivityRollupRepository(intercepted),
                 new ConfiguredReviewerIdentityRepository(intercepted),
-                MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies));
+                MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
 
         var job = MakeJob();
         job.ApplyLease("replica-a", 1, DateTimeOffset.UtcNow.AddMinutes(5), DateTimeOffset.UtcNow);
@@ -838,10 +842,11 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
             this._dbContext,
             new TestDbContextFactory(this.ContextOptions()),
             NullLogger<JobRepository>.Instance,
+            LocalScmPolicies.Policies,
             new AuthorActivityRecorder(
                 new AuthorActivityRollupRepository(this._dbContext),
                 new ConfiguredReviewerIdentityRepository(this._dbContext),
-                MeisterDev.ProPR.TestSupport.LocalScmPolicies.IdentityPolicies));
+                MeisterDev.ProPR.TestSupport.LocalScmPolicies.Policies));
     }
 
     private DbContextOptions<MeisterProPRDbContext> ContextOptions()
@@ -1695,7 +1700,8 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
         var interceptedRepo = new JobRepository(
             interceptedContext,
             new TestDbContextFactory(interceptedOptions),
-            NullLogger<JobRepository>.Instance);
+            NullLogger<JobRepository>.Instance,
+            LocalScmPolicies.Policies);
         var tracked = interceptedRepo.GetById(job.Id)!;
         tracked.ErrorMessage = "an edit of the caller";
         interceptor.Armed = true;
@@ -2452,7 +2458,7 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
             .LogTo(sql.Add, [RelationalEventId.CommandExecuted])
             .Options;
         await using var loggingContext = new MeisterProPRDbContext(options);
-        var loggingRepo = new JobRepository(loggingContext, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance);
+        var loggingRepo = new JobRepository(loggingContext, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
 
         var (_, items) = await loggingRepo.GetJobListPageAsync(100, 0, null);
 
@@ -2636,7 +2642,8 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
         var interceptedRepo = new JobRepository(
             interceptedContext,
             new TestDbContextFactory(interceptedOptions),
-            NullLogger<JobRepository>.Instance);
+            NullLogger<JobRepository>.Instance,
+            LocalScmPolicies.Policies);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => interceptedRepo.SetResultAsync(job.Id, new ReviewResult("summary", [])));
 
@@ -2666,7 +2673,7 @@ public sealed class JobRepositoryTests(PostgresContainerFixture fixture) : IAsyn
             .AddInterceptors(interceptor)
             .Options;
         await using var context = new MeisterProPRDbContext(options);
-        var repository = new JobRepository(context, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance);
+        var repository = new JobRepository(context, new TestDbContextFactory(options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
 
         await repository.SetResultAsync(job.Id, new ReviewResult("completed", []));
 

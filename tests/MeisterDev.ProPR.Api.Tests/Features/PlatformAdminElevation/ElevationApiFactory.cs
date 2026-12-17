@@ -31,6 +31,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using NSubstitute;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Api.Tests.Features.PlatformAdminElevation;
 
@@ -238,7 +239,8 @@ public sealed class ElevationApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<IJobRepository>();
             services.AddScoped<IJobRepository, JobRepository>();
             services.RemoveAll<IReviewJobIntakeStore>();
-            services.AddScoped<IReviewJobIntakeStore>(sp => new EfReviewJobIntakeStore(sp.GetRequiredService<MeisterProPRDbContext>()));
+            services.AddScoped<IReviewJobIntakeStore>(sp => new EfReviewJobIntakeStore(
+                sp.GetRequiredService<MeisterProPRDbContext>(), sp.GetRequiredService<IScmProviderPolicies>()));
             services.RemoveAll<ITenantDataLifecycle>();
             services.AddSingleton(this.Lifecycle);
             services.RemoveAll<IThreadMemoryRepository>();

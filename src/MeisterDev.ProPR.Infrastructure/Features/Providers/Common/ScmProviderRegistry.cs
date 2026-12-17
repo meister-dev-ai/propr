@@ -8,6 +8,7 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 
 /// <summary>Default registry for provider-family capability adapters.</summary>
 internal sealed class ScmProviderRegistry(
+    IScmProviderPolicies policies,
     IEnumerable<IRepositoryDiscoveryProvider> repositoryDiscoveryProviders,
     IEnumerable<IActivePullRequestDiscoveryProvider> activePullRequestDiscoveryProviders,
     IEnumerable<ICodeReviewQueryService> codeReviewQueryServices,
@@ -21,59 +22,24 @@ internal sealed class ScmProviderRegistry(
     IEnumerable<IWebhookIngressService> webhookIngressServices,
     IEnumerable<ILinkedItemProvider> linkedItemProviders,
     IEnumerable<IReviewOverviewProvider>? reviewOverviewProviders = null,
-    IEnumerable<IReviewSourcePolicy>? reviewSourcePolicies = null,
-    IEnumerable<IScmConnectionConfigurationPolicy>? connectionConfigurationPolicies = null,
-    IEnumerable<IScmIdentityPolicy>? identityPolicies = null,
-    IEnumerable<ICodeReviewPreparationPolicy>? preparationPolicies = null,
-    IEnumerable<IWebhookIngressPolicy>? webhookIngressPolicies = null,
-    IScmProviderCompatibilityCodec? compatibilityCodec = null,
     IEnumerable<ILatestRevisionReader>? latestRevisionReaders = null) : IScmProviderRegistry
 {
-    public IScmProviderCompatibilityCodec CompatibilityCodec => compatibilityCodec
-                                                                ?? throw new InvalidOperationException("The stored provider evidence codec is unavailable.");
+    public IScmProviderCompatibilityCodec CompatibilityCodec => policies.CompatibilityCodec;
 
-    private readonly IReadOnlyDictionary<ScmProvider, IWebhookIngressPolicy> _webhookIngressPolicies =
-        (webhookIngressPolicies ?? []).ToDictionary(policy => policy.Provider);
+    public IReadOnlyCollection<IScmConnectionConfigurationPolicy> ConnectionConfigurationPolicies => policies.ConnectionConfigurationPolicies;
 
-    public IWebhookIngressPolicy GetWebhookIngressPolicy(ScmProvider provider) =>
-        this._webhookIngressPolicies.TryGetValue(provider, out var policy) ? policy : new UnregisteredWebhookIngressPolicy(provider);
+    public IWebhookIngressPolicy GetWebhookIngressPolicy(ScmProvider provider) => policies.GetWebhookIngressPolicy(provider);
 
-    private readonly IReadOnlyDictionary<ScmProvider, ICodeReviewPreparationPolicy> _preparationPolicies =
-        (preparationPolicies ?? []).ToDictionary(policy => policy.Provider);
+    public ICodeReviewPreparationPolicy GetCodeReviewPreparationPolicy(ScmProvider provider) => policies.GetCodeReviewPreparationPolicy(provider);
 
-    public ICodeReviewPreparationPolicy GetCodeReviewPreparationPolicy(ScmProvider provider) =>
-        this._preparationPolicies.TryGetValue(provider, out var policy)
-            ? policy
-            : new UnregisteredCodeReviewPreparationPolicy(provider);
-
-    private readonly IReadOnlyDictionary<ScmProvider, IScmIdentityPolicy> _identityPolicies =
-        (identityPolicies ?? []).ToDictionary(policy => policy.Provider);
-
-    public IScmIdentityPolicy GetIdentityPolicy(ScmProvider provider) =>
-        this._identityPolicies.TryGetValue(provider, out var policy)
-            ? policy
-            : new UnregisteredScmIdentityPolicy(provider);
-
-    private readonly IReadOnlyDictionary<ScmProvider, IScmConnectionConfigurationPolicy> _connectionPolicies =
-        (connectionConfigurationPolicies ?? []).ToDictionary(policy => policy.Provider);
+    public IScmIdentityPolicy GetIdentityPolicy(ScmProvider provider) => policies.GetIdentityPolicy(provider);
 
     public IScmConnectionConfigurationPolicy GetConnectionConfigurationPolicy(ScmProvider provider) =>
-        this._connectionPolicies.TryGetValue(provider, out var policy)
-            ? policy
-            : new UnregisteredScmConnectionConfigurationPolicy(provider);
+        policies.GetConnectionConfigurationPolicy(provider);
 
-    private readonly IReadOnlyDictionary<ScmProvider, IReviewSourcePolicy> _reviewSourcePoliciesByProvider =
-        (reviewSourcePolicies ?? []).ToDictionary(policy => policy.Provider);
+    public IReviewSourcePolicy GetReviewSourcePolicy(ScmProvider provider) => policies.GetReviewSourcePolicy(provider);
 
-    public IReviewSourcePolicy GetReviewSourcePolicy(ScmProvider provider) =>
-        this._reviewSourcePoliciesByProvider.TryGetValue(provider, out var policy)
-            ? policy
-            : throw new InvalidOperationException("The provider review-source policy is unavailable.");
-
-    public IReviewSourcePolicy GetSourceIdentityPolicy(ScmProvider provider) =>
-        this._reviewSourcePoliciesByProvider.TryGetValue(provider, out var policy)
-            ? policy
-            : new UnregisteredReviewSourcePolicy(provider);
+    public IReviewSourcePolicy GetSourceIdentityPolicy(ScmProvider provider) => policies.GetSourceIdentityPolicy(provider);
 
     private readonly IReadOnlyDictionary<ScmProvider, IReviewOverviewProvider> _reviewOverviewProvidersByProvider =
         (reviewOverviewProviders ?? []).ToDictionary(provider => provider.Provider);

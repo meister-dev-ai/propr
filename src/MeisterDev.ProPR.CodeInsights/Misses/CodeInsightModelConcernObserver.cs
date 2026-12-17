@@ -31,8 +31,8 @@ public sealed partial class CodeInsightModelConcernObserver(
     ISecretProtectionCodec secrets,
     ICodeInsightsCollectionGate gate,
     ILogger<CodeInsightModelConcernObserver> logger,
+    IModelReviewEvidenceReader evidenceReader,
     IDbContextFactory<MeisterProPRDbContext>? factory = null,
-    IModelReviewEvidenceReader? evidenceReader = null,
     IFindingTypeClassifier? typeClassifier = null,
     ICodeInsightTaxonomyService? taxonomy = null) : ICodeInsightModelConcernObserver
 {
@@ -44,8 +44,7 @@ public sealed partial class CodeInsightModelConcernObserver(
     public async Task<string> PrepareAsync(CodeInsightDiscussionBatch batch, CancellationToken ct = default)
     {
         this._batch = batch;
-        await using var lease = await CodeInsightDbContextLease.CreateAsync(db, factory, ct);
-        this._executions = await (evidenceReader ?? new ModelReviewEvidenceReader(lease.Context)).ReadAsync(
+        this._executions = await evidenceReader.ReadAsync(
             [new(batch.Key.ClientId, batch.Key.RepositoryId, batch.Key.PullRequestId, batch.ProviderScope, batch.ConnectionId)], DateTimeOffset.UtcNow, ct);
         return ModelReviewCapture.Digest(
             JsonSerializer.Serialize(

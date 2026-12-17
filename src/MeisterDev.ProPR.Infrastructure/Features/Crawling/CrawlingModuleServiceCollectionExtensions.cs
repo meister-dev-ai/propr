@@ -18,12 +18,6 @@ using MeisterDev.ProPR.Infrastructure.Features.Crawling.Configuration.Persistenc
 using MeisterDev.ProPR.Infrastructure.Features.Crawling.Execution;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling.Webhooks.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling.Webhooks.Security;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Repositories;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +35,10 @@ public static class CrawlingModuleServiceCollectionExtensions
     /// <summary>
     ///     Registers crawling configuration and execution services.
     /// </summary>
+    /// <remarks>
+    ///     The services of this module require the provider rules, the provider adapters and the provider registry. The host calls
+    ///     <c>AddProvidersModule</c> to register them.
+    /// </remarks>
     public static IServiceCollection AddCrawlingModule(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -55,19 +53,12 @@ public static class CrawlingModuleServiceCollectionExtensions
             options.OperationTimeoutSeconds = configuration.GetValue("CRAWL_OPERATION_TIMEOUT_SECONDS", 90);
         });
         services.TryAddSingleton<ICrawlWorkScheduler, FairCrawlWorkScheduler>();
-        services.AddScmProviderLocalDeclarations();
-        services.AddAzureDevOpsProviderAdapters();
-        services.AddGitHubProviderAdapters();
-        services.AddGitLabProviderAdapters();
-        services.AddForgejoProviderAdapters();
 
         if (configuration.HasDatabaseConnectionString())
         {
-            services.TryAddScoped<IScmProviderRegistry, ScmProviderRegistry>();
             services.AddScoped<ICrawlConfigurationRepository, CrawlConfigurationRepository>();
             if (!configuration.GetValue<bool>("ADO_STUB_PR"))
             {
-                services.AddScoped<IPullRequestThreadSnapshotReader, PullRequestThreadSnapshotReader>();
                 services.AddScoped<IDiscussionSynchronizationStore, DiscussionSynchronizationStore>();
                 services.AddScoped<MeisterDev.ProPR.Application.AI.IAiConfigurationVersionReader, DiscussionAiConfigurationVersionReader>();
                 services.AddScoped<IDiscussionSynchronizationService, DiscussionSynchronizationService>();
@@ -102,7 +93,6 @@ public static class CrawlingModuleServiceCollectionExtensions
             services.AddScoped<IReviewPrScanReader>(sp => sp.GetRequiredService<IReviewPrScanRepository>());
         }
 
-        services.AddAzureDevOpsCrawlingServices(configuration);
         if (configuration.HasDatabaseConnectionString())
         {
             services.AddScoped<IScheduledReviewAuthorityService, ScheduledReviewAuthorityService>();
@@ -124,7 +114,6 @@ public static class CrawlingModuleServiceCollectionExtensions
         // harvester is absent, and the sweep and the lifecycle pass both take it as optional.
         services.AddScoped<ICodeInsightCloseObserver, PullRequestCloseObserver>();
         services.AddScoped<ICodeInsightHistoricalObserver, PullRequestCloseObserver>();
-        services.AddScoped<ICodeInsightProviderFeedbackReader, CodeInsightProviderFeedbackReader>();
         services.AddScoped<HandleProviderWebhookDeliveryHandler>();
 
         services.AddScoped<IWebhookSecretGenerator, WebhookSecretGenerator>();
@@ -137,7 +126,7 @@ public static class CrawlingModuleServiceCollectionExtensions
             sp.GetRequiredService<IPullRequestSynchronizationService>(),
             sp.GetService<IProviderActivationService>(),
             sp.GetService<IClientRegistry>(),
-            sp.GetService<IScmProviderRegistry>(),
+            sp.GetRequiredService<IScmProviderRegistry>(),
             configuration.GetValue<bool>("ADO_STUB_PR")
                 ? null
                 : sp.GetService<IScheduledReviewAuthorityService>(),

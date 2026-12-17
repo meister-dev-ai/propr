@@ -10,8 +10,8 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 
 internal sealed class ProviderPullRequestFetcher(
     IEnumerable<IProviderPullRequestFetcher> providerFetchers,
-    IClientScmConnectionRepository? connectionRepository = null,
-    IEnumerable<IScmConnectionConfigurationPolicy>? configurationPolicies = null) : IPullRequestFetcher
+    IScmProviderPolicies providerPolicies,
+    IClientScmConnectionRepository? connectionRepository = null) : IPullRequestFetcher
 {
     private readonly IReadOnlyDictionary<ScmProvider, IProviderPullRequestFetcher> _providerFetchersByProvider =
         providerFetchers.ToDictionary(fetcher => fetcher.Provider);
@@ -168,7 +168,7 @@ internal sealed class ProviderPullRequestFetcher(
             organizationUrl,
             clientId,
             connectionRepository,
-            ct,
-            configurationPolicies);
+            providerPolicies.ConnectionConfigurationPolicies,
+            ct);
     }
 }

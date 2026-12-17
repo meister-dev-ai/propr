@@ -11,6 +11,7 @@ using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Crawling;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using MeisterDev.ProPR.Infrastructure.Features.Providers;
 using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.Stub;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Services;
@@ -31,6 +32,7 @@ public sealed class ScheduledReviewDiscoveryServiceTests
             }).Build();
         services.AddLogging();
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddCrawlingModule(configuration);
         services.AddSingleton(Substitute.For<IScmProviderRegistry>());
         services.AddSingleton(Substitute.For<IScheduledReviewAuthorityService>());
@@ -51,6 +53,7 @@ public sealed class ScheduledReviewDiscoveryServiceTests
             }).Build();
         services.AddLogging();
         services.AddInfrastructureSupport(configuration);
+        services.AddProvidersModule(configuration);
         services.AddCrawlingModule(configuration);
         services.AddSingleton(Substitute.For<IScmProviderRegistry>());
         services.AddSingleton(Substitute.For<IScheduledReviewAuthorityService>());

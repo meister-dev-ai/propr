@@ -2,6 +2,7 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
+using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.CodeInsights.Http;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Infrastructure.Data;
@@ -24,7 +25,8 @@ internal sealed record ReviewerPerformanceViewSnapshot(
 internal static class ReviewerPerformanceCellReader
 {
     internal static async Task<ReviewerPerformanceViewSnapshot> LoadAsync(
-        MeisterProPRDbContext db, ReviewerPerformanceViewQuery scope, Guid[] clients, CancellationToken ct, bool includeModelEvidence = false,
+        MeisterProPRDbContext db, IScmProviderPolicies providerPolicies, ReviewerPerformanceViewQuery scope, Guid[] clients, CancellationToken ct,
+        bool includeModelEvidence = false,
         DateTimeOffset? capturedAt = null, TimeSpan? modelRetryCooldown = null)
     {
         var cellsQuery = db.ReviewerPerformanceDailyCounts.AsNoTracking()
@@ -42,7 +44,7 @@ internal static class ReviewerPerformanceCellReader
         var pending = await ReviewerPerformanceProjectionQueries.Stale(db).AsNoTracking()
             .Where(pr => clients.Contains(pr.ClientId)).CountAsync(ct);
         var modelEvidence = includeModelEvidence
-            ? await ReviewerPerformanceModelEvidenceReader.LoadAsync(db, aggregates, cells, capturedAt ?? DateTimeOffset.UtcNow, ct)
+            ? await ReviewerPerformanceModelEvidenceReader.LoadAsync(db, providerPolicies, aggregates, cells, capturedAt ?? DateTimeOffset.UtcNow, ct)
             : null;
         if (modelEvidence is not null)
         {

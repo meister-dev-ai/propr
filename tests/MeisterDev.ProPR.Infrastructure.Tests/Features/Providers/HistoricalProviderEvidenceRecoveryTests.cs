@@ -797,7 +797,7 @@ public sealed class HistoricalProviderEvidenceRecoveryTests(PostgresContainerFix
         {
             this.Db = new MeisterProPRDbContext(new DbContextOptionsBuilder<MeisterProPRDbContext>().UseNpgsql(connection, o => o.UseVector()).Options);
             this.Gate.IsCollectionEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(c => this.Clients.Contains(c.ArgAt<Guid>(0)));
-            this.Reader = new ReviewerPerformanceRangeReader(this.Db);
+            this.Reader = new ReviewerPerformanceRangeReader(this.Db, LocalScmPolicies.Policies);
             this.Projector = new ReviewerPerformanceCountProjector(this.Db, this.Gate, NullLogger<ReviewerPerformanceCountProjector>.Instance);
         }
 
@@ -914,7 +914,7 @@ public sealed class HistoricalProviderEvidenceRecoveryTests(PostgresContainerFix
                     Guid.NewGuid(), c.ArgAt<Guid>(0), provider, path,
                     ScmAuthenticationKind.PersonalAccessToken, "ADO", true, "verified", null, null, null, Old, Old),
             });
-            var origins = new PostedCommentOriginStore(h.Db, providerRegistry: LocalScmPolicies.Registry);
+            var origins = new PostedCommentOriginStore(h.Db, LocalScmPolicies.Policies);
             h.Origins = origins;
             var disposition = new CodeInsightDispositionService(
                 LocalScmPolicies.Registry.CompatibilityCodec, findings, findings, h.Split,
@@ -932,7 +932,7 @@ public sealed class HistoricalProviderEvidenceRecoveryTests(PostgresContainerFix
             var options = Substitute.For<IOptionsMonitor<CodeInsightsOptions>>();
             options.CurrentValue.Returns(new CodeInsightsOptions());
             h.Backfill = new CodeInsightProviderEvidenceBackfill(
-                new CodeInsightHistoricalRefreshStore(h.Db, h.Gate, providerRegistry: LocalScmPolicies.Registry), h.Db, h.Gate, observer,
+                new CodeInsightHistoricalRefreshStore(h.Db, h.Gate, LocalScmPolicies.Policies), h.Db, h.Gate, observer,
                 LocalScmPolicies.Registry, options);
             foreach (var pr in h.Aggregates)
             {

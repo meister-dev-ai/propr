@@ -4,6 +4,7 @@
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Offline;
+using MeisterDev.ProPR.TestSupport;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution;
 
@@ -12,7 +13,7 @@ public sealed class LocalGitReviewContextDiagnosticsTests
     [Fact]
     public async Task DiagnosticsReader_ProjectsWorkspacePreparedSummary()
     {
-        var repository = new InMemoryReviewJobRepository();
+        var repository = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 42, 1);
         await repository.AddAsync(job, CancellationToken.None);
 
@@ -38,7 +39,7 @@ public sealed class LocalGitReviewContextDiagnosticsTests
     [Fact]
     public async Task DiagnosticsReader_ProjectsWorkspaceFailureAndFallbackSummary()
     {
-        var repository = new InMemoryReviewJobRepository();
+        var repository = new InMemoryReviewJobRepository(LocalScmPolicies.Policies);
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://dev.azure.com/org", "proj", "repo", 42, 1);
         await repository.AddAsync(job, CancellationToken.None);
 

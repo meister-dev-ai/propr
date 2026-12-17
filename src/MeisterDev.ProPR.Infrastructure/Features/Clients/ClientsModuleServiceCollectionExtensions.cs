@@ -13,17 +13,10 @@ using MeisterDev.ProPR.Infrastructure.AI;
 using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Clients.Support;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.AzureDevOps.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Forgejo.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.GitHub.Security;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -39,12 +32,15 @@ public static class ClientsModuleServiceCollectionExtensions
     /// <summary>
     ///     Registers client administration and AI connection services.
     /// </summary>
+    /// <remarks>
+    ///     With a database connection, the services of this module require the provider rules. The host calls
+    ///     <c>AddProvidersModule</c> to register them.
+    /// </remarks>
     public static IServiceCollection AddClientsModule(
         this IServiceCollection services,
         IConfiguration configuration,
         IHostEnvironment? environment = null)
     {
-        services.AddScmProviderLocalDeclarations();
         services.TryAddScoped<IProviderConnectionConfigurationService, ProviderConnectionConfigurationService>();
         // The provider families enabled until an administrator changes their activation. A name outside the supported
         // families stops the start, so a typing error does not leave a provider family disabled unnoticed.
@@ -91,13 +87,8 @@ public static class ClientsModuleServiceCollectionExtensions
 
         if (configuration.HasDatabaseConnectionString())
         {
-            services.TryAddScoped<IScmProviderRegistry, ScmProviderRegistry>();
             services.TryAddSingleton<IProviderReadinessProfileCatalog, StaticProviderReadinessProfileCatalog>();
             services.TryAddScoped<IProviderActivationService, ProviderActivationService>();
-            services.AddAzureDevOpsProviderAdapters();
-            services.AddGitHubProviderAdapters();
-            services.AddGitLabProviderAdapters();
-            services.AddForgejoProviderAdapters();
             services.AddScoped<IClientRegistry>(sp =>
             {
                 var dbContext = sp.GetRequiredService<MeisterProPRDbContext>();
@@ -109,14 +100,14 @@ public static class ClientsModuleServiceCollectionExtensions
                     dbContext,
                     connectionRepository,
                     reviewerIdentityRepository,
+                    sp.GetRequiredService<IScmProviderPolicies>(),
                     async (host, connection, ct) =>
                     {
                         var service = sp.GetKeyedService<IReviewerIdentityService>(host.Provider);
                         return service is null ? null : await service.GetAutomaticReviewerIdentityAsync(host, connection, ct);
                     },
                     logger,
-                    sp.GetService<IDbContextFactory<MeisterProPRDbContext>>(),
-                    sp.GetServices<IScmIdentityPolicy>());
+                    sp.GetService<IDbContextFactory<MeisterProPRDbContext>>());
             });
             services.AddScoped<IClientAdminService, ClientAdminService>();
             services.AddScoped<IClientConfigurationCopyService, ClientConfigurationCopyService>();

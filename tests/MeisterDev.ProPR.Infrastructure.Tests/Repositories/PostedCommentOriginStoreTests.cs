@@ -23,7 +23,7 @@ public sealed class PostedCommentOriginStoreTests : IDisposable
             .UseInMemoryDatabase($"PostedCommentOriginStoreTests-{Guid.NewGuid():N}")
             .Options;
         this._dbContext = new MeisterProPRDbContext(options);
-        this._store = new PostedCommentOriginStore(this._dbContext);
+        this._store = new PostedCommentOriginStore(this._dbContext, LocalScmPolicies.Policies);
     }
 
     public void Dispose()
@@ -310,7 +310,7 @@ public sealed class PostedCommentOriginStoreContextIsolationTests : IDisposable
             .UseInMemoryDatabase($"PostedCommentOriginStoreContextIsolationTests-{Guid.NewGuid():N}")
             .Options;
         this._injectedContext = new MeisterProPRDbContext(this._options);
-        this._store = new PostedCommentOriginStore(this._injectedContext, new TestDbContextFactory(this._options));
+        this._store = new PostedCommentOriginStore(this._injectedContext, LocalScmPolicies.Policies, new TestDbContextFactory(this._options));
     }
 
     public void Dispose()

@@ -38,7 +38,6 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Application.DTOs;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 using MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
@@ -73,7 +72,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         }
 
         var sourceConnection = Guid.NewGuid();
-        var scope = ProviderSourceIdentity.FromReviewJob(job, ScmLocalPolicyFactory.CreateSourcePolicies().Single(policy => policy.Provider == job.Provider))
+        var scope = ProviderSourceIdentity.FromReviewJob(job, LocalScmPolicies.Policies.GetReviewSourcePolicy(job.Provider))
             .Value;
         var chat = Substitute.For<IChatClient>();
         chat.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
@@ -133,7 +132,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
                         1, ReviewPassScope.PerFile, Shadow: false)
                 ]
             });
-        var repository = new JobRepository(this._db, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance);
+        var repository = new JobRepository(this._db, new TestDbContextFactory(this._options), NullLogger<JobRepository>.Instance, LocalScmPolicies.Policies);
         await repository.AddAsync(job);
         if (runner)
         {
@@ -151,9 +150,9 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         var gate = Substitute.For<ICodeInsightsCollectionGate>();
         gate.IsCollectionEnabledAsync(this._a, Arg.Any<CancellationToken>()).Returns(true);
         var collector = new CodeInsightReviewExposureCollector(this._db, gate, NullLogger<CodeInsightReviewExposureCollector>.Instance);
-        Assert.Equal(1, await new ModelEvidenceMaintenance(this._db, gate, collector).SweepAsync(1));
-        Assert.Equal(0, await new ModelEvidenceMaintenance(this._db, gate, collector).SweepAsync(1));
-        var snapshot = await new ModelReviewEvidenceReader(this._db).ReadAsync(
+        Assert.Equal(1, await new ModelEvidenceMaintenance(this._db, gate, collector, LocalScmPolicies.Policies).SweepAsync(1));
+        Assert.Equal(0, await new ModelEvidenceMaintenance(this._db, gate, collector, LocalScmPolicies.Policies).SweepAsync(1));
+        var snapshot = await new ModelReviewEvidenceReader(this._db, LocalScmPolicies.Policies).ReadAsync(
             [new(this._a, job.RepositoryId, 42, scope, sourceConnection)], DateTimeOffset.UtcNow);
         var accepted = Assert.Single(Assert.Single(snapshot.Executions).Files).Passes.Single(pass => pass.IsCertified);
         Assert.NotNull(accepted.AcceptedAt);
@@ -170,7 +169,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         matcher.ClassifierVersion.Returns("bounded-match-v1");
         var observer = new CodeInsightModelConcernObserver(
             this._db, truth, matcher, codec, gate,
-            NullLogger<CodeInsightModelConcernObserver>.Instance, evidenceReader: new ModelReviewEvidenceReader(this._db));
+            NullLogger<CodeInsightModelConcernObserver>.Instance, new ModelReviewEvidenceReader(this._db, LocalScmPolicies.Policies));
         var key = new CodeInsightPullRequestKey(this._a, job.RepositoryId, 42);
         Assert.True(await observer.CompleteEnumerationAsync(key, scope, sourceConnection, DateTimeOffset.UtcNow, true, []));
         var projector = new ReviewerPerformanceCountProjector(this._db, gate, NullLogger<ReviewerPerformanceCountProjector>.Instance);
@@ -182,7 +181,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
             Grouping = "model", Views = [new() { From = day, To = day, Models = [modelKey] }],
             Breakdown = new("model", "client", day)
         };
-        var inactive = (await new ReviewerPerformanceRangeReader(this._db).QueryAsync(query, [this._a])).Views[0];
+        var inactive = (await new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies).QueryAsync(query, [this._a])).Views[0];
         Assert.Contains(inactive.Facets.Models, model => model.Id == modelKey);
         Assert.Null(Assert.Single(inactive.Series).Points[0].Score.Summary.F1);
         var origin = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / 10 * 10, TimeSpan.Zero);
@@ -199,7 +198,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         var concern = await this._db.CodeInsightHumanConcerns.SingleAsync(row => row.CodeInsightPullRequestId == aggregate.Id);
         Assert.True(await observer.CompleteEnumerationAsync(key, scope, sourceConnection, DateTimeOffset.UtcNow, true, [concern.NativeIdentity]));
         await projector.ProjectPullRequestAsync(aggregate.Id);
-        var view = (await new ReviewerPerformanceRangeReader(this._db).QueryAsync(query, [this._a])).Views[0];
+        var view = (await new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies).QueryAsync(query, [this._a])).Views[0];
         var point = Assert.Single(view.Series).Points[0];
         Assert.True(
             point.Coverage!.CoveredPullRequests == 1, string.Join(",", point.UnavailableReasons) + " | "
@@ -279,7 +278,8 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         var gate = OpenGate();
         var maintenance = new ModelEvidenceMaintenance(
             this._db, gate,
-            new CodeInsightReviewExposureCollector(this._db, gate, NullLogger<CodeInsightReviewExposureCollector>.Instance), observer, store);
+            new CodeInsightReviewExposureCollector(this._db, gate, NullLogger<CodeInsightReviewExposureCollector>.Instance), LocalScmPolicies.Policies,
+            observer, store);
         try
         {
             if (boundary == "long-path")
@@ -287,7 +287,8 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
                 Assert.Equal(
                     1, await new ModelEvidenceMaintenance(
                         this._db, gate,
-                        new CodeInsightReviewExposureCollector(this._db, gate, NullLogger<CodeInsightReviewExposureCollector>.Instance)).SweepAsync(1));
+                        new CodeInsightReviewExposureCollector(this._db, gate, NullLogger<CodeInsightReviewExposureCollector>.Instance),
+                        LocalScmPolicies.Policies).SweepAsync(1));
                 Assert.True(await this._db.CodeInsightReviewExposures.AnyAsync(row => row.JobId == good.Job.Id));
             }
             else
@@ -316,7 +317,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         var observer = new CodeInsightModelConcernObserver(
             this._db, Substitute.For<IHumanMissClassifier>(),
             Substitute.For<IHumanConcernModelMatcher>(), Substitute.For<ISecretProtectionCodec>(), OpenGate(),
-            NullLogger<CodeInsightModelConcernObserver>.Instance);
+            NullLogger<CodeInsightModelConcernObserver>.Instance, new ModelReviewEvidenceReader(this._db, LocalScmPolicies.Policies));
         Assert.True(await observer.CompleteEnumerationAsync(key, scope, connection, now, true, [identity]));
         var aggregate = await this._db.CodeInsightPullRequests.SingleAsync(row => row.ClientId == this._a && row.RepositoryId == key.RepositoryId);
         var coverage = await this._db.CodeInsightHarvestCoverage.SingleAsync(row => row.CodeInsightPullRequestId == aggregate.Id);
@@ -409,7 +410,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
                     Grouping = mode == "series" ? "repository" : "none",
                     Breakdown = mode == "matrix" ? new("repository", "type", date) : null,
                 };
-                var response = await new ReviewerPerformanceRangeReader(this._db).QueryAsync(query, [this._a, this._b]);
+                var response = await new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies).QueryAsync(query, [this._a, this._b]);
                 var view = response.Views[0];
                 var point = mode switch
                 {
@@ -455,7 +456,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
                 BucketDate = new(2026, 9, 18), Outcome = "collectionUnknown", Count = 1,
             });
         await this._db.SaveChangesAsync();
-        var result = await new ReviewerPerformanceRangeReader(this._db, providerRegistry: LocalScmPolicies.Registry).QueryAsync(
+        var result = await new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies).QueryAsync(
             new() { Views = [new() { From = new(2026, 9, 18), To = new(2026, 9, 18) }] }, [this._a]);
         Assert.Equal(
             "https://dev.azure.com/test/Team%20Project/_git/source-link/pullrequest/17",
@@ -502,7 +503,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
 
         await this._db.SaveChangesAsync();
         var query = new ReviewerPerformanceQuery { Views = [new() { From = date, To = date, ClientIds = [this._a] }] };
-        var result = await new ReviewerPerformanceRangeReader(this._db).QueryAsync(query, [this._a]);
+        var result = await new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies).QueryAsync(query, [this._a]);
         var point = result.Views[0].Series[0].Points[0];
         Assert.Equal(80, point.Coverage!.Percentage);
         Assert.Equal(4, point.Coverage.CoveredPullRequests);
@@ -557,7 +558,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
             { Views = [new ReviewerPerformanceViewQuery { From = new DateOnly(2026, 9, 1), To = new DateOnly(2026, 9, 1), ClientIds = [this._a] }] };
         // The budget is held to the fastest of up to five runs, as in the 90-day query test.
         var budget = TimeSpan.FromSeconds(5);
-        var reader = new ReviewerPerformanceRangeReader(this._db, providerRegistry: LocalScmPolicies.Registry);
+        var reader = new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies);
         var timer = Stopwatch.StartNew();
         var result = await reader.QueryAsync(query, [this._a]);
         var fastest = timer.Elapsed;
@@ -657,7 +658,8 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         async Task<ReviewerPerformanceSavedReport> Capture()
         {
             await using var db = new MeisterProPRDbContext(this._options);
-            return await new ReviewerPerformanceReportStore(db, new ReviewerPerformanceRangeReader(db)).SaveAsync(request, [this._a]);
+            return await new ReviewerPerformanceReportStore(db, new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies))
+                .SaveAsync(request, [this._a]);
         }
 
         var captures = await Task.WhenAll(Capture(), Capture(), Capture());
@@ -669,7 +671,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
     [Fact]
     public async Task ClientDatabaseDeletionRemovesWholeMixedReportAndPreservesOtherReports()
     {
-        var store = new ReviewerPerformanceReportStore(this._db, new ReviewerPerformanceRangeReader(this._db));
+        var store = new ReviewerPerformanceReportStore(this._db, new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies));
         var mixed = Request([this._a, this._b]);
         var onlyB = Request([this._b]);
         await store.SaveAsync(mixed, [this._a, this._b]);
@@ -778,13 +780,13 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         // took more than 7 seconds, so the budget is 10 seconds.
         var budget = TimeSpan.FromSeconds(10);
         var timer = Stopwatch.StartNew();
-        var result = await new ReviewerPerformanceRangeReader(this._db).QueryAsync(query, [this._a]);
+        var result = await new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies).QueryAsync(query, [this._a]);
         var fastest = timer.Elapsed;
         var runs = 1;
         while (fastest >= budget && runs < 5)
         {
             timer.Restart();
-            await new ReviewerPerformanceRangeReader(this._db).QueryAsync(query, [this._a]);
+            await new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies).QueryAsync(query, [this._a]);
             runs++;
             if (timer.Elapsed < fastest)
             {
@@ -930,7 +932,9 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         Assert.Equal(updated!.Value.ToUnixTimeMilliseconds(), finding.PerformanceEvidenceUpdatedAt!.Value.ToUnixTimeMilliseconds());
         Assert.False(await this._db.CodeInsightPerformanceDirty.AnyAsync(row => row.CodeInsightPullRequestId == pr.Id));
         Assert.Equal(
-            0, (await new ReviewerPerformanceRangeReader(this._db).QueryAsync(Request([this._a]).Query, [this._a])).Views[0].Evidence.PendingSourceAggregates);
+            0,
+            (await new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies).QueryAsync(Request([this._a]).Query, [this._a])).Views[0].Evidence
+            .PendingSourceAggregates);
         Assert.Equal(0, await projector.BackfillAsync(100));
         Assert.Equal(cutoff, pr.PerformanceProjectedAt);
         Assert.Equal("Fixed", finding.NativeStatus);
@@ -1151,7 +1155,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         await this._db.SaveChangesAsync();
         var guard = new MetadataReadGuard(1);
         await using var db = new MeisterProPRDbContext(new DbContextOptionsBuilder<MeisterProPRDbContext>(this._options).AddInterceptors(guard).Options);
-        var result = await new ReviewerPerformanceRangeReader(db).QueryAsync(Request([this._a]).Query, [this._a]);
+        var result = await new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies).QueryAsync(Request([this._a]).Query, [this._a]);
         Assert.Equal(1, guard.RepositoryRows);
         Assert.Contains("Friendly repository", Assert.Single(result.Views[0].Facets.Repositories).Label);
     }
@@ -1159,7 +1163,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
     [Fact]
     public async Task ExpiryAndClientPurgeDeleteReportsWithoutReadingCopiedPayloads()
     {
-        var store = new ReviewerPerformanceReportStore(this._db, new ReviewerPerformanceRangeReader(this._db));
+        var store = new ReviewerPerformanceReportStore(this._db, new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies));
         var expired = Request([this._a, this._b]);
         var remaining = Request([this._b]);
         await store.SaveAsync(expired, [this._a, this._b]);
@@ -1168,7 +1172,7 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
             .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.ExpiresAt, DateTimeOffset.UtcNow.AddDays(-1)));
         var guard = new MetadataReadGuard(rejectReportPayload: true);
         await using var db = new MeisterProPRDbContext(new DbContextOptionsBuilder<MeisterProPRDbContext>(this._options).AddInterceptors(guard).Options);
-        var purge = new ReviewerPerformanceReportStore(db, new ReviewerPerformanceRangeReader(db));
+        var purge = new ReviewerPerformanceReportStore(db, new ReviewerPerformanceRangeReader(db, LocalScmPolicies.Policies));
         Assert.Equal(1, await purge.PurgeExpiredAsync());
         Assert.True(await this._db.ReviewerPerformanceReports.AnyAsync(row => row.Id == remaining.Id));
         Assert.Equal(1, await purge.PurgeForClientAsync(this._b));
@@ -1269,7 +1273,9 @@ public sealed class ReviewerPerformancePostgresIntegrationTests(PostgresContaine
         Assert.False(await this._db.CodeInsightPerformanceDirty.AnyAsync(row => row.CodeInsightPullRequestId == pr.Id));
         Assert.Equal(0, await projector.BackfillAsync(100));
         Assert.Equal(
-            0, (await new ReviewerPerformanceRangeReader(this._db).QueryAsync(Request([this._a]).Query, [this._a])).Views[0].Evidence.PendingSourceAggregates);
+            0,
+            (await new ReviewerPerformanceRangeReader(this._db, LocalScmPolicies.Policies).QueryAsync(Request([this._a]).Query, [this._a])).Views[0].Evidence
+            .PendingSourceAggregates);
     }
 
     [Fact]

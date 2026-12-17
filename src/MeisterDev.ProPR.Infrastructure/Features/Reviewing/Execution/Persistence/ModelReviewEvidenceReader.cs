@@ -10,20 +10,16 @@ using MeisterDev.ProPR.Application.Support;
 using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Data;
-using MeisterDev.ProPR.Infrastructure.Features.Providers.Common.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
 
 /// <summary>Reads bounded immutable execution checkpoints in the caller's database snapshot.</summary>
-public sealed class ModelReviewEvidenceReader(MeisterProPRDbContext db, IEnumerable<IReviewSourcePolicy>? sourcePolicies = null) : IModelReviewEvidenceReader
+public sealed class ModelReviewEvidenceReader(MeisterProPRDbContext db, IScmProviderPolicies providerPolicies) : IModelReviewEvidenceReader
 {
     public const int MaximumJobs = 4096;
     public const int MaximumFiles = 100_000;
     public const int MaximumBytes = 32 * 1024 * 1024;
-
-    private readonly IReadOnlyDictionary<MeisterDev.ProPR.Domain.Enums.ScmProvider, IReviewSourcePolicy> _policies =
-        (sourcePolicies ?? ScmLocalPolicyFactory.CreateSourcePolicies()).ToDictionary(policy => policy.Provider);
 
     public async Task<ModelReviewEvidenceSnapshot> ReadAsync(
         IReadOnlyList<ModelReviewSource> sources, DateTimeOffset capturedAt, CancellationToken ct = default)
@@ -80,7 +76,8 @@ public sealed class ModelReviewEvidenceReader(MeisterProPRDbContext db, IEnumera
             Job = job,
             Scope = ProviderSourceIdentity.FromReviewSource(
                 job.Provider,
-                this._policies[job.Provider].SelectCapturedSource(job.OrganizationUrl, job.HostBaseUrl), this._policies[job.Provider]).Value,
+                providerPolicies.GetReviewSourcePolicy(job.Provider).SelectCapturedSource(job.OrganizationUrl, job.HostBaseUrl),
+                providerPolicies.GetReviewSourcePolicy(job.Provider)).Value,
         }).Where(item => requestedKeys.Contains((item.Job.ClientId, item.Job.RepositoryId, (long)item.Job.PullRequestId, item.Scope))).ToArray();
         var ids = eligible.Select(item => item.Job.Id).ToArray();
         if (ids.Length == 0)
