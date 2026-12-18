@@ -495,7 +495,7 @@ public sealed class FileByFilePrWideScopeExecutionTests
             Substitute.For<ILogger<FileByFileReviewOrchestrator>>(),
             aiRuntimeResolver: resolver,
             deterministicReviewFindingGate: new DeterministicReviewFindingGate(),
-            prWideCandidateGeneratorFactory: () => generator);
+            prWideCandidateGenerator: generator);
 
         return new Fixture(sut, job, pr, chatClient, reviewTools);
     }

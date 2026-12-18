@@ -6,8 +6,11 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Strategies.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Options;
+using MeisterDev.ProPR.Application.Services;
 using MeisterDev.ProPR.CodeAnalysis;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.CommentRelevance;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Deduplication;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.ReviewFindingGate;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
@@ -20,7 +23,7 @@ namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Str
 
 /// <summary>
 ///     Builds a <see cref="FileByFileReviewOrchestrator" /> and its <see cref="FileReviewer" /> from the collaborators a test
-///     names. The synthesis is composed as the runner composes it and receives the collaborators of the test unchanged,
+///     names. The synthesis receives the collaborators of the test unchanged,
 ///     and <see cref="TestFileReviewers" /> supplies the reviewer's collaborators the test leaves out.
 /// </summary>
 internal static class TestFileByFileReviewOrchestrators
@@ -44,7 +47,7 @@ internal static class TestFileByFileReviewOrchestrators
         IReviewPipeline<PerFileReviewContext>? perFilePipeline = null,
         IReviewPipelineProfileProvider? pipelineProfileProvider = null,
         IProRVPrefilter? proRvPrefilter = null,
-        Func<IPrWideCandidateGenerator?>? prWideCandidateGeneratorFactory = null,
+        IPrWideCandidateGenerator? prWideCandidateGenerator = null,
         ILogicalModelResolver? logicalModelResolver = null,
         IStructuralCodeAnalyzer? structuralAnalyzer = null)
     {
@@ -67,13 +70,13 @@ internal static class TestFileByFileReviewOrchestrators
             structuralAnalyzer: structuralAnalyzer);
 
         var qualityFilter = new QualityFilterExecutor(options.Value, logger);
-        var synthesis = ReviewSynthesisExecutor.Compose(
+        var synthesis = new ReviewSynthesisExecutor(
             jobRepository,
             protocolRecorder,
             logger,
             options.Value,
+            new CandidateFindingFactory(reviewClaimExtractor),
             qualityFilter,
-            reviewClaimExtractor,
             new PrLevelReviewVerificationExecutor(
                 reviewClaimExtractor,
                 reviewEvidenceCollector,
@@ -85,7 +88,10 @@ internal static class TestFileByFileReviewOrchestrators
             reviewInvariantFactProviders,
             summaryReconciliationService,
             aiRuntimeResolver,
-            chatClient);
+            chatClient,
+            new SemanticFindingDeduplicator(new AiFindingMergeJudge(aiRuntimeResolver)),
+            new ReviewFindingFinalizationPipeline([new RereadFinalizationCheck()], protocolRecorder),
+            findingRootCauseGrouper: new AiFindingRootCauseGrouper(aiRuntimeResolver));
 
         return new FileByFileReviewOrchestrator(
             jobRepository,
@@ -96,7 +102,7 @@ internal static class TestFileByFileReviewOrchestrators
             synthesis,
             qualityFilter,
             aiRuntimeResolver ?? TestFileReviewers.NoModelRuntimes(),
-            prWideCandidateGeneratorFactory ?? (() => null),
+            prWideCandidateGenerator,
             logicalModelResolver);
     }
 

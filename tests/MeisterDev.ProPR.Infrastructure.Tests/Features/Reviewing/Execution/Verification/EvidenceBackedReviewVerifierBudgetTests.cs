@@ -7,7 +7,6 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
 using Microsoft.Extensions.AI;
@@ -278,41 +277,6 @@ public sealed partial class EvidenceBackedReviewVerifierTests
             new AiReviewOptions { EvidenceJudgeMaxOutputTokens = 6000, EvidenceJudgeRetryMaxOutputTokens = 12000 });
 
         Assert.Equal([6000, 12000], run.Options.Select(option => option.MaxOutputTokens));
-    }
-
-    [Fact]
-    public async Task ProductionDependencyInjection_PassesConfiguredBudgetsToTheJudge()
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?>
-            {
-                ["AI_EVIDENCE_JUDGE_MAX_OUTPUT_TOKENS"] = "6000",
-                ["AI_EVIDENCE_JUDGE_RETRY_MAX_OUTPUT_TOKENS"] = "12000",
-                ["ADO_SKIP_TOKEN_VALIDATION"] = "true",
-                ["ADO_STUB_PR"] = "true",
-                ["MEISTER_JWT_SECRET"] = "test-judge-budget-jwt-secret-32-characters!",
-            }).Build();
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddInfrastructureSupport(configuration);
-        services.AddReviewingExecution();
-        services.AddSingleton(Substitute.For<IProtocolRecorder>());
-        using var provider = services.BuildServiceProvider();
-        var verifier = provider.GetRequiredService<EvidenceBackedReviewVerifier>();
-        var tools = Substitute.For<IReviewContextTools>();
-        tools.GetFileContentAsync(Arg.Any<string>(), "source", Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns("return lookup(key);");
-        var options = new List<ChatOptions>();
-        var judge = Substitute.For<IChatClient>();
-        judge.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                options.Add(call.ArgAt<ChatOptions>(1));
-                return options.Count == 1 ? BudgetResponse("", ChatFinishReason.Length) : BudgetResponse(ConfirmedBudgetVerdict, ChatFinishReason.Stop, 20);
-            });
-
-        await verifier.VerifyAsync([CreateWorkItem("src/Lookup.cs", 1)], [], new ReviewVerificationContext(tools, "source", judge, "judge-model"));
-
-        Assert.Equal([6000, 12000], options.Select(option => option.MaxOutputTokens));
     }
 
     [Theory]

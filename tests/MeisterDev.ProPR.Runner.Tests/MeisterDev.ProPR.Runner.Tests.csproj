@@ -28,6 +28,8 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\MeisterDev.ProPR.Runner\MeisterDev.ProPR.Runner.csproj"/>
+        <!-- The server side of the comparison between a review on the server and a review on a runner. -->
+        <ProjectReference Include="..\..\src\MeisterDev.ProPR.Infrastructure\MeisterDev.ProPR.Infrastructure.csproj"/>
     </ItemGroup>
 
 </Project>

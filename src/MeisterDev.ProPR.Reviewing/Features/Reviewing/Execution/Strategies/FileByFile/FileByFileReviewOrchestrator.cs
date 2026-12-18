@@ -10,7 +10,6 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Strategies.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
-using MeisterDev.ProPR.CodeAnalysis;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Application.Services;
 using MeisterDev.ProPR.Application.ValueObjects;
@@ -18,11 +17,8 @@ using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.Persistence;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.CommentRelevance;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Deduplication;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.ReviewFindingGate;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
-using MeisterDev.ProPR.ProRV.Abstractions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -39,7 +35,7 @@ internal sealed partial class FileByFileReviewOrchestrator(
     ReviewSynthesisExecutor reviewSynthesisExecutor,
     QualityFilterExecutor qualityFilterExecutor,
     IAiRuntimeResolver aiRuntimeResolver,
-    Func<IPrWideCandidateGenerator?> prWideCandidateGeneratorFactory,
+    IPrWideCandidateGenerator? prWideCandidateGenerator,
     ILogicalModelResolver? logicalModelResolver) : IFileByFileReviewOrchestrator
 {
     public async Task<ReviewResult> ReviewAsync(
@@ -137,10 +133,8 @@ internal sealed partial class FileByFileReviewOrchestrator(
             return [];
         }
 
-        // A composition without a PR-wide generator answers null. A pass list with pr_wide entries that the
-        // composition cannot run is skipped with a log line.
-        var generator = prWideCandidateGeneratorFactory();
-        if (generator is null)
+        // A host without a PR-wide generator skips the pr_wide entries with a log line.
+        if (prWideCandidateGenerator is null)
         {
             LogPrWideScopeUnavailable(logger, job.Id);
             return [];
@@ -200,7 +194,7 @@ internal sealed partial class FileByFileReviewOrchestrator(
             }
 
             // The per-file baseline is pass 1, so a job-level entry numbers as its list ordinal plus two.
-            var candidates = await generator.GenerateCandidatesAsync(job, pr, baseContext, runtime, budget, ordinal + 2, pass.Shadow, level, ct);
+            var candidates = await prWideCandidateGenerator.GenerateCandidatesAsync(job, pr, baseContext, runtime, budget, ordinal + 2, pass.Shadow, level, ct);
 
             // A shadow entry still runs and records its full generation trace plus a shadow-completed event (both
             // inside the generator), but its candidates are never threaded into synthesis, so it never publishes.

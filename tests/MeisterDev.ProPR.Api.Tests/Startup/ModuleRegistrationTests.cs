@@ -40,7 +40,6 @@ using MeisterDev.ProPR.Infrastructure.Features.PullRequestIndex;
 using MeisterDev.ProPR.Infrastructure.Features.PullRequestView;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.CommentRelevance;
 using MeisterDev.ProPR.Infrastructure.Features.UsageReporting;
 using MeisterDev.ProPR.Infrastructure.Features.UsageStatistics;
 using MeisterDev.ProPR.ProCursor.Infrastructure.DependencyInjection;
@@ -179,7 +178,6 @@ public sealed class ModuleRegistrationTests
         services.AddReviewingModule(configuration);
 
         Assert.NotNull(FindService<IFileByFileReviewOrchestrator>(services));
-        Assert.NotNull(FindService<IPrWideAgenticReviewOrchestrator>(services));
     }
 
     [Fact]
@@ -327,50 +325,6 @@ public sealed class ModuleRegistrationTests
         Assert.NotNull(FindService<IReviewSpendAccumulator>(services));
         Assert.NotNull(FindService<IBudgetScopeAccessor>(services));
         Assert.NotNull(FindService<IBudgetEventPublisher>(services));
-    }
-
-    [Fact]
-    public void ReviewingModule_WithoutSelectedCommentRelevanceFilter_RegistersBaselineSelection()
-    {
-        var services = new ServiceCollection();
-        var configuration = CreateConfiguration(true);
-
-        services.AddInfrastructureSupport(configuration);
-        services.AddProvidersModule(configuration);
-        services.AddReviewingModule(configuration);
-
-        using var provider = services.BuildServiceProvider();
-        var selection = provider.GetRequiredService<CommentRelevanceFilterSelection>();
-        var registry = provider.GetRequiredService<CommentRelevanceFilterRegistry>();
-        var evaluator = provider.GetRequiredService<ICommentRelevanceAmbiguityEvaluator>();
-
-        Assert.False(selection.HasSelection);
-        Assert.Null(selection.SelectedImplementationId);
-        Assert.False(registry.HasSelection);
-        Assert.Equal("AiCommentRelevanceAmbiguityEvaluator", evaluator.GetType().Name);
-    }
-
-    [Theory]
-    [InlineData("pass-through-v1")]
-    [InlineData("heuristic-v1")]
-    public void ReviewingModule_WithSelectedCommentRelevanceFilter_ResolvesNamedImplementation(string selectedFilterId)
-    {
-        var services = new ServiceCollection();
-        var configuration = CreateConfiguration(true);
-
-        services.AddInfrastructureSupport(configuration);
-        services.AddProvidersModule(configuration);
-        services.AddReviewingModule(configuration, selectedCommentRelevanceFilterId: selectedFilterId);
-
-        using var provider = services.BuildServiceProvider();
-        var selection = provider.GetRequiredService<CommentRelevanceFilterSelection>();
-        var registry = provider.GetRequiredService<CommentRelevanceFilterRegistry>();
-
-        Assert.True(selection.HasSelection);
-        Assert.Equal(selectedFilterId, selection.SelectedImplementationId);
-        Assert.True(registry.TryResolveSelected(out var filter));
-        Assert.NotNull(filter);
-        Assert.Equal(selectedFilterId, filter!.ImplementationId);
     }
 
     [Fact]
@@ -985,25 +939,6 @@ public sealed class ModuleRegistrationTests
         services.AddProCursorModule(configuration);
 
         return services;
-    }
-
-    [Fact]
-    public void ReviewingModule_RegistersDeterministicReviewFindingGateAndInvariantProviders()
-    {
-        var services = new ServiceCollection();
-        var configuration = CreateConfiguration(true);
-
-        services.AddInfrastructureSupport(configuration);
-        services.AddProvidersModule(configuration);
-        services.AddReviewingModule(configuration);
-
-        using var provider = services.BuildServiceProvider();
-        var gate = provider.GetRequiredService<IDeterministicReviewFindingGate>();
-        var invariantProviders = provider.GetServices<IReviewInvariantFactProvider>().ToList();
-
-        Assert.Equal("DeterministicReviewFindingGate", gate.GetType().Name);
-        Assert.Contains(invariantProviders, service => service.GetType().Name == "DomainReviewInvariantFactProvider");
-        Assert.Contains(invariantProviders, service => service.GetType().Name == "PersistenceReviewInvariantFactProvider");
     }
 
     private static string InvokeSelectedCommentRelevanceFilterId()

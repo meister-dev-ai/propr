@@ -28,7 +28,7 @@ namespace MeisterDev.ProPR.Api.Tests.Features.Reviewing;
 ///     Runs the file reviews of one review job in parallel with the services that the application registers, against
 ///     PostgreSQL. The file reviews of a job share one dependency-injection scope, so a service that reads or writes
 ///     through the scoped database context while another file review uses it fails with a second operation on the same
-///     context. The test replaces the model calls and grants the license capability for parallel file reviews; every
+///     context. The test answers the model calls itself and grants the license capability for parallel file reviews; every
 ///     other service is the one that the host registers.
 /// </summary>
 [Collection("PostgresApiIntegration")]
@@ -47,10 +47,15 @@ public sealed class ParallelFileReviewDatabaseTests(PostgresContainerFixture fix
         // that runs one file review at a time, the first call waits for the timeout and releases the others, and the
         // assertion on the count of calls at once then fails.
         var twoRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var aiCore = Substitute.For<IAiReviewCore>();
-        aiCore.ReviewAsync(Arg.Any<PullRequest>(), Arg.Any<ReviewSystemContext>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
+        var chat = Substitute.For<IChatClient>();
+        chat.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
             {
+                if (!call.Arg<IEnumerable<ChatMessage>>().Any(message => message.Text.Contains("\"loop_complete\"", StringComparison.Ordinal)))
+                {
+                    return Answer("No findings remained.");
+                }
+
                 var now = Interlocked.Increment(ref running);
                 InterlockedMax(ref mostAtOnce, now);
                 if (now >= 2)
@@ -68,7 +73,8 @@ public sealed class ParallelFileReviewDatabaseTests(PostgresContainerFixture fix
                 }
 
                 Interlocked.Decrement(ref running);
-                return new ReviewResult("The file converts durations.", []);
+                return Answer(
+                    """{"summary":"The file converts durations.","comments":[],"confidence_evaluations":[],"investigation_complete":true,"loop_complete":true}""");
             });
         var licensing = Substitute.For<ILicensingCapabilityService>();
         licensing.IsEnabledAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
@@ -85,8 +91,6 @@ public sealed class ParallelFileReviewDatabaseTests(PostgresContainerFixture fix
                 builder.UseSetting("MEISTER_BOOTSTRAP_ADMIN_PASSWORD", "TestAdminPass1!");
                 builder.ConfigureServices(services =>
                 {
-                    services.RemoveAll<IAiReviewCore>();
-                    services.AddSingleton(aiCore);
                     services.RemoveAll<ILicensingCapabilityService>();
                     services.AddSingleton(licensing);
                     services.AddSingleton<ILoggerProvider>(logs);
@@ -95,10 +99,6 @@ public sealed class ParallelFileReviewDatabaseTests(PostgresContainerFixture fix
         _ = factory.CreateClient();
 
         var (job, pr) = await SeedJobAsync(factory.Services);
-        var chat = Substitute.For<IChatClient>();
-        chat.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
-            .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, "No findings remained.")));
-
         using (var scope = factory.Services.CreateScope())
         {
             var orchestrator = scope.ServiceProvider.GetRequiredService<IFileByFileReviewOrchestrator>();
@@ -148,6 +148,8 @@ public sealed class ParallelFileReviewDatabaseTests(PostgresContainerFixture fix
         var pr = new PullRequest("https://dev.azure.com/org", "proj", "repo", "repo", 1, 1, "Parse durations", null, "feature/durations", "main", files);
         return (job, pr);
     }
+
+    private static ChatResponse Answer(string text) => new(new ChatMessage(ChatRole.Assistant, text));
 
     private static void InterlockedMax(ref int target, int value)
     {

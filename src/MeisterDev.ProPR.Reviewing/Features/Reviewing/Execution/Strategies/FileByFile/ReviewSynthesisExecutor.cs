@@ -50,43 +50,6 @@ internal sealed class ReviewSynthesisExecutor(
     AcceptanceForecastExecutor? acceptanceForecastExecutor = null,
     IFindingRootCauseGrouper? findingRootCauseGrouper = null)
 {
-    /// <summary>
-    ///     Composes the synthesis of a host that builds the review pipeline without the service container, as the
-    ///     runner does. The deduplicator, the root-cause grouper and the merge judge ask the resolved models, and the
-    ///     finalization rereads every finding. No acceptance forecast runs.
-    /// </summary>
-    internal static ReviewSynthesisExecutor Compose(
-        IReviewFileResultStore jobRepository,
-        IProtocolRecorder protocolRecorder,
-        ILogger<FileByFileReviewOrchestrator> logger,
-        AiReviewOptions options,
-        QualityFilterExecutor qualityFilterExecutor,
-        IReviewClaimExtractor? reviewClaimExtractor,
-        PrLevelReviewVerificationExecutor? prLevelReviewVerificationExecutor,
-        IDeterministicReviewFindingGate? deterministicReviewFindingGate,
-        IEnumerable<IReviewInvariantFactProvider>? reviewInvariantFactProviders,
-        ISummaryReconciliationService? summaryReconciliationService,
-        IAiRuntimeResolver? aiRuntimeResolver,
-        IChatClient? defaultChatClient)
-    {
-        return new ReviewSynthesisExecutor(
-            jobRepository,
-            protocolRecorder,
-            logger,
-            options,
-            new CandidateFindingFactory(reviewClaimExtractor),
-            qualityFilterExecutor,
-            prLevelReviewVerificationExecutor,
-            deterministicReviewFindingGate,
-            reviewInvariantFactProviders,
-            summaryReconciliationService,
-            aiRuntimeResolver,
-            defaultChatClient,
-            new SemanticFindingDeduplicator(new AiFindingMergeJudge(aiRuntimeResolver)),
-            new ReviewFindingFinalizationPipeline([new RereadFinalizationCheck()], protocolRecorder),
-            findingRootCauseGrouper: new AiFindingRootCauseGrouper(aiRuntimeResolver));
-    }
-
     private const int MaxRecordedMessageChars = 280;
 
     /// <summary>The summary of a review that reached the tenant's maximum review duration before it reviewed a file.</summary>

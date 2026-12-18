@@ -1,31 +1,28 @@
 // Copyright (c) Meister DEV UG (haftungsbeschränkt).
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 
-using System.Reflection;
-using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
-using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.DependencyInjection;
+using MeisterDev.ProPR.Application.Interfaces;
+using MeisterDev.ProPR.Application.Options;
+using MeisterDev.ProPR.CodeAnalysis;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies;
-using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
 /// <summary>
-///     Guards against profile/stage drift: every dispatch- and per-file-stage id referenced by a
-///     pipeline profile must resolve to a registered <see cref="IReviewPipelineStage{T}" />, otherwise
-///     <c>ReviewPipelineRunner</c> throws "No Reviewing pipeline stage is registered for '...'" at
-///     runtime (regression: the recall-uplift dispatch/ranking stages were referenced by every
-///     file-by-file profile but never registered in DI).
+///     Every stage id that a review profile names belongs to a stage that the <see cref="ReviewEngine" /> builds. A review
+///     with a profile that names an unknown stage fails at run time.
 /// </summary>
 public sealed class ReviewPipelineStageRegistrationTests
 {
     [Fact]
-    public void EveryProfileStageIdResolvesToARegisteredStage()
+    public void EveryProfileStageId_BelongsToAStageOfTheEngine()
     {
-        var registered = RegisteredPerFileStageIds();
+        var known = FileStageIds();
         var provider = new ReviewPipelineProfileProvider();
 
-        // Family placeholders are not concrete stage registrations.
+        // The ids of the two families name no concrete stage.
         var familyIds = new HashSet<string>(
             [
                 ReviewPipelineProfileProvider.DispatchStageFamilyId,
@@ -38,7 +35,7 @@ public sealed class ReviewPipelineStageRegistrationTests
         {
             foreach (var stageId in profile.DispatchStageIds.Concat(profile.PerFileStageIds))
             {
-                if (!familyIds.Contains(stageId) && !registered.Contains(stageId))
+                if (!familyIds.Contains(stageId) && !known.Contains(stageId))
                 {
                     missing.Add($"{profile.ProfileId} -> '{stageId}'");
                 }
@@ -47,47 +44,21 @@ public sealed class ReviewPipelineStageRegistrationTests
 
         Assert.True(
             missing.Count == 0,
-            "Profile stage ids with no registered IReviewPipelineStage<PerFileReviewContext>: "
+            "Profile stage ids without a stage in the review engine: "
             + string.Join("; ", missing));
     }
 
     [Fact]
-    public void RecallUpliftStagesAreRegistered()
+    public void TheContextStages_BelongToTheEngine()
     {
-        var registered = RegisteredPerFileStageIds();
+        var known = FileStageIds();
 
-        Assert.Contains(FileByFileContextPrefetchStage.StageIdConstant, registered);
-        Assert.Contains(FileByFileRiskMarkerStage.StageIdConstant, registered);
+        Assert.Contains(FileByFileContextPrefetchStage.StageIdConstant, known);
+        Assert.Contains(FileByFileRiskMarkerStage.StageIdConstant, known);
     }
 
-    private static HashSet<string> RegisteredPerFileStageIds()
-    {
-        var services = new ServiceCollection().AddReviewingExecution();
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var descriptor in services)
-        {
-            if (descriptor.ServiceType != typeof(IReviewPipelineStage<PerFileReviewContext>))
-            {
-                continue;
-            }
-
-            var implementationType = descriptor.ImplementationType;
-            if (implementationType is null)
-            {
-                continue;
-            }
-
-            var field = implementationType.GetField(
-                nameof(FileByFileContextPrefetchStage.StageIdConstant),
-                BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
-
-            if (field?.GetRawConstantValue() is string stageId)
-            {
-                ids.Add(stageId);
-            }
-        }
-
-        return ids;
-    }
+    private static HashSet<string> FileStageIds() => ReviewEngine
+        .FileStages(new AiReviewOptions(), Substitute.For<IProtocolRecorder>(), Substitute.For<IStructuralCodeAnalyzer>())
+        .Select(stage => stage.StageId)
+        .ToHashSet(StringComparer.Ordinal);
 }

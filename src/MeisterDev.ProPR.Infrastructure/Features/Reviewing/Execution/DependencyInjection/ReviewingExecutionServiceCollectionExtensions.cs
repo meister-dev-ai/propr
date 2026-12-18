@@ -13,11 +13,9 @@ using MeisterDev.ProPR.Infrastructure.Data;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Deduplication;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.ReviewFindingGate;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Services;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
 using MeisterDev.ProPR.ProRV.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -34,9 +32,7 @@ public static class ReviewingExecutionServiceCollectionExtensions
     /// <summary>
     ///     Registers Reviewing execution adapters.
     /// </summary>
-    public static IServiceCollection AddReviewingExecution(
-        this IServiceCollection services,
-        string? selectedCommentRelevanceFilterId = null)
+    public static IServiceCollection AddReviewingExecution(this IServiceCollection services)
     {
         services.AddScoped<IReviewJobExecutionStore>(sp =>
             new ReviewJobExecutionStoreAdapter(sp.GetRequiredService<IJobRepository>()));
@@ -114,11 +110,6 @@ public static class ReviewingExecutionServiceCollectionExtensions
         // and a replay cache scoped to the first one would charge the retry as a second completion.
         services.AddSingleton<RunnerRelayReplayCache>();
         services.AddScoped<IRunnerAiRelay, RunnerAiRelay>();
-        services.AddScoped<IReviewPipeline<PerFileReviewContext>, ReviewPipelineRunner<PerFileReviewContext>>();
-        services.AddScoped<IReviewPipelineStage<PerFileReviewContext>, FileByFileContextPrefetchStage>();
-        services.AddSingleton<IReviewPipelineStage<PerFileReviewContext>, FileByFileRiskMarkerStage>();
-        services.AddSingleton<IReviewPipelineStage<PerFileReviewContext>, FileByFileConfidenceFloorStage>();
-        services.AddSingleton<IReviewPipelineStage<PerFileReviewContext>, FileByFileInfoCommentStripStage>();
         services.AddTransient<IReviewJobProcessor>(sp => sp.GetRequiredService<ReviewOrchestrationService>());
         // The same instance behind both: a runner's findings and an in-process review must end on one
         // publication, and two registrations would be two code paths that could drift.
@@ -131,47 +122,7 @@ public static class ReviewingExecutionServiceCollectionExtensions
         // What a resuming executor reads back. Registered beside the findings intake because the two are
         // counterparts: one sends results out, the other returns them on a reclaim.
         services.AddScoped<IRunnerPriorResultsReader, RunnerPriorResultsReader>();
-        services.AddCommentRelevanceFiltering(selectedCommentRelevanceFilterId);
-        services.AddSingleton<IDeterministicReviewFindingGate, DeterministicReviewFindingGate>();
-        // Post-gate finalization checks compose on top of the deterministic gate without altering it. The
-        // reread-before-ERROR floor is the first check; further checks join by being registered here.
-        services.AddSingleton<IFindingFinalizationCheck, RereadFinalizationCheck>();
-        // Observe-only acceptance forecasting: the deterministic dismiss-class check joins the finalization
-        // pipeline (annotations only), and the batched model forecaster is invoked from synthesis when the
-        // per-instance option enables it. Neither changes a decision or a comment.
-        services.AddSingleton<IFindingFinalizationCheck, AcceptanceForecastCheck>();
-        services.AddSingleton<AcceptanceForecastExecutor>();
-        services.AddScoped<IReviewFindingFinalizationPipeline, ReviewFindingFinalizationPipeline>();
-        services.AddSingleton<IReviewInvariantFactProvider, DomainReviewInvariantFactProvider>();
-        services.AddSingleton<IReviewInvariantFactProvider, PersistenceReviewInvariantFactProvider>();
-        services.AddSingleton<IReviewClaimExtractor, DeterministicReviewClaimExtractor>();
-        // Local verification runs the deterministic rules and then the evidence-backed judge on every claim the rules
-        // withhold for lack of bounded evidence. Every file-pass finding needs evidence, so every finding that no
-        // invariant fact contradicts is judged.
-        services.AddSingleton<DeterministicLocalReviewVerifier>();
-        services.AddSingleton<EvidenceBackedReviewVerifier>();
-        services.AddSingleton<IReviewFindingVerifier>(sp => new CompositeReviewFindingVerifier(
-            sp.GetRequiredService<DeterministicLocalReviewVerifier>(),
-            sp.GetRequiredService<EvidenceBackedReviewVerifier>()));
         services.AddProRV();
-        services.AddSingleton<LocalReviewVerificationExecutor>();
-        services.AddSingleton<IReviewEvidenceCollector, ReviewContextEvidenceCollector>();
-        services.AddSingleton<PrLevelReviewVerificationExecutor>();
-        services.AddSingleton<CandidateFindingFactory>();
-        services.AddSingleton<QualityFilterExecutor>();
-        services.AddScoped<FileReviewDispatchPlanner>();
-        // Semantic finding dedup = same file + overlapping anchor + AI-judged same defect class, gated per-client
-        // via the review context's EnableMultiPassUnion flag (default off). The judge is degraded-safe: when no
-        // verification model is bound it returns keep-both, so the deduplicator only ever collapses confirmed
-        // duplicates and never merges distinct bugs.
-        services.AddScoped<IFindingMergeJudge, AiFindingMergeJudge>();
-        services.AddScoped<IFindingDeduplicator, SemanticFindingDeduplicator>();
-
-        // Root-cause grouping runs for every review with one call on the verification model. Without a binding, or on any
-        // invalid answer, it returns no groups and every finding keeps its own comment.
-        services.AddScoped<IFindingRootCauseGrouper, AiFindingRootCauseGrouper>();
-        services.AddScoped<ReviewSynthesisExecutor>();
-        services.AddSingleton<ISummaryReconciliationService, SummaryReconciliationService>();
 
         return services;
     }

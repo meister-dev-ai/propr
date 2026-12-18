@@ -14,13 +14,11 @@ using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Application.ValueObjects;
 using MeisterDev.ProPR.CodeAnalysis;
 using MeisterDev.ProPR.Domain.Entities;
-using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.ProRV.Abstractions;
 using MeisterDev.ProPR.Infrastructure.AI;
 using MeisterDev.ProPR.Infrastructure.Features.ProCursor.Remote;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
 using MeisterDev.ProPR.Runner.Contracts;
 using Microsoft.Extensions.AI;
@@ -169,21 +167,22 @@ public sealed partial class RunnerJobExecutor(
             recorder,
             loggerFactory.CreateLogger<ProxyThreadMemoryService>());
 
-        using var pipeline = RunnerReviewPipeline.Compose(
-            reviewOptions,
-            recorder,
-            results,
-            defaultClient,
-            runtimes,
-            models,
-            memory,
-            proRvPrefilter,
-            structuralAnalyzer,
-            new ManifestLicensing(manifest),
-            () => budgetSignal.Exhausted,
-            loggerFactory);
+        using var engine = ReviewEngine.Compose(
+            RunnerReviewEngine.Services(
+                reviewOptions,
+                recorder,
+                results,
+                defaultClient,
+                runtimes,
+                models,
+                memory,
+                proRvPrefilter,
+                structuralAnalyzer,
+                new ManifestLicensing(manifest),
+                () => budgetSignal.Exhausted,
+                loggerFactory));
 
-        await RecordAbsentCollaboratorsAsync(recorder, manifest.JobId, pipeline.Report, ct);
+        await RunnerReviewEngine.RecordMissingServicesAsync(recorder, manifest.JobId, manifest.AttemptNumber, ct);
 
         // Flushed as the review goes rather than only at the end, so an interrupted job leaves the control
         // plane with the files it did finish and the trace up to the interruption.
@@ -199,39 +198,7 @@ public sealed partial class RunnerJobExecutor(
             TimeSpan.FromSeconds(5),
             TimeSpan.FromSeconds(5));
 
-        return await pipeline.Orchestrator.ReviewAsync(job, pullRequest, context, ct);
-    }
-
-    /// <summary>
-    ///     Puts each deliberately-absent collaborator on the review's trace, under its own short protocol.
-    ///     A remote review that ran without the licensing clamp, the soft-cap wind-down, or PR-wide passes has
-    ///     to report that where an operator reads reviews. A log line on the runner host may not be read.
-    /// </summary>
-    private static async Task RecordAbsentCollaboratorsAsync(
-        IProtocolRecorder recorder,
-        Guid jobId,
-        IReadOnlyList<RunnerCompositionEntry> report,
-        CancellationToken ct)
-    {
-        var absences = report.Where(entry => entry.Disposition == RunnerCompositionDisposition.Absent).ToList();
-        if (absences.Count == 0)
-        {
-            return;
-        }
-
-        var protocolId = await recorder.BeginAsync(jobId, attemptNumber: 1, label: "runner-composition", ct: ct);
-        foreach (var absence in absences)
-        {
-            await recorder.RecordReviewStrategyEventAsync(
-                protocolId,
-                "runner_collaborator_absent",
-                JsonSerializer.Serialize(new { collaborator = absence.Parameter, consequence = absence.Note }),
-                null,
-                null,
-                ct);
-        }
-
-        await recorder.SetCompletedAsync(protocolId, "Completed", 0, 0, 0, 0, null, ct);
+        return await engine.ReviewAsync(job, pullRequest, context, ct);
     }
 
     /// <summary>

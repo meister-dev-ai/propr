@@ -4,6 +4,7 @@
 
 using MeisterDev.ProPR.Application.Features.Admission;
 using MeisterDev.ProPR.Application.Features.Budgeting;
+using MeisterDev.ProPR.Application.Features.Licensing.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
@@ -23,12 +24,11 @@ using MeisterDev.ProPR.Infrastructure.AI;
 using MeisterDev.ProPR.Infrastructure.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Budgeting;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.DependencyInjection;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.CommentRelevance;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.PrWideAgentic;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Intake.DependencyInjection;
 using MeisterDev.ProPR.Application.Features.Reviewing.Intake.Ports;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Intake.Persistence;
@@ -47,7 +47,6 @@ using MeisterDev.ProPR.Infrastructure.Features.ExecutionAuthority;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using ApplicationIAiReviewCore = MeisterDev.ProPR.Application.Interfaces.IAiReviewCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing;
 
@@ -143,7 +142,7 @@ public static class ReviewingModuleServiceCollectionExtensions
             services.AddOfflineReviewing(configuration);
         }
 
-        services.AddReviewingExecution(selectedCommentRelevanceFilterId);
+        services.AddReviewingExecution();
 
         // The conversation runs on its own cadence, beside the file review rather than inside it.
         services.AddScoped<IThreadPassService, ThreadPassService>();
@@ -170,60 +169,33 @@ public static class ReviewingModuleServiceCollectionExtensions
         services.TryAddSingleton(sp => new PromptTemplatePartialRegistry(sp.GetRequiredService<PromptTemplateFileProvider>()));
         services.TryAddSingleton(_ => new HandlebarsPromptRenderer());
 
-        services.AddSingleton<ApplicationIAiReviewCore>(sp => new ToolAwareAiReviewCore(
-            sp.GetRequiredService<IOptions<AiReviewOptions>>(),
-            sp.GetRequiredService<ILogger<ToolAwareAiReviewCore>>(),
-            sp.GetRequiredService<IManagedReviewSessionTransportFactory>()));
-        services.TryAddSingleton<IManagedReviewSessionTransportFactory, ManagedReviewSessionTransportFactory>();
-        services.AddScoped<IReviewComplexityClassifier, ReviewTriageClassifier>();
-        // The runner mirrors this composition in RunnerReviewPipeline, substituting only at the edges. A
-        // collaborator added here must be given a disposition there as well, supplied, equivalent or absent,
-        // and RunnerReviewPipelineTests fails until it is.
-        // The provider registry, the logical-model resolver and the exposure collector read the database, so a host
-        // without one runs the review without them. Every other collaborator is registered in both cases.
-        services.AddScoped<FileReviewer>(sp => new FileReviewer(
-            hasDatabase ? sp.GetRequiredService<IScmProviderRegistry>() : sp.GetService<IScmProviderRegistry>(),
-            sp.GetRequiredService<ApplicationIAiReviewCore>(),
-            sp.GetRequiredService<IProtocolRecorder>(),
-            sp.GetRequiredService<IJobRepository>(),
-            sp.GetRequiredService<IOptions<AiReviewOptions>>().Value,
-            sp.GetRequiredService<ILogger<FileByFileReviewOrchestrator>>(),
-            sp.GetRequiredService<IReviewPipeline<PerFileReviewContext>>(),
-            sp.GetRequiredService<IThreadMemoryService>(),
-            sp.GetRequiredService<IAiRuntimeResolver>(),
-            sp.GetRequiredService<CommentRelevanceFilterExecutor>(),
-            sp.GetServices<IReviewInvariantFactProvider>(),
-            sp.GetRequiredService<LocalReviewVerificationExecutor>(),
-            sp.GetRequiredService<IReviewPipelineProfileProvider>(),
-            sp.GetRequiredService<IProRVPrefilter>(),
-            sp.GetRequiredService<IReviewComplexityClassifier>(),
-            sp.GetService<ILogicalModelResolver>(),
-            // The same structural analyzer the context stages use, so a finding can name the definition it sits in.
-            sp.GetRequiredService<IStructuralCodeAnalyzer>(),
-            sp.GetService<ICodeInsightReviewExposureCollector>()));
-        services.AddScoped<IFileByFileReviewOrchestrator>(sp => new FileByFileReviewOrchestrator(
-            sp.GetRequiredService<IJobRepository>(),
-            null,
-            sp.GetRequiredService<ILogger<FileByFileReviewOrchestrator>>(),
-            sp.GetRequiredService<FileReviewer>(),
-            sp.GetRequiredService<FileReviewDispatchPlanner>(),
-            sp.GetRequiredService<ReviewSynthesisExecutor>(),
-            sp.GetRequiredService<QualityFilterExecutor>(),
-            sp.GetRequiredService<IAiRuntimeResolver>(),
-            // Lazy: resolved only when a pr_wide-scope pass entry runs, after this orchestrator is constructed, so
-            // the PR-wide generator's dependency back on the file-by-file orchestrator does not form a DI cycle.
-            () => sp.GetService<IPrWideCandidateGenerator>(),
-            sp.GetService<ILogicalModelResolver>()));
+        // The provider registry, the logical models and the exposure collector read the database, so a host without one
+        // runs the review without them.
+        services.AddScoped<IFileByFileReviewOrchestrator>(sp => ReviewEngine.Compose(
+            new ReviewEngineServices
+            {
+                Options = sp.GetRequiredService<IOptions<AiReviewOptions>>(),
+                LoggerFactory = sp.GetRequiredService<ILoggerFactory>(),
+                ProtocolRecorder = sp.GetRequiredService<IProtocolRecorder>(),
+                FileResults = sp.GetRequiredService<IReviewFileResultStore>(),
+                ModelRuntimes = sp.GetRequiredService<IAiRuntimeResolver>(),
+                ThreadMemory = sp.GetRequiredService<IThreadMemoryService>(),
+                KnowledgePrefilter = sp.GetRequiredService<IProRVPrefilter>(),
+                StructuralAnalyzer = sp.GetRequiredService<IStructuralCodeAnalyzer>(),
+                LogicalModels = sp.GetService<ILogicalModelResolver>(),
+                ExposureCollector = sp.GetService<ICodeInsightReviewExposureCollector>(),
+                ProviderRegistry = hasDatabase ? sp.GetRequiredService<IScmProviderRegistry>() : sp.GetService<IScmProviderRegistry>(),
+                UsageRecorder = sp.GetService<IModelUsageRecorder>(),
+                BudgetScope = sp.GetRequiredService<IBudgetScopeAccessor>(),
+                Licensing = sp.GetService<ILicensingCapabilityService>(),
+                CommentRelevanceFilterId = selectedCommentRelevanceFilterId,
+                PullRequestWidePasses = true,
+            }));
         if (!hasDatabase)
         {
             services.AddScoped<IReviewWorkflowRunner, ReviewWorkflowRunner>();
         }
 
-        services.AddScoped<IPrWideAgenticReviewOrchestrator, PrWideAgenticReviewOrchestrator>();
-
-        // The same PR-wide orchestrator instance also exposes the generate-only entry point the file-by-file
-        // orchestrator uses to run a pr_wide-scope pass at the job level.
-        services.AddScoped<IPrWideCandidateGenerator>(sp => (PrWideAgenticReviewOrchestrator)sp.GetRequiredService<IPrWideAgenticReviewOrchestrator>());
         services.AddSingleton<IAiCommentResolutionCore, AgentAiCommentResolutionCore>();
 
         services.TryAddSingleton<IMemoryReconsiderationPromptBuilder, MemoryReconsiderationPromptBuilder>();
