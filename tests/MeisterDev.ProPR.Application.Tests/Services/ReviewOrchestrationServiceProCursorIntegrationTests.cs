@@ -29,6 +29,7 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
         var selectedSourceId = Guid.NewGuid();
         job.SetProCursorSourceScope(ProCursorSourceScopeMode.SelectedSources, [selectedSourceId]);
         var proCursorGateway = Substitute.For<IProCursorGateway>();
+        proCursorGateway.IsConfigured.Returns(true);
         proCursorGateway.AskKnowledgeAsync(Arg.Any<ProCursorKnowledgeQueryRequest>(), Arg.Any<CancellationToken>())
             .Returns(
                 new ProCursorKnowledgeAnswerDto(
@@ -91,6 +92,7 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
     {
         var job = CreateJob();
         var proCursorGateway = Substitute.For<IProCursorGateway>();
+        proCursorGateway.IsConfigured.Returns(true);
         proCursorGateway.GetSymbolInsightAsync(Arg.Any<ProCursorSymbolQueryRequest>(), Arg.Any<CancellationToken>())
             .Returns(
                 new ProCursorSymbolInsightDto(
@@ -154,6 +156,7 @@ public sealed class ReviewOrchestrationServiceProCursorIntegrationTests
     {
         var job = CreateJob();
         var proCursorGateway = Substitute.For<IProCursorGateway>();
+        proCursorGateway.IsConfigured.Returns(true);
         proCursorGateway.AskKnowledgeAsync(Arg.Any<ProCursorKnowledgeQueryRequest>(), Arg.Any<CancellationToken>())
             .Returns<Task<ProCursorKnowledgeAnswerDto>>(_ =>
                 throw new ProCursorDependencyUnavailableException("The configured ProCursor service is unavailable."));

@@ -16,6 +16,7 @@ using MeisterDev.ProPR.TestSupport;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Hosting;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution;
 
@@ -34,8 +35,7 @@ public sealed class ReviewEngineExposureTests
         using var engine = ReviewEngine.Compose(
             Services(repository) with
             {
-                ExposureCollector = collectExposure ? collector : null,
-                ProviderRegistry = collectExposure ? LocalScmPolicies.Registry : null,
+                Observer = collectExposure ? new ServerReviewObserver(collector, LocalScmPolicies.Registry, null) : null,
             });
         var model = Substitute.For<IChatClient>();
         model.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
@@ -66,9 +66,7 @@ public sealed class ReviewEngineExposureTests
     [Fact]
     public void ACollectorWithoutTheSourceControlProviders_IsRefused()
     {
-        var services = Services(Substitute.For<IJobRepository>()) with { ExposureCollector = Substitute.For<ICodeInsightReviewExposureCollector>() };
-
-        var error = Assert.Throws<ArgumentNullException>(() => ReviewEngine.Compose(services));
+        var error = Assert.Throws<ArgumentNullException>(() => new ServerReviewObserver(Substitute.For<ICodeInsightReviewExposureCollector>(), null, null));
 
         Assert.Equal("providerRegistry", error.ParamName);
     }
@@ -80,7 +78,6 @@ public sealed class ReviewEngineExposureTests
         ProtocolRecorder = Substitute.For<IProtocolRecorder>(),
         FileResults = repository,
         ModelRuntimes = TestFileReviewers.NoModelRuntimes(),
-        ThreadMemory = TestFileReviewers.NoThreadMemory(),
         KnowledgePrefilter = Substitute.For<IProRVPrefilter>(),
         StructuralAnalyzer = TestFileReviewers.NoStructuralAnalysis(),
     };

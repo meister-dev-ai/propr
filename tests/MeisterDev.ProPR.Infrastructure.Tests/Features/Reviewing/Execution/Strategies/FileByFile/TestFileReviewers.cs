@@ -19,6 +19,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification;
 using MeisterDev.ProPR.ProRV.Abstractions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Hosting;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
@@ -51,14 +52,13 @@ internal static class TestFileReviewers
         ICodeInsightReviewExposureCollector? exposureCollector = null)
     {
         return new FileReviewer(
-            providerRegistry,
             aiCore,
             protocolRecorder,
             jobRepository,
             options,
             logger,
             perFilePipeline ?? ConfidenceFloorOnly(options),
-            memoryService ?? NoThreadMemory(),
+            memoryService is null ? null : new ThreadMemoryReconsideration(memoryService),
             aiRuntimeResolver ?? NoModelRuntimes(),
             commentRelevanceFilterExecutor ?? new CommentRelevanceFilterExecutor(null, protocolRecorder),
             reviewInvariantFactProviders ?? [],
@@ -68,7 +68,7 @@ internal static class TestFileReviewers
             complexityClassifier ?? SizeHeuristicClassifier(),
             logicalModelResolver,
             structuralAnalyzer ?? NoStructuralAnalysis(),
-            exposureCollector);
+            exposureCollector is null ? null : new ServerReviewObserver(exposureCollector, providerRegistry, null));
     }
 
     /// <summary>
@@ -78,24 +78,6 @@ internal static class TestFileReviewers
     public static IReviewPipeline<PerFileReviewContext> ConfidenceFloorOnly(AiReviewOptions options)
     {
         return new ConfidenceFloorPipeline(new FileByFileConfidenceFloorStage(options));
-    }
-
-    /// <summary>Thread memory that returns every draft unchanged.</summary>
-    public static IThreadMemoryService NoThreadMemory()
-    {
-        var memory = Substitute.For<IThreadMemoryService>();
-        memory.RetrieveAndReconsiderAsync(
-                Arg.Any<Guid>(),
-                Arg.Any<ReviewJob>(),
-                Arg.Any<string>(),
-                Arg.Any<string?>(),
-                Arg.Any<ReviewResult>(),
-                Arg.Any<Guid?>(),
-                Arg.Any<CancellationToken>(),
-                Arg.Any<float?>(),
-                Arg.Any<ReviewSystemContext?>())
-            .Returns(call => call.ArgAt<ReviewResult>(4));
-        return memory;
     }
 
     /// <summary>A runtime resolver that resolves no model, so every tier and pass falls back or fails as without one.</summary>

@@ -52,13 +52,26 @@ public sealed class RunnerReviewEngineTests
             .Order(StringComparer.Ordinal);
         Assert.Equal(
             [
-                nameof(ReviewEngineServices.ExposureCollector), nameof(ReviewEngineServices.ProviderRegistry),
-                nameof(ReviewEngineServices.PullRequestWidePasses),
+                nameof(ReviewEngineServices.Observer), nameof(ReviewEngineServices.PullRequestWidePasses),
             ],
             recorded);
     }
 
-    private static ReviewEngineServices Services() => RunnerReviewEngine.Services(
+    // The planner tests check that a reached limit stops the review before the next file. This test checks that the signal
+    // of the runner reaches that limit.
+    [Fact]
+    public void TheBudgetSignalOfTheRunner_ReachesTheSpendingLimitOfTheEngine()
+    {
+        var exhausted = false;
+        var limit = Services(() => exhausted).SpendingLimit!;
+
+        Assert.False(limit.IsReached);
+        exhausted = true;
+        Assert.True(limit.IsReached);
+        Assert.NotNull(limit.Spending);
+    }
+
+    private static ReviewEngineServices Services(Func<bool>? budgetExhausted = null) => RunnerReviewEngine.Services(
         Options.Create(new AiReviewOptions()),
         Substitute.For<IProtocolRecorder>(),
         Substitute.For<IReviewFileResultStore>(),
@@ -69,6 +82,6 @@ public sealed class RunnerReviewEngineTests
         Substitute.For<IProRVPrefilter>(),
         Substitute.For<IStructuralCodeAnalyzer>(),
         Substitute.For<ILicensingCapabilityService>(),
-        () => false,
+        budgetExhausted ?? (() => false),
         NullLoggerFactory.Instance);
 }

@@ -7,7 +7,6 @@ using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.CodeAnalysis;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
-using MeisterDev.ProPR.Infrastructure.Features.ProCursor.Remote;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -38,7 +37,7 @@ internal static class StructuralReferenceToolTestHarness
             MeisterDev.ProPR.TestSupport.LocalScmPolicies.Registry.GetSourceIdentityPolicy(host.Provider)
                 .PrepareProCursorSymbolContext(repository, "feature/demo", 42, 7),
             workspace,
-            new DisabledProCursorGateway(),
+            null,
             Microsoft.Extensions.Options.Options.Create(options ?? DefaultOptions()),
             new ReviewContextToolsRequest(review, "feature/demo", 7, Guid.NewGuid(), TargetBranch: "main"),
             NullLogger<LocalGitReviewContextTools>.Instance,

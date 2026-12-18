@@ -10,7 +10,6 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Strategies.Ports;
 using MeisterDev.ProPR.Application.Interfaces;
-using MeisterDev.ProPR.Application.Support;
 using MeisterDev.ProPR.CodeAnalysis;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Application.ValueObjects;
@@ -24,18 +23,18 @@ using MeisterDev.ProPR.ProRV.Abstractions;
 using MeisterDev.ProPR.ProRV.Models;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
+using MeisterDev.ProPR.ReviewCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 
 internal sealed partial class FileReviewer(
-    IScmProviderRegistry? providerRegistry,
     IAiReviewCore aiCore,
     IProtocolRecorder protocolRecorder,
     IReviewFileResultStore jobRepository,
     AiReviewOptions options,
     ILogger<FileByFileReviewOrchestrator> logger,
     IReviewPipeline<PerFileReviewContext> perFilePipeline,
-    IThreadMemoryService memoryService,
+    IFindingReconsideration? reconsideration,
     IAiRuntimeResolver aiRuntimeResolver,
     CommentRelevanceFilterExecutor commentRelevanceFilterExecutor,
     IEnumerable<IReviewInvariantFactProvider> reviewInvariantFactProviders,
@@ -45,12 +44,8 @@ internal sealed partial class FileReviewer(
     IReviewComplexityClassifier complexityClassifier,
     ILogicalModelResolver? logicalModelResolver,
     IStructuralCodeAnalyzer structuralAnalyzer,
-    ICodeInsightReviewExposureCollector? exposureCollector)
+    IReviewObserver? observer)
 {
-    private readonly IScmProviderRegistry? _sourcePolicies = exposureCollector is null
-        ? providerRegistry
-        : providerRegistry ?? throw new ArgumentNullException(nameof(providerRegistry));
-
     // Stage id recorded on the ProRV-lens applicability screen's protocol events.
     private const string ProRvLensStageId = "file-by-file.prorv-lens";
 
@@ -184,11 +179,6 @@ internal sealed partial class FileReviewer(
             context.RuntimeConnectionId = runtime.Connection?.Id;
             context.ConfiguredModelId = runtime.Model.Id;
             context.LogicalModelName = runtime.LogicalModelName;
-        }
-
-        if (this._sourcePolicies is not null)
-        {
-            context.ProviderScope = ProviderSourceIdentity.FromReviewJob(job, this._sourcePolicies.GetSourceIdentityPolicy(job.Provider)).Value;
         }
 
         context.Aggressiveness = profile.Aggressiveness;
@@ -1515,16 +1505,17 @@ internal sealed partial class FileReviewer(
             return result;
         }
 
-        return await memoryService.RetrieveAndReconsiderAsync(
-            state.Job.ClientId,
-            state.Job,
-            state.File.Path,
-            state.File.UnifiedDiff,
-            result,
-            state.ProtocolId,
-            ct,
-            state.FileContext.Temperature,
-            state.FileContext);
+        return reconsideration is null
+            ? result
+            : await reconsideration.ReconsiderAsync(
+                state.Job,
+                state.File.Path,
+                state.File.UnifiedDiff,
+                result,
+                state.ProtocolId,
+                state.FileContext.Temperature,
+                state.FileContext,
+                ct);
     }
 
     private async Task<ReviewResult> ApplyLocalVerificationStageAsync(
@@ -1591,16 +1582,9 @@ internal sealed partial class FileReviewer(
         }
 
         await jobRepository.UpdateFileResultAsync(fileResult, ct);
-        if (exposureCollector is not null && fileContext.ModelId is not null)
+        if (observer is not null && fileContext.ModelId is not null)
         {
-            await exposureCollector.RecordAsync(
-                new CodeInsightPullRequestKey(job.ClientId, job.RepositoryId, job.PullRequestId), job.Id,
-                fileResult.FilePath, ReviewRevisionKeys.GetStoredKey(job.ReviewRevisionReference, job.IterationId),
-                fileContext.ModelId, fileContext.LogicalModelName, ProviderSourceIdentity.FromReviewJob(
-                    job,
-                    this._sourcePolicies?.GetSourceIdentityPolicy(job.Provider)
-                    ?? throw new InvalidOperationException("Source identity policy is required for review exposure collection.")).Value,
-                "completed-file-baseline", DateTimeOffset.UtcNow, ct);
+            await observer.FileReviewedAsync(job, fileResult.FilePath, fileContext.ModelId, fileContext.LogicalModelName, ct);
         }
 
         if (protocolId.HasValue && fileContext.LoopMetrics is not null)

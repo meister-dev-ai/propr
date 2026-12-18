@@ -17,7 +17,6 @@ using MeisterDev.ProPR.Domain.Entities;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.ProRV.Abstractions;
 using MeisterDev.ProPR.Infrastructure.AI;
-using MeisterDev.ProPR.Infrastructure.Features.ProCursor.Remote;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Workspace;
 using MeisterDev.ProPR.Runner.Contracts;
@@ -267,9 +266,9 @@ public sealed partial class RunnerJobExecutor(
         var toolsRequest = BuildToolsRequest(manifest, job, pullRequest, workspace);
 
         // The credentialed tools go over the proxy; the twelve that read the working copy stay local, which
-        // is what keeps a review from becoming network traffic. The local set is handed a disabled
-        // code-knowledge gateway because the proxy answers those two, and a second client here would need
-        // the credential this host does not have. The structural analyzer is supplied so that reference and
+        // is what keeps a review from becoming network traffic. The local set gets no knowledge source
+        // because the proxy answers those two, and a second client here would need the credential this host
+        // does not have. The structural analyzer is supplied so that reference and
         // definition lookups parse the worktrees instead of answering "unavailable", which the model reads as
         // "this repository has no cross-file references", producing a false negative.
         var tools = new ProxyReviewContextTools(
@@ -278,7 +277,7 @@ public sealed partial class RunnerJobExecutor(
             new LocalGitReviewContextTools(
                 null,
                 workspace,
-                new DisabledProCursorGateway(),
+                null,
                 reviewOptions,
                 toolsRequest,
                 loggerFactory.CreateLogger<LocalGitReviewContextTools>(),

@@ -17,6 +17,8 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Hosting;
+using MeisterDev.ProPR.ReviewCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
@@ -205,6 +207,91 @@ public sealed class GroupedFileReviewDispatchTests
         Assert.Equal(budgetReached ? 0 : 2, context.TimeLimit?.SkippedFilePaths.Count ?? 0);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task AHostThatAllowsNoFileAtOnce_IsRefused(int concurrency)
+    {
+        var fixture = Build(false, fileReviewConcurrency: _ => Task.FromResult(concurrency));
+
+        // Without the check, a dispatch with no file allowed at once waits until it is cancelled.
+        var dispatch = fixture.Dispatch();
+        Assert.Same(dispatch, await Task.WhenAny(dispatch, Task.Delay(TimeSpan.FromSeconds(30))));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => dispatch);
+        Assert.Empty(fixture.Core.ReceivedCalls());
+    }
+
+    // A limit that the last file reaches left no file out. Whether the result reports the review as stopped at the limit
+    // is up to the host, which the planner asks once after the last file.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALimitThatTheLastFileReaches_StopsTheReviewOnlyAsTheHostReportsIt(bool hostReportsTheStop)
+    {
+        var limit = new LimitReachedByTheReview(hostReportsTheStop ? new ReviewSpending(1m, 5m) : null);
+        var fixture = Build(false, spendingLimit: limit);
+        fixture.Core.When(core => core.ReviewAsync(Arg.Any<PullRequest>(), Arg.Any<ReviewSystemContext>(), Arg.Any<CancellationToken>()))
+            .Do(_ => limit.ReviewedFiles++);
+
+        var result = await fixture.Dispatch();
+
+        Assert.Equal(2, limit.ReviewedFiles);
+        Assert.True(limit.IsReached);
+        Assert.Equal(hostReportsTheStop, result.BudgetSoftCap.SoftCapped);
+        Assert.Equal(hostReportsTheStop ? 1m : null, result.BudgetSoftCap.ThresholdUsd);
+        Assert.Equal(hostReportsTheStop ? 5m : null, result.BudgetSoftCap.SpentUsd);
+        Assert.Empty(result.BudgetSoftCap.SkippedFilePaths);
+    }
+
+    // The configured number allows two files at once. The host decides, for example from its license.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task TheNumberOfFilesThatTheHostAllows_LimitsTheFilesReviewedAtOnce(int allowed)
+    {
+        var fixture = Build(
+            false,
+            options: new AiReviewOptions { MaxFileReviewConcurrency = 2, StructuralParseTimeoutMs = 5_000 },
+            fileReviewConcurrency: _ => Task.FromResult(allowed));
+        var running = 0;
+        var mostAtOnce = 0;
+        var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Core.ReviewAsync(Arg.Any<PullRequest>(), Arg.Any<ReviewSystemContext>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                var now = Interlocked.Increment(ref running);
+                InterlockedMax(ref mostAtOnce, now);
+                if (now == 2)
+                {
+                    bothStarted.TrySetResult();
+                }
+
+                // A file waits until the other one has started too, or long enough that it would have started.
+                await Task.WhenAny(bothStarted.Task, Task.Delay(TimeSpan.FromSeconds(2)));
+                Interlocked.Decrement(ref running);
+                return new ReviewResult("Completed", []);
+            });
+
+        await fixture.Dispatch();
+
+        Assert.Equal(allowed, mostAtOnce);
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        var current = Volatile.Read(ref target);
+        while (value > current)
+        {
+            var seen = Interlocked.CompareExchange(ref target, value, current);
+            if (seen == current)
+            {
+                return;
+            }
+
+            current = seen;
+        }
+    }
+
     [Fact]
     public async Task GroupsThatSplitAtTheSelectedTierUseAvailableConcurrency()
     {
@@ -328,7 +415,9 @@ public sealed class GroupedFileReviewDispatchTests
         PullRequest? pullRequest = null,
         IStructuralCodeAnalyzer? analyzer = null,
         Func<bool>? budgetExhaustedSignal = null,
-        IReviewPipeline<PerFileReviewContext>? pipeline = null)
+        IReviewPipeline<PerFileReviewContext>? pipeline = null,
+        IReviewSpendingLimit? spendingLimit = null,
+        Func<CancellationToken, Task<int>>? fileReviewConcurrency = null)
     {
         var job = new ReviewJob(Guid.NewGuid(), Guid.NewGuid(), "https://git.example", "project", "repo", 1, 1);
         var pr = pullRequest ?? CreatePullRequest(CoupledFiles);
@@ -358,10 +447,22 @@ public sealed class GroupedFileReviewDispatchTests
             structuralAnalyzer: analyzer ?? new RoslynSyntaxStructuralAnalyzer(
                 Microsoft.Extensions.Options.Options.Create(options), NullLogger<RoslynSyntaxStructuralAnalyzer>.Instance));
         var planner = new FileReviewDispatchPlanner(
-            repo, recorder, reviewer, options, NullLogger<FileByFileReviewOrchestrator>.Instance, budgetExhaustedSignal: budgetExhaustedSignal);
+            repo, recorder, reviewer, options, NullLogger<FileByFileReviewOrchestrator>.Instance,
+            spendingLimit: spendingLimit ?? (budgetExhaustedSignal is null ? null : new SignalSpendingLimit(budgetExhaustedSignal)),
+            fileReviewConcurrency: fileReviewConcurrency);
         context ??= new ReviewSystemContext(null, [], null) { GroupFileReviews = enabled };
         var chat = Substitute.For<IChatClient>();
         return new DispatchFixture(job, core, recorder, groupProtocolId, () => planner.ExecuteAsync(job, pr, context, chat, CancellationToken.None));
+    }
+
+    // Reached once both files are reviewed. The host decides what the result reports.
+    private sealed class LimitReachedByTheReview(ReviewSpending? reported) : IReviewSpendingLimit
+    {
+        public int ReviewedFiles { get; set; }
+
+        public bool IsReached => this.ReviewedFiles >= 2;
+
+        public ReviewSpending? Spending => reported;
     }
 
     private sealed record DispatchFixture(

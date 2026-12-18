@@ -6,8 +6,8 @@ using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
 using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
-using MeisterDev.ProPR.Infrastructure.Features.ProCursor.Remote;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
+using MeisterDev.ProPR.ReviewCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MeisterDev.ProPR.Application.Interfaces;
 using MeisterDev.ProPR.Application.DTOs.ProCursor;
@@ -39,22 +39,22 @@ public sealed class LocalGitReviewContextToolsTests
     [Fact]
     public async Task SymbolQueriesConsumePreparedCoordinatesAndRetainDefaultQueryMode()
     {
-        var gateway = Substitute.For<IProCursorGateway>();
-        gateway.GetSymbolInsightAsync(Arg.Any<ProCursorSymbolQueryRequest>(), Arg.Any<CancellationToken>())
+        var knowledge = Substitute.For<IReviewKnowledgeSource>();
+        knowledge.GetSymbolInsightAsync(Arg.Any<ProCursorSymbolQueryRequest>(), Arg.Any<CancellationToken>())
             .Returns(new ProCursorSymbolInsightDto("current", null, true, true, null, []));
         var prepared = new ProCursorReviewContextDto("native-repository", "refs/heads/native", 99, 12);
         var repository = new RepositoryRef(new(ScmProvider.AzureDevOps, "https://host.test"), "captured-repository", "project", "repository");
         var review = new CodeReviewRef(repository, CodeReviewPlatformKind.PullRequest, "42", 42);
         var clientId = Guid.NewGuid();
         var tools = new LocalGitReviewContextTools(
-            prepared, new StubWorkspace(), gateway,
+            prepared, new StubWorkspace(), knowledge,
             Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
             new ReviewContextToolsRequest(review, "refs/heads/captured", 7, clientId),
-            NullLogger<LocalGitReviewContextTools>.Instance, providerRegistry: null);
+            NullLogger<LocalGitReviewContextTools>.Instance, linkedItems: null);
 
         await tools.GetProCursorSymbolInfoAsync("Symbol", " ", null, CancellationToken.None);
 
-        await gateway.Received(1).GetSymbolInsightAsync(
+        await knowledge.Received(1).GetSymbolInsightAsync(
             Arg.Is<ProCursorSymbolQueryRequest>(request => request.ClientId == clientId && request.QueryMode == "name"
                                                                                         && request.MaxRelations == null && request.StateMode == "reviewTarget"
                                                                                         && request.ReviewContext == new ProCursorReviewContextDto(
@@ -71,25 +71,25 @@ public sealed class LocalGitReviewContextToolsTests
     [InlineData((ScmProvider)999, true, false)]
     public async Task OfflineSymbolAvailabilityAndBoundedQueryRemainUnchanged(ScmProvider provider, bool hasClient, bool expectedQuery)
     {
-        var gateway = Substitute.For<IProCursorGateway>();
+        var knowledge = Substitute.For<IReviewKnowledgeSource>();
         var expected = new ProCursorSymbolInsightDto("current", null, true, true, null, []);
-        gateway.GetSymbolInsightAsync(Arg.Any<ProCursorSymbolQueryRequest>(), Arg.Any<CancellationToken>()).Returns(expected);
+        knowledge.GetSymbolInsightAsync(Arg.Any<ProCursorSymbolQueryRequest>(), Arg.Any<CancellationToken>()).Returns(expected);
         var repository = new RepositoryRef(new(provider, "https://host.test"), "repository", "project", "project/repository");
         var review = new CodeReviewRef(repository, CodeReviewPlatformKind.PullRequest, "42", 42);
         var clientId = Guid.NewGuid();
         var tools = new LocalGitReviewContextTools(
             MeisterDev.ProPR.TestSupport.LocalScmPolicies.Registry.GetSourceIdentityPolicy(provider)
-                .PrepareProCursorSymbolContext(repository, "refs/heads/feature", 42, 7), new StubWorkspace(), gateway,
+                .PrepareProCursorSymbolContext(repository, "refs/heads/feature", 42, 7), new StubWorkspace(), knowledge,
             Microsoft.Extensions.Options.Options.Create(new AiReviewOptions()),
             new ReviewContextToolsRequest(review, "refs/heads/feature", 7, hasClient ? clientId : null),
-            NullLogger<LocalGitReviewContextTools>.Instance, providerRegistry: null);
+            NullLogger<LocalGitReviewContextTools>.Instance, linkedItems: null);
 
         var result = await tools.GetProCursorSymbolInfoAsync("Symbol", " qualifiedName ", 13, CancellationToken.None);
 
         if (expectedQuery)
         {
             Assert.Same(expected, result);
-            await gateway.Received(1).GetSymbolInsightAsync(
+            await knowledge.Received(1).GetSymbolInsightAsync(
                 Arg.Is<ProCursorSymbolQueryRequest>(request => request.ClientId == clientId
                                                                && request.Symbol == "Symbol" && request.QueryMode == "qualifiedName"
                                                                && request.StateMode == "reviewTarget" && request.MaxRelations == 13
@@ -99,7 +99,7 @@ public sealed class LocalGitReviewContextToolsTests
         else
         {
             Assert.Equal("unavailable", result.Status);
-            await gateway.DidNotReceiveWithAnyArgs().GetSymbolInsightAsync(default!);
+            await knowledge.DidNotReceiveWithAnyArgs().GetSymbolInsightAsync(default!, default);
         }
     }
 
@@ -114,7 +114,7 @@ public sealed class LocalGitReviewContextToolsTests
             MeisterDev.ProPR.TestSupport.LocalScmPolicies.Registry.GetSourceIdentityPolicy(host.Provider)
                 .PrepareProCursorSymbolContext(repository, "feature/demo", 42, 7),
             workspace,
-            new DisabledProCursorGateway(),
+            null,
             Microsoft.Extensions.Options.Options.Create(new AiReviewOptions { MaxFileSizeBytes = 1024 * 1024 }),
             new ReviewContextToolsRequest(review, "feature/demo", 7, Guid.NewGuid(), TargetBranch: "main"),
             NullLogger<LocalGitReviewContextTools>.Instance);

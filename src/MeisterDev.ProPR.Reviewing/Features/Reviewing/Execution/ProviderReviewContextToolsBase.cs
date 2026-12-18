@@ -11,7 +11,7 @@ using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.CodeAnalysis;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
-using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
+using MeisterDev.ProPR.ReviewCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -19,7 +19,7 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 
 internal abstract class ProviderReviewContextToolsBase(
     ProCursorReviewContextDto? symbolReviewContext,
-    IProCursorGateway proCursorGateway,
+    IReviewKnowledgeSource? knowledgeSource,
     IOptions<AiReviewOptions> options,
     CodeReviewRef review,
     string sourceBranch,
@@ -31,12 +31,15 @@ internal abstract class ProviderReviewContextToolsBase(
     string? targetBranch = null,
     IReadOnlyList<ChangedPathSnapshot>? changedPathSnapshots = null,
     IStructuralCodeAnalyzer? structuralAnalyzer = null,
-    IScmProviderRegistry? providerRegistry = null,
+    ILinkedItemProvider? linkedItems = null,
     int? maxFileSizeBytes = null) : IReviewContextTools, IProCursorAvailabilityAware
 {
     private readonly ProCursorReviewContextDto? _symbolReviewContext = symbolReviewContext;
-    private readonly IScmProviderRegistry? _providerRegistry = providerRegistry;
+    private readonly ILinkedItemProvider? _linkedItems = linkedItems;
     private int _linkedItemToolCallsUsed;
+
+    // The answer to a knowledge question in a review without a knowledge source. The model reads it.
+    private const string NoKnowledgeSource = "ProCursor is not configured for this ProPR instance.";
 
     private readonly IReadOnlyList<ChangedPathSnapshot> _changedPathSnapshots = changedPathSnapshots ?? [];
     private readonly Guid? _clientId = clientId;
@@ -54,7 +57,7 @@ internal abstract class ProviderReviewContextToolsBase(
     // The tenant's limit when it states one, the installation's otherwise. Resolved once per review's tools so
     // every read this object serves answers to the same number.
     private readonly int _maxFileSizeBytes = maxFileSizeBytes ?? options.Value.MaxFileSizeBytes;
-    private readonly IProCursorGateway _proCursorGateway = proCursorGateway;
+    private readonly IReviewKnowledgeSource? _knowledgeSource = knowledgeSource;
     private readonly ScmProvider _provider = review.Repository.Host.Provider;
 
     private readonly string _providerScopePath = string.IsNullOrWhiteSpace(providerScopePath)
@@ -68,7 +71,7 @@ internal abstract class ProviderReviewContextToolsBase(
     private readonly IStructuralCodeAnalyzer? _structuralAnalyzer = structuralAnalyzer;
     private readonly string? _targetBranch = targetBranch;
 
-    public bool SupportsProCursorTools => this._proCursorGateway.IsConfigured;
+    public bool SupportsProCursorTools => this._knowledgeSource is not null;
 
     public Task<IReadOnlyList<ChangedFileSummary>> GetChangedFilesAsync(CancellationToken ct)
     {
@@ -583,12 +586,17 @@ internal abstract class ProviderReviewContextToolsBase(
 
     private async Task<ProCursorKnowledgeAnswerDto> ExecuteKnowledgeQueryAsync(string question, CancellationToken ct)
     {
+        if (this._knowledgeSource is not { } knowledgeSource)
+        {
+            return new ProCursorKnowledgeAnswerDto("unavailable", [], NoKnowledgeSource);
+        }
+
         try
         {
             return await ToolTimingCollectorContext.RecordAsync(
                 ProtocolEventToolPhaseNames.ProviderApiCall,
                 "Provider API call",
-                () => this._proCursorGateway.AskKnowledgeAsync(
+                () => knowledgeSource.AskKnowledgeAsync(
                     new ProCursorKnowledgeQueryRequest(
                         this._clientId!.Value,
                         question,
@@ -617,7 +625,7 @@ internal abstract class ProviderReviewContextToolsBase(
         try
         {
             var reviewContext = this._symbolReviewContext;
-            if (reviewContext is null)
+            if (reviewContext is null || this._knowledgeSource is not { } knowledgeSource)
             {
                 this._logger.LogInformation(
                     "ProCursor review-target symbol insight is unavailable for provider {Provider}; returning unavailable status.",
@@ -628,7 +636,7 @@ internal abstract class ProviderReviewContextToolsBase(
             return await ToolTimingCollectorContext.RecordAsync(
                 ProtocolEventToolPhaseNames.ProviderApiCall,
                 "Provider API call",
-                () => this._proCursorGateway.GetSymbolInsightAsync(
+                () => knowledgeSource.GetSymbolInsightAsync(
                     new ProCursorSymbolQueryRequest(
                         this._clientId!.Value,
                         symbol,
@@ -649,7 +657,7 @@ internal abstract class ProviderReviewContextToolsBase(
     /// <inheritdoc />
     public async Task<LinkedItemDetails?> GetLinkedItemDetailsAsync(string providerKey, CancellationToken ct)
     {
-        var provider = this.TryResolveLinkedItemProvider();
+        var provider = this._linkedItems;
         if (provider is null || !this._clientId.HasValue || string.IsNullOrWhiteSpace(providerKey) || !this.TryEnterLinkedItemCall())
         {
             return null;
@@ -663,7 +671,7 @@ internal abstract class ProviderReviewContextToolsBase(
     /// <inheritdoc />
     public async Task<IReadOnlyList<LinkedItemComment>> GetLinkedItemDiscussionAsync(string providerKey, CancellationToken ct)
     {
-        var provider = this.TryResolveLinkedItemProvider();
+        var provider = this._linkedItems;
         if (provider is null || !this._clientId.HasValue || string.IsNullOrWhiteSpace(providerKey) || !this.TryEnterLinkedItemCall())
         {
             return [];
@@ -677,7 +685,7 @@ internal abstract class ProviderReviewContextToolsBase(
     /// <inheritdoc />
     public async Task<LinkedItem?> ResolveLinkedItemAsync(string relatedTargetKey, CancellationToken ct)
     {
-        var provider = this.TryResolveLinkedItemProvider();
+        var provider = this._linkedItems;
         if (provider is null || !this._clientId.HasValue || string.IsNullOrWhiteSpace(relatedTargetKey) || !this.TryEnterLinkedItemCall())
         {
             return null;
@@ -753,24 +761,6 @@ internal abstract class ProviderReviewContextToolsBase(
         }
 
         return string.Concat(text.AsSpan(0, cut), "…");
-    }
-
-    private ILinkedItemProvider? TryResolveLinkedItemProvider()
-    {
-        if (this._providerRegistry is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            return this._providerRegistry.GetLinkedItemProvider(this._provider);
-        }
-        catch (Exception ex)
-        {
-            this._logger.LogInformation(ex, "No linked-item provider is registered for {Provider}; linked-item tools return empty.", this._provider);
-            return null;
-        }
     }
 
     // The linked-item provider only reads the pull-request coordinates (organization, project, repository, id)

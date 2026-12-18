@@ -69,9 +69,8 @@ public sealed class ReviewEngine : IFileByFileReviewOrchestrator, IDisposable
                 services.EvidenceJudgeTokenCategory,
                 reviewOptions: services.Options));
 
-        var triage = new ReviewTriageClassifier(services.ModelRuntimes, services.LoggerFactory.CreateLogger<ReviewTriageClassifier>(), services.UsageRecorder);
+        var triage = new ReviewTriageClassifier(services.ModelRuntimes, services.LoggerFactory.CreateLogger<ReviewTriageClassifier>(), services.Observer);
         var fileReviewer = new FileReviewer(
-            services.ProviderRegistry,
             new ToolAwareAiReviewCore(
                 services.Options, services.LoggerFactory.CreateLogger<ToolAwareAiReviewCore>(), new ManagedReviewSessionTransportFactory()),
             recorder,
@@ -79,7 +78,7 @@ public sealed class ReviewEngine : IFileByFileReviewOrchestrator, IDisposable
             options,
             logger,
             new ReviewPipelineRunner<PerFileReviewContext>(FileStages(options, recorder, services.StructuralAnalyzer)),
-            services.ThreadMemory,
+            services.FindingReconsideration,
             services.ModelRuntimes,
             new CommentRelevanceFilterExecutor(RelevanceFilters(services), recorder),
             facts,
@@ -89,7 +88,7 @@ public sealed class ReviewEngine : IFileByFileReviewOrchestrator, IDisposable
             triage,
             services.LogicalModels,
             services.StructuralAnalyzer,
-            services.ExposureCollector);
+            services.Observer);
 
         var qualityFilter = new QualityFilterExecutor(options, logger);
         var synthesis = new ReviewSynthesisExecutor(
@@ -118,7 +117,7 @@ public sealed class ReviewEngine : IFileByFileReviewOrchestrator, IDisposable
             logger,
             fileReviewer,
             new FileReviewDispatchPlanner(
-                services.FileResults, recorder, fileReviewer, options, logger, services.BudgetScope, services.Licensing, services.BudgetExhausted),
+                services.FileResults, recorder, fileReviewer, options, logger, services.SpendingLimit, services.FileReviewConcurrency),
             synthesis,
             qualityFilter,
             services.ModelRuntimes,

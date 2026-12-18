@@ -26,6 +26,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Budgeting;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Diagnostics.DependencyInjection;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.DependencyInjection;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Hosting;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Persistence;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.PrWideAgentic;
@@ -171,26 +172,34 @@ public static class ReviewingModuleServiceCollectionExtensions
 
         // The provider registry, the logical models and the exposure collector read the database, so a host without one
         // runs the review without them.
-        services.AddScoped<IFileByFileReviewOrchestrator>(sp => ReviewEngine.Compose(
-            new ReviewEngineServices
-            {
-                Options = sp.GetRequiredService<IOptions<AiReviewOptions>>(),
-                LoggerFactory = sp.GetRequiredService<ILoggerFactory>(),
-                ProtocolRecorder = sp.GetRequiredService<IProtocolRecorder>(),
-                FileResults = sp.GetRequiredService<IReviewFileResultStore>(),
-                ModelRuntimes = sp.GetRequiredService<IAiRuntimeResolver>(),
-                ThreadMemory = sp.GetRequiredService<IThreadMemoryService>(),
-                KnowledgePrefilter = sp.GetRequiredService<IProRVPrefilter>(),
-                StructuralAnalyzer = sp.GetRequiredService<IStructuralCodeAnalyzer>(),
-                LogicalModels = sp.GetService<ILogicalModelResolver>(),
-                ExposureCollector = sp.GetService<ICodeInsightReviewExposureCollector>(),
-                ProviderRegistry = hasDatabase ? sp.GetRequiredService<IScmProviderRegistry>() : sp.GetService<IScmProviderRegistry>(),
-                UsageRecorder = sp.GetService<IModelUsageRecorder>(),
-                BudgetScope = sp.GetRequiredService<IBudgetScopeAccessor>(),
-                Licensing = sp.GetService<ILicensingCapabilityService>(),
-                CommentRelevanceFilterId = selectedCommentRelevanceFilterId,
-                PullRequestWidePasses = true,
-            }));
+        services.AddScoped<IFileByFileReviewOrchestrator>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<AiReviewOptions>>();
+            var licensing = sp.GetService<ILicensingCapabilityService>();
+            return ReviewEngine.Compose(
+                new ReviewEngineServices
+                {
+                    Options = options,
+                    LoggerFactory = sp.GetRequiredService<ILoggerFactory>(),
+                    ProtocolRecorder = sp.GetRequiredService<IProtocolRecorder>(),
+                    FileResults = sp.GetRequiredService<IReviewFileResultStore>(),
+                    ModelRuntimes = sp.GetRequiredService<IAiRuntimeResolver>(),
+                    KnowledgePrefilter = sp.GetRequiredService<IProRVPrefilter>(),
+                    StructuralAnalyzer = sp.GetRequiredService<IStructuralCodeAnalyzer>(),
+                    LogicalModels = sp.GetService<ILogicalModelResolver>(),
+                    FindingReconsideration = new ThreadMemoryReconsideration(sp.GetRequiredService<IThreadMemoryService>()),
+                    Observer = new ServerReviewObserver(
+                        sp.GetService<ICodeInsightReviewExposureCollector>(),
+                        hasDatabase ? sp.GetRequiredService<IScmProviderRegistry>() : sp.GetService<IScmProviderRegistry>(),
+                        sp.GetService<IModelUsageRecorder>()),
+                    SpendingLimit = new BudgetScopeSpendingLimit(sp.GetRequiredService<IBudgetScopeAccessor>()),
+                    FileReviewConcurrency = licensing is null
+                        ? null
+                        : ReviewHostServices.LicensedFileConcurrency(licensing, options.Value.MaxFileReviewConcurrency),
+                    CommentRelevanceFilterId = selectedCommentRelevanceFilterId,
+                    PullRequestWidePasses = true,
+                });
+        });
         if (!hasDatabase)
         {
             services.AddScoped<IReviewWorkflowRunner, ReviewWorkflowRunner>();

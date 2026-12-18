@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Infrastructure.Features.Providers.Common;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Hosting;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Providers.GitLab.Reviewing;
 
@@ -29,17 +30,18 @@ internal sealed class GitLabReviewContextToolsFactory(
             throw new InvalidOperationException("A local review workspace is required but was not provided to the review context tools factory.");
         }
 
+        var logger = loggerFactory.CreateLogger<LocalGitReviewContextTools>();
         return new LocalGitReviewContextTools(
             providerRegistry.GetSourceIdentityPolicy(request.CodeReview.Repository.Host.Provider)
                 .PrepareProCursorSymbolContext(
                     request.CodeReview.Repository, request.SourceBranch,
                     request.CodeReview.Number, request.IterationId),
             request.Workspace,
-            proCursorGateway,
+            ProCursorReviewKnowledge.For(proCursorGateway),
             options,
             request,
-            loggerFactory.CreateLogger<LocalGitReviewContextTools>(),
+            logger,
             structuralAnalyzer,
-            providerRegistry);
+            ReviewHostServices.LinkedItems(providerRegistry, request.CodeReview.Repository.Host.Provider, logger));
     }
 }

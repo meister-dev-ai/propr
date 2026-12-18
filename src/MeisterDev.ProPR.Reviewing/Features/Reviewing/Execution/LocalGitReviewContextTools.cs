@@ -10,21 +10,22 @@ using MeisterDev.ProPR.CodeAnalysis;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MeisterDev.ProPR.ReviewCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
 
 internal sealed class LocalGitReviewContextTools(
     ProCursorReviewContextDto? symbolReviewContext,
     IReviewRepositoryWorkspace workspace,
-    IProCursorGateway proCursorGateway,
+    IReviewKnowledgeSource? knowledgeSource,
     IOptions<AiReviewOptions> options,
     ReviewContextToolsRequest request,
     ILogger logger,
     IStructuralCodeAnalyzer? structuralAnalyzer = null,
-    IScmProviderRegistry? providerRegistry = null)
+    ILinkedItemProvider? linkedItems = null)
     : ProviderReviewContextToolsBase(
         symbolReviewContext,
-        proCursorGateway,
+        knowledgeSource,
         options,
         request.CodeReview,
         request.SourceBranch,
@@ -36,7 +37,7 @@ internal sealed class LocalGitReviewContextTools(
         request.TargetBranch,
         request.ChangedPathSnapshots,
         structuralAnalyzer,
-        providerRegistry,
+        linkedItems,
         request.MaxFileSizeBytes), IAsyncDisposable
 {
     private readonly string? _normalizedTargetBranch = string.IsNullOrWhiteSpace(request.TargetBranch)

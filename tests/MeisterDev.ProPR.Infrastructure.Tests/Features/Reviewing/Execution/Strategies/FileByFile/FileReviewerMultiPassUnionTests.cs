@@ -22,6 +22,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Hosting;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.Features.Reviewing.Execution.Strategies.FileByFile;
 
@@ -44,7 +45,7 @@ public sealed class FileReviewerMultiPassUnionTests
             .ThrowsAsync(new InvalidOperationException("retention unavailable"));
         var planner = new FileReviewDispatchPlanner(
             this._jobRepository, this._recorder, reviewer, new AiReviewOptions(),
-            NullLogger<FileByFileReviewOrchestrator>.Instance, budgetExhaustedSignal: () => true);
+            NullLogger<FileByFileReviewOrchestrator>.Instance, spendingLimit: new SignalSpendingLimit(() => true));
         var result = await planner.ExecuteAsync(job, pr, MultiPassContext(1), Substitute.For<IChatClient>(), CancellationToken.None);
         Assert.Empty(result.Exceptions);
         await this._jobRepository.DidNotReceive().AddFileResultAsync(Arg.Any<ReviewFileResult>(), Arg.Any<CancellationToken>());

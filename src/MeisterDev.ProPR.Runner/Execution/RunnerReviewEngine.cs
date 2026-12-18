@@ -10,6 +10,7 @@ using MeisterDev.ProPR.Application.Options;
 using MeisterDev.ProPR.CodeAnalysis;
 using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution;
+using MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Hosting;
 using MeisterDev.ProPR.ProRV.Abstractions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -33,14 +34,12 @@ internal static class RunnerReviewEngine
     internal static IReadOnlyList<RunnerMissingService> MissingServices { get; } =
     [
         new(
-            nameof(ReviewEngineServices.ExposureCollector), true,
-            "per-file analytics exposure collection is available only in-process; compatible human-miss model attribution remains unavailable"),
-        new(nameof(ReviewEngineServices.ProviderRegistry), true, "native namespace projection is used only by the absent exposure collector"),
+            nameof(ReviewEngineServices.Observer), true,
+            "per-file analytics exposure collection is available only in-process; compatible human-miss model attribution remains unavailable; " +
+            "the relay meters every completion, so the usage of the triage is not recorded a second time"),
         new(
             nameof(ReviewEngineServices.PullRequestWidePasses), true,
             "pr_wide-scope pass entries do not run remotely; such entries are skipped with a log line"),
-        new(nameof(ReviewEngineServices.UsageRecorder), false, "the relay meters every completion, so a second record would count the call twice"),
-        new(nameof(ReviewEngineServices.BudgetScope), false, "the budget signal of the relay stops the review of new files"),
     ];
 
     internal static ReviewEngineServices Services(
@@ -62,13 +61,13 @@ internal static class RunnerReviewEngine
         ProtocolRecorder = recorder,
         FileResults = results,
         ModelRuntimes = modelRuntimes,
-        ThreadMemory = threadMemory,
+        FindingReconsideration = new ThreadMemoryReconsideration(threadMemory),
         KnowledgePrefilter = knowledgePrefilter,
         StructuralAnalyzer = structuralAnalyzer,
         LogicalModels = logicalModels,
         DefaultChatClient = defaultClient,
-        Licensing = licensing,
-        BudgetExhausted = budgetExhausted,
+        FileReviewConcurrency = ReviewHostServices.LicensedFileConcurrency(licensing, options.Value.MaxFileReviewConcurrency),
+        SpendingLimit = new SignalSpendingLimit(budgetExhausted),
         CommentRelevanceFilterId = CommentRelevanceFilterId,
 
         // The relay answers every purpose with the default model of the manifest, so the judge runs on that model.

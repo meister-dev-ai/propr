@@ -13,6 +13,7 @@ using MeisterDev.ProPR.Domain.ValueObjects;
 using MeisterDev.ProPR.Infrastructure.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
+using MeisterDev.ProPR.ReviewCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 
@@ -30,7 +31,7 @@ namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategie
 internal sealed partial class ReviewTriageClassifier(
     IAiRuntimeResolver aiRuntimeResolver,
     ILogger<ReviewTriageClassifier> logger,
-    IModelUsageRecorder? usageRecorder = null) : IReviewComplexityClassifier, IDisposable
+    IReviewObserver? observer = null) : IReviewComplexityClassifier, IDisposable
 {
     private const int MaxDiffChars = 6000;
     private const int MaxOtherPaths = 40;
@@ -89,11 +90,10 @@ internal sealed partial class ReviewTriageClassifier(
 
             // Recorded before the verdict is read, because the tokens are spent whether or not the answer turns
             // out to be usable. Reporting only the calls that parsed would understate what triage actually costs.
-            // The recorder writes the daily per-client usage row, so it is absent exactly when no database is
-            // configured, and there is then nowhere for the number to go.
-            if (usageRecorder is not null)
+            // A host without statistics gives no observer, and the number then has nowhere to go.
+            if (observer is not null)
             {
-                await usageRecorder.RecordAsync(clientId, runtime, response, ct).ConfigureAwait(false);
+                await observer.ModelAnsweredAsync(clientId, runtime, response, ct).ConfigureAwait(false);
             }
 
             // Carried on the verdict so the caller can bill it to the file's protocol once one exists. Triage

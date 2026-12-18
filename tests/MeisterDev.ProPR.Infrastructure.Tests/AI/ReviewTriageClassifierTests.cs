@@ -13,6 +13,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using MeisterDev.ProPR.ReviewCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Tests.AI;
 
@@ -133,7 +134,7 @@ public sealed class ReviewTriageClassifierTests
     [Fact]
     public async Task ClassifyAsync_ReportsWhatTheTriageCallSpent()
     {
-        var recorder = Substitute.For<IModelUsageRecorder>();
+        var observer = Substitute.For<IReviewObserver>();
         var chatClient = ChatReturning("{\"tier\":\"low\",\"securityEscalate\":false,\"why\":\"ok\"}");
         var runtime = Substitute.For<IResolvedAiChatRuntime>();
         runtime.ChatClient.Returns(chatClient);
@@ -141,19 +142,19 @@ public sealed class ReviewTriageClassifierTests
         resolver.ResolveChatRuntimeAsync(Arg.Any<Guid>(), AiPurpose.ReviewTriage, Arg.Any<CancellationToken>())
             .Returns(runtime);
 
-        using var sut = new ReviewTriageClassifier(resolver, NullLogger<ReviewTriageClassifier>.Instance, recorder);
+        using var sut = new ReviewTriageClassifier(resolver, NullLogger<ReviewTriageClassifier>.Instance, observer);
         var clientId = Guid.NewGuid();
 
         await sut.ClassifyAsync(clientId, SmallFile(), FanOutSignal.Unavailable, [], CancellationToken.None);
 
-        await recorder.Received(1).RecordAsync(clientId, runtime, Arg.Any<ChatResponse?>(), Arg.Any<CancellationToken>());
+        await observer.Received(1).ModelAnsweredAsync(clientId, runtime, Arg.Any<ChatResponse?>(), Arg.Any<CancellationToken>());
     }
 
     // The tokens are spent whether or not the answer parses, so an unusable verdict is still reported spend.
     [Fact]
     public async Task ClassifyAsync_ReportsSpendEvenWhenTheVerdictIsUnusable()
     {
-        var recorder = Substitute.For<IModelUsageRecorder>();
+        var observer = Substitute.For<IReviewObserver>();
         var chatClient = ChatReturning("sorry, I cannot help with that");
         var runtime = Substitute.For<IResolvedAiChatRuntime>();
         runtime.ChatClient.Returns(chatClient);
@@ -161,12 +162,12 @@ public sealed class ReviewTriageClassifierTests
         resolver.ResolveChatRuntimeAsync(Arg.Any<Guid>(), AiPurpose.ReviewTriage, Arg.Any<CancellationToken>())
             .Returns(runtime);
 
-        using var sut = new ReviewTriageClassifier(resolver, NullLogger<ReviewTriageClassifier>.Instance, recorder);
+        using var sut = new ReviewTriageClassifier(resolver, NullLogger<ReviewTriageClassifier>.Instance, observer);
 
         var verdict = await sut.ClassifyAsync(Guid.NewGuid(), SmallFile(), FanOutSignal.Unavailable, [], CancellationToken.None);
 
         Assert.Contains("fallback", verdict.Why, StringComparison.OrdinalIgnoreCase);
-        await recorder.Received(1).RecordAsync(Arg.Any<Guid>(), runtime, Arg.Any<ChatResponse?>(), Arg.Any<CancellationToken>());
+        await observer.Received(1).ModelAnsweredAsync(Arg.Any<Guid>(), runtime, Arg.Any<ChatResponse?>(), Arg.Any<CancellationToken>());
     }
 
     // Triage runs before the file has a protocol to bill against, so the verdict carries what the call cost and

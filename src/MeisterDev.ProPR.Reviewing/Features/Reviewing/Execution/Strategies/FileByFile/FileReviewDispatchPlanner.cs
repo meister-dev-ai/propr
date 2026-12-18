@@ -2,10 +2,6 @@
 // Licensed under the Elastic License 2.0. See LICENSE file in the project root for full license terms.
 // This file implements commercial-only functionality. A commercial license is required to activate or use that functionality.
 
-using MeisterDev.ProPR.Application.Features.Budgeting;
-using MeisterDev.ProPR.Application.Features.Licensing.Models;
-using MeisterDev.ProPR.Application.Features.Licensing.Ports;
-using MeisterDev.ProPR.Application.Features.Licensing.Services;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Models;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Services;
 using MeisterDev.ProPR.Application.Features.Reviewing.Execution.Ports;
@@ -17,6 +13,7 @@ using MeisterDev.ProPR.Domain.Enums;
 using MeisterDev.ProPR.Domain.ValueObjects;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
+using MeisterDev.ProPR.ReviewCore;
 
 namespace MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile;
 
@@ -31,24 +28,26 @@ internal sealed class FileReviewDispatchPlanner(
     FileReviewer fileReviewer,
     AiReviewOptions options,
     ILogger<FileByFileReviewOrchestrator> logger,
-    IBudgetScopeAccessor? budgetScopeAccessor = null,
-    ILicensingCapabilityService? licensingCapabilityService = null,
-    Func<bool>? budgetExhaustedSignal = null)
+    IReviewSpendingLimit? spendingLimit = null,
+    Func<CancellationToken, Task<int>>? fileReviewConcurrency = null)
 {
     /// <summary>
-    ///     How many files this review may work on at once. Reviewing several files in parallel is a licensed
-    ///     capability, so without it a review works one file at a time however high the configured concurrency
-    ///     is. It is the same rule the worker applies to whole jobs, one level down. A host with no licensing
-    ///     service at all, such as the offline harness, keeps the configured value.
+    ///     How many files this review may work on at once. The host decides it, for example from its license. A host that
+    ///     does not decide it keeps the configured value.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The host allows fewer than one file at once.</exception>
     private async Task<int> ResolveFileReviewConcurrencyAsync(CancellationToken ct)
     {
-        var parallelReviewExecutionEnabled = licensingCapabilityService is null
-                                             || await licensingCapabilityService.IsEnabledAsync(
-                                                 PremiumCapabilityKey.ParallelReviewExecution,
-                                                 ct);
+        if (fileReviewConcurrency is null)
+        {
+            return options.MaxFileReviewConcurrency;
+        }
 
-        return ReviewConcurrencyPolicy.Effective(options.MaxFileReviewConcurrency, parallelReviewExecutionEnabled);
+        // With no file allowed at once, every file would wait until the review is cancelled.
+        var concurrency = await fileReviewConcurrency(ct);
+        return concurrency >= 1
+            ? concurrency
+            : throw new InvalidOperationException($"The host allows {concurrency} files at once. A review needs at least one.");
     }
 
     public async Task<FileReviewDispatchResult> ExecuteAsync(
@@ -177,8 +176,7 @@ internal sealed class FileReviewDispatchPlanner(
 
         var dispatchOrder = filesToReview.Select((file, index) => (file.Path, index)).ToDictionary(item => item.Path, item => item.index);
 
-        bool BudgetReached() =>
-            budgetScopeAccessor?.Current?.IsIncrementSoftCapReached() == true || budgetExhaustedSignal?.Invoke() == true;
+        bool BudgetReached() => spendingLimit?.IsReached == true;
 
         bool DispatchStopped() => BudgetReached() || executionContext.TimeLimit?.IsReached() == true;
 
@@ -349,26 +347,12 @@ internal sealed class FileReviewDispatchPlanner(
         }
     }
 
-    // Maps the ambient scope's recorded increment soft-cap breach (if any) plus the files this run consequently
-    // skipped into a provider-neutral summary. Threshold/spend are read from the breach recorded when the cap was
-    // first observed; the skipped set is non-empty exactly when the cap tripped.
-    private BudgetSoftCapSummary BuildBudgetSoftCapSummary(IReadOnlyList<string> skippedFiles)
-    {
-        var breach = budgetScopeAccessor?.Current?.IncrementSoftCapBreach;
-        if (breach is not null)
-        {
-            return new BudgetSoftCapSummary(true, breach.ThresholdUsd, breach.SpentUsd, skippedFiles);
-        }
-
-        // The signal carries the verdict without the figures: the cap and the spend are metered where the
-        // completions are priced, and a summary with the bit set and no numbers is honest about that.
-        if (budgetExhaustedSignal?.Invoke() == true)
-        {
-            return new BudgetSoftCapSummary(true, null, null, skippedFiles);
-        }
-
-        return BudgetSoftCapSummary.None;
-    }
+    // Maps the spending limit, as the host reports it after the last file, and the files that this run left out because
+    // of it into a provider-neutral summary. The host decides whether the review counts as stopped at the limit.
+    private BudgetSoftCapSummary BuildBudgetSoftCapSummary(IReadOnlyList<string> skippedFiles) =>
+        spendingLimit?.Spending is { } spending
+            ? new BudgetSoftCapSummary(true, spending.LimitUsd, spending.SpentUsd, skippedFiles)
+            : BudgetSoftCapSummary.None;
 
     // Records a file that ProPR does not review as excluded, with the reason that appears in the job protocol.
     private async Task MarkFileExcludedAsync(

@@ -187,7 +187,7 @@ public sealed class OptionalServiceParameterTests
         { "MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile.FileByFileContextPrefetchStage", 2 },
         { "MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile.FileByFileInfoCommentStripStage", 1 },
         { "MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile.FileByFileRiskMarkerStage", 1 },
-        { "MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile.FileReviewDispatchPlanner", 2 },
+        { "MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile.FileReviewDispatchPlanner", 1 },
         { "MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile.ReviewSynthesisExecutor", 4 },
         { "MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Strategies.FileByFile.ReviewTriageClassifier", 1 },
         { "MeisterDev.ProPR.Infrastructure.Features.Reviewing.Execution.Verification.EvidenceBackedReviewVerifier", 3 },
