@@ -189,8 +189,39 @@ public class VssConnectionFactoryTests
     // The client library sends a failed request again, and a comment that is sent again appears twice. The factory passes a handler
     // that limits a write to one request, and this handler has an effect only in front of the repetition. The library decides the
     // order when it builds the pipeline of the connection, so the write goes through the pipeline of a connection of the factory.
-    [Fact]
-    public async Task CreateUncachedPersonalAccessTokenConnection_AFailedWrite_ReachesTheServerOnce()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AConnectionThatPostsComments_AFailedWrite_ReachesTheServerOnce(bool ofAPersonalToken)
+    {
+        var (requests, status) = await SendToAServerThatFailsOnceAsync(HttpMethod.Post, ofAPersonalToken);
+
+        Assert.StartsWith("POST /tfs/_apis/git/", Assert.Single(requests), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+    }
+
+    // After a lost answer ProPR reads the pull request, so one failed read must not decide that the comment is missing.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AConnectionThatPostsComments_AFailedRead_IsSentAgain(bool ofAPersonalToken)
+    {
+        var (requests, status) = await SendToAServerThatFailsOnceAsync(HttpMethod.Get, ofAPersonalToken);
+
+        Assert.Equal(2, requests.Count);
+        Assert.All(requests, request => Assert.StartsWith("GET /tfs/_apis/git/", request, StringComparison.Ordinal));
+        Assert.Equal(HttpStatusCode.OK, status);
+    }
+
+    /// <summary>Sends a request through the pipeline of a connection that posts comments.</summary>
+    /// <remarks>
+    ///     Only the first request fails. When the library sends the request again, it waits about ten seconds before that.
+    /// </remarks>
+    /// <param name="method">The method of the request.</param>
+    /// <param name="ofAPersonalToken">Whether the connection belongs to the personal token of a user or to the review pipeline.</param>
+    /// <returns>The request lines that reached the server, and the status that the caller received.</returns>
+    private static async Task<(IReadOnlyCollection<string> Requests, HttpStatusCode Status)> SendToAServerThatFailsOnceAsync(
+        HttpMethod method, bool ofAPersonalToken)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -198,9 +229,6 @@ public class VssConnectionFactoryTests
 
         using var bound = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var requests = new ConcurrentQueue<string>();
-
-        // Only the first request fails. If the library sends the write again, the second request succeeds, and this test fails after
-        // one wait of the library, which takes about ten seconds.
         var serving = ServeAsync(
             listener,
             request =>
@@ -213,19 +241,22 @@ public class VssConnectionFactoryTests
         var factory = new VssConnectionFactory(
             Substitute.For<TokenCredential>(),
             new EgressUrlPolicy(AllowPrivateEgress: true, AllowInsecureScheme: false));
-        using var connection = factory.CreateUncachedPersonalAccessTokenConnection(server, "personal-token");
+        using var connection = ofAPersonalToken
+            ? factory.CreateUncachedPersonalAccessTokenConnection(server, "personal-token")
+            : await factory.GetCommentConnectionAsync(
+                server, new AdoConnectionCredentials(ScmAuthenticationKind.PersonalAccessToken, "client-token"), bound.Token);
         using var http = new HttpClient(PipelineOf(connection), disposeHandler: false);
 
         // The library sends a personal token over plain HTTP only while this variable is set. No other test sends one to a server.
         const string permission = "VSS_ALLOW_UNSAFE_BASICAUTH";
         var previous = Environment.GetEnvironmentVariable(permission);
         Environment.SetEnvironmentVariable(permission, "true");
+        HttpStatusCode status;
         try
         {
-            using var response = await http.PostAsync(new Uri($"{server}/_apis/git/repositories/pricing/pullRequests/1/threads"), null, bound.Token);
-
-            Assert.StartsWith("POST /tfs/_apis/git/", Assert.Single(requests), StringComparison.Ordinal);
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            using var request = new HttpRequestMessage(method, new Uri($"{server}/_apis/git/repositories/pricing/pullRequests/1/threads"));
+            using var response = await http.SendAsync(request, bound.Token);
+            status = response.StatusCode;
         }
         finally
         {
@@ -234,6 +265,7 @@ public class VssConnectionFactoryTests
 
         await bound.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => serving);
+        return (requests, status);
     }
 
     /// <summary>The message handlers that every client of the connection sends its requests through.</summary>
@@ -406,6 +438,19 @@ public class VssConnectionFactoryTests
             .GetTokenAsync(
                 Arg.Any<TokenRequestContext>(),
                 Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetCommentConnectionAsync_IsCachedApartFromTheGeneralConnection()
+    {
+        var factory = new VssConnectionFactory(Substitute.For<TokenCredential>());
+        var credentials = new AdoConnectionCredentials(ScmAuthenticationKind.PersonalAccessToken, "client-token");
+        const string organization = "https://dev.azure.com/testorg";
+
+        var comments = await factory.GetCommentConnectionAsync(organization, credentials, CancellationToken.None);
+
+        Assert.Same(comments, await factory.GetCommentConnectionAsync(organization, credentials, CancellationToken.None));
+        Assert.NotSame(comments, await factory.GetConnectionAsync(organization, credentials, CancellationToken.None));
     }
 
     [Fact]

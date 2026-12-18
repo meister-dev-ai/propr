@@ -49,10 +49,21 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
         string organizationUrl,
         AdoConnectionCredentials? credentials = null,
         CancellationToken ct = default)
-        => await this.GetConnectionCoreAsync(organizationUrl, credentials, false, ct);
+        => await this.GetConnectionCoreAsync(organizationUrl, credentials, ConnectionKind.General, ct);
 
     internal Task<VssConnection> GetOverviewConnectionAsync(string organizationUrl, AdoConnectionCredentials credentials, CancellationToken ct)
-        => this.GetConnectionCoreAsync(organizationUrl, credentials, true, ct);
+        => this.GetConnectionCoreAsync(organizationUrl, credentials, ConnectionKind.Overview, ct);
+
+    /// <summary>
+    ///     Returns the connection that posts the comments of the review pipeline. It sends a write once, because a repeated
+    ///     comment appears twice when Azure DevOps stored the first one and only its answer was lost. A failed read is repeated
+    ///     as on every other connection.
+    /// </summary>
+    /// <param name="organizationUrl">The Azure DevOps organisation URL.</param>
+    /// <param name="credentials">Optional per-client Azure DevOps credentials; falls back to the global credential when <c>null</c>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal Task<VssConnection> GetCommentConnectionAsync(string organizationUrl, AdoConnectionCredentials? credentials, CancellationToken ct)
+        => this.GetConnectionCoreAsync(organizationUrl, credentials, ConnectionKind.SingleWrite, ct);
 
     /// <summary>
     ///     Creates a connection that authenticates with a personal access token, that sends a write once, and that the factory
@@ -72,14 +83,15 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
     {
         var normalizedUrl = organizationUrl.TrimEnd('/');
         this.RefuseUnlessPermitted(normalizedUrl);
-        return this.CreateGuardedConnection(normalizedUrl, new VssBasicCredential(string.Empty, personalAccessToken), writeOnce: true);
+        return this.CreateGuardedConnection(normalizedUrl, new VssBasicCredential(string.Empty, personalAccessToken), ConnectionKind.SingleWrite);
     }
 
-    private async Task<VssConnection> GetConnectionCoreAsync(string organizationUrl, AdoConnectionCredentials? credentials, bool overview, CancellationToken ct)
+    private async Task<VssConnection> GetConnectionCoreAsync(
+        string organizationUrl, AdoConnectionCredentials? credentials, ConnectionKind kind, CancellationToken ct)
     {
         var normalizedUrl = organizationUrl.TrimEnd('/');
         this.RefuseUnlessPermitted(normalizedUrl);
-        var cacheKey = BuildCacheKey(normalizedUrl, credentials) + (overview ? "::overview" : "");
+        var cacheKey = $"{BuildCacheKey(normalizedUrl, credentials)}::{kind}";
 
         if (this._cache.TryGetValue(cacheKey, out var cached) &&
             cached.ExpiresOn - DateTimeOffset.UtcNow > ExpiryBuffer)
@@ -87,7 +99,7 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
             return cached.Connection;
         }
 
-        var (conn, expiresOn) = await this.CreateConnectionAsync(normalizedUrl, credentials, ct, overview);
+        var (conn, expiresOn) = await this.CreateConnectionAsync(normalizedUrl, credentials, kind, ct);
 
         this._cache[cacheKey] = (conn, expiresOn);
         return conn;
@@ -162,23 +174,24 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
     private async Task<(VssConnection Connection, DateTimeOffset ExpiresOn)> CreateConnectionAsync(
         string normalizedUrl,
         AdoConnectionCredentials? credentials,
-        CancellationToken ct, bool overview = false)
+        ConnectionKind kind,
+        CancellationToken ct)
     {
         if (credentials is null)
         {
             var token = await credential.GetTokenAsync(new TokenRequestContext([AdoResourceScope]), ct);
             return (
-                this.CreateGuardedConnection(normalizedUrl, new VssOAuthAccessTokenCredential(token.Token), overview: overview),
+                this.CreateGuardedConnection(normalizedUrl, new VssOAuthAccessTokenCredential(token.Token), kind),
                 token.ExpiresOn);
         }
 
         return credentials.AuthenticationKind switch
         {
-            ScmAuthenticationKind.OAuthClientCredentials => await this.CreateOAuthConnectionAsync(normalizedUrl, credentials, ct, overview),
+            ScmAuthenticationKind.OAuthClientCredentials => await this.CreateOAuthConnectionAsync(normalizedUrl, credentials, kind, ct),
             ScmAuthenticationKind.PersonalAccessToken => (
-                this.CreateGuardedConnection(normalizedUrl, new VssBasicCredential(string.Empty, credentials.Secret), overview: overview),
+                this.CreateGuardedConnection(normalizedUrl, new VssBasicCredential(string.Empty, credentials.Secret), kind),
                 NonExpiringCredentials),
-            ScmAuthenticationKind.WindowsUserAccount => this.CreateWindowsConnection(normalizedUrl, credentials, overview),
+            ScmAuthenticationKind.WindowsUserAccount => this.CreateWindowsConnection(normalizedUrl, credentials, kind),
             _ => throw new InvalidOperationException(
                 $"Azure DevOps authentication kind '{credentials.AuthenticationKind}' is not supported by the runtime connection factory."),
         };
@@ -187,7 +200,8 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
     private async Task<(VssConnection Connection, DateTimeOffset ExpiresOn)> CreateOAuthConnectionAsync(
         string normalizedUrl,
         AdoConnectionCredentials credentials,
-        CancellationToken ct, bool overview = false)
+        ConnectionKind kind,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(credentials.OAuthTenantId) || string.IsNullOrWhiteSpace(credentials.OAuthClientId))
         {
@@ -200,7 +214,7 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
             credentials.Secret);
         var token = await effectiveCredential.GetTokenAsync(new TokenRequestContext([AdoResourceScope]), ct);
         return (
-            this.CreateGuardedConnection(normalizedUrl, new VssOAuthAccessTokenCredential(token.Token), overview: overview),
+            this.CreateGuardedConnection(normalizedUrl, new VssOAuthAccessTokenCredential(token.Token), kind),
             token.ExpiresOn);
     }
 
@@ -210,12 +224,11 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
     /// </summary>
     /// <param name="normalizedUrl">The organisation or collection URL, without a trailing slash.</param>
     /// <param name="credentials">What the connection authenticates with.</param>
+    /// <param name="kind">What the connection does beyond sending requests.</param>
     /// <param name="transportCredentials">
     ///     The account a Windows-authenticated connection answers a challenge with, or <see langword="null" />
     ///     where the credential rides on the request instead.
     /// </param>
-    /// <param name="overview">Whether the connection reports a denied or limited read as an exception of its own.</param>
-    /// <param name="writeOnce">Whether the connection sends a write once, without the repetition of the client library.</param>
     /// <remarks>
     ///     The SDK builds its own transport and applies its request settings to it, and it recognises only the
     ///     handler type it builds. A transport supplied from here therefore carries those settings itself: no
@@ -225,7 +238,8 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
     private VssConnection CreateGuardedConnection(
         string normalizedUrl,
         VssCredentials credentials,
-        NetworkCredential? transportCredentials = null, bool overview = false, bool writeOnce = false)
+        ConnectionKind kind,
+        NetworkCredential? transportCredentials = null)
     {
         var settings = VssClientHttpRequestSettings.Default.Clone();
         var transport = CreateGuardedTransport(
@@ -234,12 +248,12 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
             transportCredentials);
 
         List<DelegatingHandler> handlers = [new AdoDiscussionResponseHandler()];
-        if (overview)
+        if (kind == ConnectionKind.Overview)
         {
             handlers.Insert(0, new AdoOverviewResponseHandler());
         }
 
-        if (writeOnce)
+        if (kind == ConnectionKind.SingleWrite)
         {
             handlers.Add(new AdoSingleWriteHandler());
         }
@@ -301,7 +315,8 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
 
     private (VssConnection Connection, DateTimeOffset ExpiresOn) CreateWindowsConnection(
         string normalizedUrl,
-        AdoConnectionCredentials credentials, bool overview = false)
+        AdoConnectionCredentials credentials,
+        ConnectionKind kind)
     {
         var networkCredential = CreateWindowsNetworkCredential(credentials.UserName, credentials.Secret);
 
@@ -309,7 +324,8 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
             this.CreateGuardedConnection(
                 normalizedUrl,
                 new VssCredentials(new WindowsCredential(networkCredential)),
-                networkCredential, overview),
+                kind,
+                networkCredential),
             NonExpiringCredentials);
     }
 
@@ -355,5 +371,18 @@ public sealed class VssConnectionFactory(TokenCredential credential, EgressUrlPo
         }
 
         return new NetworkCredential(normalizedUserName, secret);
+    }
+
+    /// <summary>What a connection does beyond sending requests. Each kind has its own cached connection.</summary>
+    private enum ConnectionKind
+    {
+        /// <summary>Nothing else.</summary>
+        General,
+
+        /// <summary>It reports a denied or limited read as an exception of its own.</summary>
+        Overview,
+
+        /// <summary>It sends a write once, without the repetition of the client library.</summary>
+        SingleWrite,
     }
 }

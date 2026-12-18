@@ -26,6 +26,13 @@ internal sealed partial class AdoThreadReplier(
 {
     private static readonly ActivitySource ActivitySource = new("MeisterProPR.Infrastructure");
 
+    /// <summary>Opens the Git client for an organization. Tests replace it to avoid a real connection.</summary>
+    internal Func<string, AdoConnectionCredentials?, CancellationToken, Task<AdoCommentSession>> OpenSession { get; init; } =
+        (organizationUrl, credentials, ct) => AdoCommentSession.OpenAsync(connectionFactory, organizationUrl, credentials, ct);
+
+    /// <summary>The wait between a lost answer and the check whether the reply exists.</summary>
+    internal TimeSpan SettlingTime { get; init; } = AdoCommentDelivery.DefaultSettlingTime;
+
     public ScmProvider Provider => ScmProvider.AzureDevOps;
 
     public Task<string?> ReplyAsync(
@@ -78,24 +85,14 @@ internal sealed partial class AdoThreadReplier(
             organizationUrl,
             cancellationToken);
 
-        var connection = await connectionFactory.GetConnectionAsync(organizationUrl, credentials, cancellationToken);
-        await connection.ConnectAsync(cancellationToken);
-        if (connection.AuthorizedIdentity?.Id is { } authorizedIdentityId)
+        var (gitClient, authorId) = await this.OpenSession(organizationUrl, credentials, cancellationToken);
+        if (authorId is { } identity)
         {
-            activity?.SetTag("publication.author.id", authorizedIdentityId.ToString("D"));
+            activity?.SetTag("publication.author.id", identity.ToString("D"));
         }
 
-        var gitClient = await connection.GetClientAsync<GitHttpClient>(cancellationToken);
-
-        // The reply addresses the repository by its identifier alone, as the review pipeline always has.
-        var created = await AdoCommentTransport.CreateReplyAsync(
-            gitClient,
-            null,
-            repositoryId,
-            pullRequestId,
-            threadId,
-            FormatReplyText(replyText, composer),
-            cancellationToken);
+        var delivery = new AdoCommentDelivery(gitClient, authorId, repositoryId, pullRequestId) { SettlingTime = this.SettlingTime };
+        var created = await delivery.ReplyAsync(threadId, FormatReplyText(replyText, composer), cancellationToken);
 
         LogReplied(logger, organizationUrl, pullRequestId, threadId);
 

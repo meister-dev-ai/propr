@@ -41,6 +41,13 @@ public sealed class AdoCommentPoster(
     private const double FallbackDuplicateSimilarityThreshold = 0.72;
     private static readonly ActivitySource ActivitySource = new("MeisterProPR.Infrastructure");
 
+    /// <summary>Opens the Git client for an organization. Tests replace it to avoid a real connection.</summary>
+    internal Func<string, AdoConnectionCredentials?, CancellationToken, Task<AdoCommentSession>> OpenSession { get; init; } =
+        (organizationUrl, credentials, ct) => AdoCommentSession.OpenAsync(connectionFactory, organizationUrl, credentials, ct);
+
+    /// <summary>The wait between a lost answer and the check whether the comment exists.</summary>
+    internal TimeSpan SettlingTime { get; init; } = AdoCommentDelivery.DefaultSettlingTime;
+
     /// <summary>
     ///     Creates a single comment thread from an already-resolved body and anchor context, returning the
     ///     provider thread. The seam that lets the posting loop be exercised without a live Azure DevOps connection.
@@ -83,15 +90,11 @@ public sealed class AdoCommentPoster(
             clientId,
             organizationUrl,
             cancellationToken);
-        var connection = await connectionFactory.GetConnectionAsync(organizationUrl, credentials, cancellationToken);
-        await connection.ConnectAsync(cancellationToken);
-        var botId = connection.AuthorizedIdentity?.Id;
+        var (gitClient, botId) = await this.OpenSession(organizationUrl, credentials, cancellationToken);
         if (botId.HasValue)
         {
             activity?.SetTag("publication.author.id", botId.Value.ToString("D"));
         }
-
-        var gitClient = await connection.GetClientAsync<GitHttpClient>(cancellationToken);
 
         // Build a map of normalized file path → changeTrackingId for inline comment anchoring.
         // changeTrackingId is required by ADO to resolve a file thread against the correct diff.
@@ -108,18 +111,19 @@ public sealed class AdoCommentPoster(
             cancellationToken);
 
         var changeTrackingIds = BuildChangeTrackingIds(changes);
+        var delivery = new AdoCommentDelivery(gitClient, botId, repositoryId, pullRequestId)
+        {
+            SettlingTime = this.SettlingTime,
+            BeforeSecondWrite = publicationContext?.BeforeWrite,
+            KnownThreadIds = (existingThreads ?? []).Select(thread => TryParseThreadId(thread.ThreadId)).OfType<int>(),
+        };
 
         return await this.PostResolvedThreadsAsync(
             result,
-            (message, threadContext, prThreadContext, token) => CreateThreadAsync(
-                gitClient,
-                projectId,
-                repositoryId,
-                pullRequestId,
-                message,
+            (message, threadContext, prThreadContext, token) => delivery.CreateThreadAsync(
+                TruncateIfNeeded(message, composer),
                 threadContext,
                 prThreadContext,
-                composer,
                 token),
             botId,
             clientId,
@@ -133,15 +137,7 @@ public sealed class AdoCommentPoster(
             existingThreads,
             publicationIdentity,
             replyInExistingSummaryThread
-                ? (threadId, message, token) => ReplyToThreadAsync(
-                    gitClient,
-                    projectId,
-                    repositoryId,
-                    pullRequestId,
-                    threadId,
-                    message,
-                    composer,
-                    token)
+                ? (threadId, message, token) => delivery.ReplyAsync(threadId, TruncateIfNeeded(message, composer), token)
                 : null,
             cancellationToken,
             publicationContext?.SourceHeadSha, badgeStyle,
@@ -777,15 +773,17 @@ public sealed class AdoCommentPoster(
                 continue;
             }
 
-            if (thread.ThreadId is { } threadId
-                && int.TryParse(threadId, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed))
+            if (TryParseThreadId(thread.ThreadId) is { } threadId)
             {
-                return parsed;
+                return threadId;
             }
         }
 
         return null;
     }
+
+    private static int? TryParseThreadId(string? threadId) =>
+        int.TryParse(threadId, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
 
     /// <summary>
     ///     Returns <c>true</c> if a bot-authored thread already exists at the given file path and line number.
@@ -961,26 +959,6 @@ public sealed class AdoCommentPoster(
         };
     }
 
-    private static async Task<Comment> ReplyToThreadAsync(
-        GitHttpClient gitClient,
-        string projectId,
-        string repositoryId,
-        int pullRequestId,
-        int threadId,
-        string message,
-        IPostedCommentComposer composer,
-        CancellationToken ct)
-    {
-        var comment = new Comment { Content = TruncateIfNeeded(message, composer), CommentType = CommentType.Text };
-        return await gitClient.CreateCommentAsync(
-            comment,
-            repositoryId,
-            pullRequestId,
-            threadId,
-            projectId,
-            ct);
-    }
-
     // The provenance row for a reply: the comment carries its own id, and the thread it joined is the one the
     // caller replied into, so neither has to be read back out of a created-thread response.
     private static IReadOnlyList<PostedReviewCommentRef> CaptureRepliedComment(Comment? reply, int threadId)
@@ -996,33 +974,6 @@ public sealed class AdoCommentPoster(
                     PostedReviewCommentKind.Summary),
             ]
             : [];
-    }
-
-    private static async Task<GitPullRequestCommentThread> CreateThreadAsync(
-        GitHttpClient gitClient,
-        string projectId,
-        string repositoryId,
-        int pullRequestId,
-        string message,
-        CommentThreadContext? threadContext,
-        GitPullRequestCommentThreadContext? prThreadContext,
-        IPostedCommentComposer composer,
-        CancellationToken ct)
-    {
-        var content = TruncateIfNeeded(message, composer);
-        var thread = new GitPullRequestCommentThread
-        {
-            Comments = [new Comment { Content = content, CommentType = CommentType.Text }],
-            Status = CommentThreadStatus.Active,
-            ThreadContext = threadContext,
-            PullRequestThreadContext = prThreadContext,
-        };
-        return await gitClient.CreateThreadAsync(
-            thread,
-            repositoryId,
-            pullRequestId,
-            projectId,
-            ct);
     }
 
     // Best-effort provenance capture: maps each created comment's id (the value the thread crawler later

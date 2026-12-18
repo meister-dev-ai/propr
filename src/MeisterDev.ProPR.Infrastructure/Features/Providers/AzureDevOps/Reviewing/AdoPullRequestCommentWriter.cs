@@ -318,7 +318,7 @@ internal sealed class AdoPullRequestCommentWriter(
         }
         catch (Exception exception) when (exception is not PullRequestWriteException && !ct.IsCancellationRequested)
         {
-            var status = AnswerStatus(client, exception);
+            var status = AdoWriteAnswers.Status(client, exception);
             var (failure, message) = status switch
             {
                 _ when status == HttpStatusCode.TooManyRequests || AdoReadFailures.IsThrottled(exception) =>
@@ -336,9 +336,8 @@ internal sealed class AdoPullRequestCommentWriter(
                     HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError } =>
                         (PullRequestWriteFailure.Unavailable, "ProPR could not reach Azure DevOps."),
 
-                    // The client library reports its expired time limit as a TimeoutException. The service may have received the
-                    // write before.
-                    HttpRequestException or IOException or OperationCanceledException or TimeoutException =>
+                    // The service may have received the write before.
+                    _ when AdoWriteAnswers.IsWithoutAnswer(exception) =>
                         (PullRequestWriteFailure.Unconfirmed, "Azure DevOps did not confirm the write."),
                     _ => (PullRequestWriteFailure.Rejected, $"Azure DevOps refused to {action}."),
                 },
@@ -346,18 +345,6 @@ internal sealed class AdoPullRequestCommentWriter(
             throw new PullRequestWriteException(failure, message, providerStatus: (int?)status, innerException: exception);
         }
     }
-
-    // The HTTP status of the answer that raised the exception, or null when the request got no answer. The client library
-    // raises an error in the JSON format of the service as an exception without the status, and the client keeps the status of
-    // its last answer together with the exception that this answer raised. When a request gets no answer, the last answer
-    // belongs to an earlier request, so its status counts only for the same exception.
-    private static HttpStatusCode? AnswerStatus(GitHttpClient client, Exception exception) => exception switch
-    {
-        VssUnauthorizedException => HttpStatusCode.Unauthorized,
-        VssServiceResponseException answer => answer.HttpStatusCode,
-        _ when client.LastResponseContext is { } last && ReferenceEquals(last.Exception, exception) => last.HttpStatusCode,
-        _ => null,
-    };
 
     /// <summary>
     ///     Opens the Git client of the personal token and refuses a token of the connection's identity, whose comments the
